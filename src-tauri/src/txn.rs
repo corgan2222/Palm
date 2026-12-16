@@ -100,6 +100,12 @@ impl Store {
     ) -> Result<()> {
         ensure!(!self.pending(), "An earlier change was interrupted. Restart Palm so it can be undone first.");
         let set = self.backups.join(id);
+        let size = |p: &Path| fs::metadata(p).map_or(0, |m| m.len());
+        let space: Vec<_> = changes
+            .iter()
+            .flat_map(|(t, put)| [(set.clone(), size(t)), (t.clone(), put.as_deref().map_or(0, size))])
+            .collect();
+        fsx::ensure_space(&space)?;
         let mut journal = Journal { id: id.into(), label: label.into(), ..Default::default() };
         for (i, (target, put)) in changes.into_iter().enumerate() {
             let undo = target.exists().then(|| set.join(format!("{i:04}")));

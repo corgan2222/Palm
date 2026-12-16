@@ -24,6 +24,8 @@ pub enum Root {
     Runner,
     /// The native mod folder (`mods`, or the separate one from Settings).
     Native,
+    /// The game's own folder. Only ever replaces an existing .rpf, with the user's consent.
+    Game,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -84,6 +86,11 @@ pub struct Plan {
     /// The mod brings ViceHook, but a copy is already in place and is used instead.
     /// Holds whether the two are identical.
     pub shared_hook: Option<bool>,
+    /// The game's own archives this mod would replace.
+    pub game: Vec<String>,
+    pub replace_game: Option<bool>,
+    /// Why archives in the download cannot be placed: a title and what to do.
+    pub game_problem: Option<(String, String)>,
 }
 
 const STREAM: &[&str] = &["zft", "zdr", "ztd", "zcd", "zdd", "zbn", "zmap", "ztyp", "zmt"];
@@ -191,8 +198,8 @@ pub fn build(stage: &Path, r: &Runner, variant: Option<&str>, place: Place) -> R
     }
 
     if plan.files.is_empty() && plan.variants.is_empty() && plan.problems.is_empty() {
-        plan.problems.push(if files.iter().any(|f| ext(f) == "rpf") {
-            "This mod replaces the game's own .rpf archives. Palm never changes game files, so it cannot install it.".into()
+        plan.problems.push(if files.iter().any(|f| ext(f) == "rpf" && !in_side_dir(f)) {
+            return Ok(plan); // `game_archives` decides
         } else if files.iter().any(|f| ["exe", "msi", "cmd", "bat"].contains(&ext(f).as_str())) {
             "This download only holds an installer program. Palm never runs files from a mod. Open the mod's page and follow its author's steps.".into()
         } else {
@@ -202,6 +209,74 @@ pub fn build(stage: &Path, r: &Runner, variant: Option<&str>, place: Place) -> R
     inspect_libraries(stage, &mut plan);
     read_docs(stage, &files, &mut plan);
     Ok(plan)
+}
+
+/// Match .rpf files in the download to the game's own archives. They are placed only once
+/// the user has said yes (`replace`), because this changes the game itself.
+pub fn game_archives(plan: &mut Plan, stage: &Path, game: Option<&Path>, wanted: Option<&str>, replace: Option<bool>) -> Result<()> {
+    if plan.framework.is_some() || (!plan.variants.is_empty() && plan.variant.is_none()) {
+        return Ok(());
+    }
+    // Inside a `mods` folder a loader reads the archive itself, so the game stays as it is.
+    let for_loader = |f: &str| parent(f).split('/').any(|d| ["mods", "plugins", "scripts"].contains(&d.to_ascii_lowercase().as_str()));
+    let mut found: Vec<String> =
+        fsx::walk(stage)?.into_iter().filter(|f| ext(f) == "rpf" && !in_side_dir(f) && !for_loader(f)).collect();
+    if let Some(v) = &plan.variant {
+        found.retain(|f| under(f, v).is_some() || !plan.variants.iter().any(|o| under(f, o).is_some()));
+    }
+    if found.is_empty() {
+        return Ok(());
+    }
+    let own: Vec<String> = match game {
+        Some(g) => fsx::walk(g)?.into_iter().filter(|f| ext(f) == "rpf").collect(),
+        None => vec![],
+    };
+    let mut hits: Vec<(String, String)> = Vec::new();
+    let mut lost = Vec::new();
+    for f in found {
+        match same_archive(&f, &own) {
+            Some(g) => hits.push((f, g)),
+            None => lost.push(f),
+        }
+    }
+    // The same archive in several folders means alternatives, such as "High" and "Low".
+    let twice = |g: &String| hits.iter().filter(|(_, o)| o == g).count() > 1;
+    if hits.iter().any(|(_, g)| twice(g)) {
+        let dirs: BTreeSet<String> = hits.iter().filter(|(_, g)| twice(g)).map(|(f, _)| parent(f).to_string()).collect();
+        let Some(dir) = choose(dirs.iter().cloned().collect(), wanted, plan) else { return Ok(()) };
+        hits.retain(|(f, _)| parent(f) == dir || !dirs.contains(parent(f)));
+    }
+    plan.files.retain(|p| !hits.iter().any(|(f, _)| *f == p.src));
+    if hits.is_empty() {
+        let placed = |f: &String| plan.files.iter().any(|p| p.src == *f);
+        lost.retain(|f| !placed(f));
+        if !lost.is_empty() {
+            plan.game_problem = Some(if game.is_none() {
+                ("Set your game folder first".into(), "This mod replaces the game's own archives, and Palm does not know where your game is. Set the game folder in Settings.".into())
+            } else {
+                ("No matching game file".into(), format!("Your game has no file that matches {}, so Palm cannot tell where it belongs. Check the mod's page.", lost.join(", ")))
+            });
+        }
+        return Ok(());
+    }
+    plan.game = hits.iter().map(|(_, g)| g.clone()).collect();
+    plan.replace_game = replace;
+    for (f, g) in hits {
+        if replace == Some(true) {
+            push(stage, plan, &f, Root::Game, g, None);
+        } else {
+            plan.skipped.push((f, "Would replace one of the game's own archives.".into()));
+        }
+    }
+    Ok(())
+}
+
+/// The game archive with the same name and the longest matching folder path. A tie is no match.
+fn same_archive(f: &str, own: &[String]) -> Option<String> {
+    let shared = |g: &str| f.rsplit('/').zip(g.rsplit('/')).take_while(|(a, b)| a.eq_ignore_ascii_case(b)).count();
+    let best = own.iter().map(|g| shared(g)).max().filter(|n| *n > 0)?;
+    let mut at = own.iter().filter(|g| shared(g) == best);
+    at.next().filter(|_| at.next().is_none()).cloned()
 }
 
 /// One alternative: use it. Several: take the user's choice, else the one naming Vodka.
@@ -581,8 +656,45 @@ mod tests {
 
     #[test]
     fn unsupported_contents_explain_themselves() {
-        assert!(plan_for(&[("update/common.rpf", "")], None).problems[0].contains(".rpf"));
         assert!(plan_for(&[("Setup.exe", "MZ")], None).problems[0].contains("installer"));
+    }
+
+    fn with_game(files: &[(&str, &str)], own: Option<&[&str]>, wanted: Option<&str>, replace: Option<bool>) -> Plan {
+        let t = tempfile::tempdir().unwrap();
+        let (stage, game) = (t.path().join("s"), t.path().join("g"));
+        let write = |p: std::path::PathBuf| {
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, "x").unwrap();
+        };
+        files.iter().for_each(|(f, _)| write(stage.join(f)));
+        own.into_iter().flatten().for_each(|f| write(game.join(f)));
+        let mut p = plan_for(files, wanted);
+        game_archives(&mut p, &stage, own.map(|_| game.as_path()), wanted, replace).unwrap();
+        p
+    }
+
+    #[test]
+    fn game_archives_wait_for_a_yes() {
+        let own: &[&str] = &["data.rpf", "x/pack.rpf", "y/pack.rpf"];
+        let files = [("My Mod/DATA.rpf", ""), ("My Mod/mod.asi", "MZ")];
+        let p = with_game(&files, Some(own), None, None);
+        assert_eq!((rels(&p), p.game.clone()), (vec!["Native:mod.asi".to_string()], vec!["data.rpf".to_string()]));
+        assert_eq!(rels(&with_game(&files, Some(own), None, Some(false))), ["Native:mod.asi"]);
+        assert_eq!(rels(&with_game(&files, Some(own), None, Some(true))), ["Native:mod.asi", "Game:data.rpf"]);
+        // The folder settles which one; without it Palm does not guess.
+        assert_eq!(with_game(&[("y/pack.rpf", "")], Some(own), None, Some(true)).game, ["y/pack.rpf"]);
+        assert!(with_game(&[("pack.rpf", "")], Some(own), None, Some(true)).game_problem.is_some());
+        assert!(with_game(&[("new.rpf", "")], Some(own), None, Some(true)).files.is_empty());
+        assert!(with_game(&[("data.rpf", "")], None, None, Some(true)).game_problem.unwrap().0.contains("game folder"));
+    }
+
+    #[test]
+    fn versions_of_a_game_archive_need_a_choice() {
+        let files = [("High/data.rpf", ""), ("Low/data.rpf", "")];
+        let p = with_game(&files, Some(&["data.rpf"]), None, Some(true));
+        assert!(p.files.is_empty() && p.variants == ["High", "Low"] && p.variant.is_none());
+        let p = with_game(&files, Some(&["data.rpf"]), Some("Low"), Some(true));
+        assert_eq!((p.files.len(), p.files[0].src.as_str()), (1, "Low/data.rpf"));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 pub mod app;
 pub mod archive;
 pub mod compat;
+pub mod defender;
 pub mod detect;
 pub mod downloads;
 pub mod fsx;

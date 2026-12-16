@@ -83,7 +83,6 @@ export type Boot = {
   gameBuild: string | null;
   gameError: string | null;
   sources: SourceInfo[];
-  links: SourceInfo[];
   notice: string | null;
 };
 export type Candidate = { path: string; foundBy: string; version: string | null };
@@ -111,6 +110,9 @@ export type Place = "auto" | "native" | "plugin";
 export type Plan = {
   files: PlannedFile[];
   variants: string[];
+  /** The game's own archives this mod would replace, and whether the user agreed. */
+  game: string[];
+  replaceGame: boolean | null;
   variant: string | null;
   skipped: [string, string][];
   framework: string | null;
@@ -125,7 +127,7 @@ export type Review = {
   report: Report;
   installed: string | null;
 };
-export type RecFile = { path: string; sha256: string; slot: Slot | null; backup: string | null };
+export type RecFile = { path: string; sha256: string; slot: Slot | null; backup: string | null; game: boolean };
 export type Rec = {
   id: string;
   info: ModInfo;
@@ -140,11 +142,11 @@ export type Rec = {
   report: Report | null;
 };
 export type Installed = { record: Rec; state: "on" | "off" | "partly" | "fixed" | "damaged"; health: Report; vodka: Word };
-export type Preview = { remove: string[]; restore: string[]; changed: string[]; missing: string[]; dependents: string[] };
+export type Preview = { remove: string[]; restore: string[]; changed: string[]; missing: string[]; kept: string[]; dependents: string[] };
 export type Loose = { name: string; path: string; slot: Slot; enabled: boolean; size: number; shadowed: boolean; owner: string | null };
 export type Backup = { id: string; label: string; at: string; files: { target: string; copy: string }[]; record: unknown };
 export type Updates = { updates: Record<string, { tag: string; at: string | null }>; errors: string[] };
-export type From = { download: string } | { file: string };
+export type From = { download: string } | { file: string } | { page: { uid: string; path: string } };
 
 export const api = {
   boot: () => invoke<Boot>("boot"),
@@ -166,7 +168,7 @@ export const api = {
   downloadAction: (id: string, action: "start" | "pause" | "cancel" | "clear" | "clear-files") =>
     invoke<void>("download_action", { id, action }),
   prepare: (from: From) => invoke<Review>("prepare", { from }),
-  choose: (token: string, variant: string | null, place: Place) => invoke<Review>("choose", { token, variant, place }),
+  choose: (token: string, variant: string | null, place: Place, replaceGame: boolean | null) => invoke<Review>("choose", { token, variant, place, replaceGame }),
   discard: (token: string) => invoke<void>("discard", { token }),
   install: (token: string, accepted: boolean) => invoke<Rec>("install", { token, accepted }),
   installed: () => invoke<Installed[]>("installed"),
@@ -196,7 +198,7 @@ export const pickRunner = () =>
 export const pickMod = () =>
   open({
     title: "Choose a mod file",
-    filters: [{ name: "Mods", extensions: ["zip", "rar", "7z", "asi", "dll", "luau"] }],
+    filters: [{ name: "Mods", extensions: ["zip", "rar", "7z", "asi", "dll", "luau", "rpf"] }],
   }) as Promise<string | null>;
 
 /** Pictures load through the app, which caches them and checks they are pictures. */
@@ -228,5 +230,5 @@ export const CATEGORIES: Record<string, string> = {
   other: "Other",
   unsorted: "Other",
 };
-export const SOURCES: Record<string, string> = { portwatch: "PortWatch", github: "GitHub", link: "Your link", file: "From your PC" };
+export const SOURCES: Record<string, string> = { portwatch: "PortWatch", github: "GitHub", gta6mods: "GTA6-Mods.io", link: "Your link", file: "From your PC" };
 export const VISE = "github:letilav0/vise";

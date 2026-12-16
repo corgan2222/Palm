@@ -108,7 +108,7 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
           ) : about ? (
             <Text body={about} mod={mod} />
           ) : (
-            <p className="soft">The author has not written a description.</p>
+            <p className="soft">{repo ? "The author has not written a description." : "The full description is on the mod's page."}</p>
           )}
         </section>
         <aside className="panel">

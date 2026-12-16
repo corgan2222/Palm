@@ -8,8 +8,8 @@ import { play } from "./sound";
 export type Job = { phase: "start" | "download" | "verify" | "ask" | "install" | "done"; pct: number };
 export type Target = { key: string; name: string; tag?: string; asset?: string; from?: From };
 export type Ask = { name: string; review?: Review; manual?: string; uid?: string; answer: (a: Answer) => void };
-/** Go on with this review, get VISE first, or stop. */
-export type Answer = { token: string } | "vise" | null;
+/** Go on with this review, get VISE first, use a file the user downloaded, or stop. */
+export type Answer = { token: string } | { path: string } | "vise" | null;
 
 class Cancelled extends Error {}
 
@@ -45,7 +45,9 @@ export function useInstaller(onInstalled: (name: string) => Promise<void>, fail:
     const off = listen<{ done: number; total: number }>("progress", (e) =>
       // Only one change runs at a time, so this always belongs to the mod being installed.
       setJobs((all) =>
-        Object.fromEntries(Object.entries(all).map(([k, j]) => [k, j.phase === "install" ? { ...j, pct: e.payload.done / Math.max(1, e.payload.total) } : j])),
+        Object.fromEntries(
+          Object.entries(all).map(([k, j]) => [k, j.phase === "install" ? { ...j, pct: e.payload.done / Math.max(1, e.payload.total) } : j]),
+        ),
       ),
     );
     return () => void off.then((f) => f());
@@ -78,16 +80,19 @@ export function useInstaller(onInstalled: (name: string) => Promise<void>, fail:
         if (!from) {
           const d = await api.download(t.key, t.tag, t.asset);
           if (!d.id) {
-            void ask({ name: t.name, manual: d.manual ?? "", uid: t.key });
-            return false;
+            set(t.key, { phase: "ask", pct: 1 });
+            const a = await ask({ name: t.name, manual: d.manual ?? "", uid: t.key });
+            if (!a || a === "vise" || !("path" in a)) return false;
+            from = { page: { uid: t.key, path: a.path } };
+          } else {
+            const id = d.id;
+            await new Promise<void>((ok, no) => {
+              waiting.current.set(id, { key: t.key, ok, no });
+              // It may have finished before anyone was listening.
+              void api.downloads().then(onDownloads, no);
+            });
+            from = { download: id };
           }
-          const id = d.id;
-          await new Promise<void>((ok, no) => {
-            waiting.current.set(id, { key: t.key, ok, no });
-            // It may have finished before anyone was listening.
-            void api.downloads().then(onDownloads, no);
-          });
-          from = { download: id };
         }
         set(t.key, { phase: "verify", pct: 1 });
         let review = await api.prepare(from);
@@ -100,7 +105,7 @@ export function useInstaller(onInstalled: (name: string) => Promise<void>, fail:
           if (a === "vise") {
             if (!(await install({ key: VISE, name: "VISE" }))) return false;
             set(t.key, { phase: "verify", pct: 1 });
-            review = await api.choose(token, review.plan.variant, "auto");
+            review = await api.choose(token, review.plan.variant, "auto", review.plan.replaceGame);
           } else accepted = true;
         }
         set(t.key, { phase: "install", pct: 0 });

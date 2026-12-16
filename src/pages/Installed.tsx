@@ -19,7 +19,7 @@ function Remove({ mod, onClose }: { mod: Installed; onClose: () => void }) {
     setBusy(true);
     try {
       const kept = await api.uninstall(id, all);
-      s.toast(kept.length ? `Uninstalled. ${files(kept.length)} you or the mod changed stayed in place.` : "Uninstalled");
+      s.toast(kept.length ? `Uninstalled. ${files(kept.length)} changed since the install stayed in place.` : "Uninstalled");
       onClose();
       await s.reload();
     } catch (e) {
@@ -59,7 +59,8 @@ function Remove({ mod, onClose }: { mod: Installed; onClose: () => void }) {
             {p.restore.length ? `, and the originals of ${files(p.restore.length)} put back` : ""}. Palm keeps a backup, so you can
             undo this in Settings.
           </p>
-          {p.missing.length > 0 && <p className="soft">Already gone: {files(p.missing.length)}.</p>}
+          {p.kept.length > 0 && <p className="soft">{files(p.kept.length)} in your game folder changed since, probably through a game update, so Palm leaves them as they are.</p>}
+      {p.missing.length > 0 && <p className="soft">Already gone: {files(p.missing.length)}.</p>}
           {p.changed.length > 0 && (
             <>
               <p>Changed since install, by you or by the mod:</p>
@@ -133,7 +134,10 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
           {r.needs.length > 0 && <p className="soft">Needs {r.needs.map((n) => NEEDS[n] ?? n).join(", ")}</p>}
           <Findings list={health.findings.filter((f) => f.level === "block" || f.level === "warn")} />
           <details>
-            <summary>{files(r.files.length)}</summary>
+            <summary>
+              {files(r.files.length)}
+              {r.files.some((f) => f.game) && ", some in your game folder. They stay replaced until you uninstall this mod"}
+            </summary>
             <ul className="paths">
               {r.files.map((f) => (
                 <li key={f.path}>

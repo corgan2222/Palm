@@ -56,7 +56,7 @@ fn judge(name: &str) -> (Option<String>, i32) {
     if has(&["-sdk", "_sdk", "source", "-src", "symbols", "developer"]) {
         return (Some("For mod makers".into()), -70);
     }
-    if !matches!(ext, "zip" | "7z" | "rar" | "asi" | "dll" | "luau") {
+    if !matches!(ext, "zip" | "7z" | "rar" | "asi" | "dll" | "luau" | "rpf") {
         return (Some("File type Palm cannot open".into()), -80);
     }
     let mut score = 10;

@@ -50,6 +50,9 @@ pub struct RecFile {
     pub slot: Option<Slot>,
     /// Copy of a file that was there before any mod Palm installed.
     pub backup: Option<PathBuf>,
+    /// One of the game's own archives. It may go back to the original but is never deleted.
+    #[serde(default)]
+    pub game: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -72,6 +75,8 @@ pub struct Preview {
     /// Edited since install, for example by you or by the mod itself.
     pub changed: Vec<PathBuf>,
     pub missing: Vec<PathBuf>,
+    /// Game archives changed since, usually by a game update. They stay as they are.
+    pub kept: Vec<PathBuf>,
     pub dependents: Vec<String>,
 }
 
@@ -80,6 +85,9 @@ fn key(p: &Path) -> String {
 }
 
 impl RecFile {
+    fn original(&self) -> Option<PathBuf> {
+        self.backup.clone().filter(|b| b.exists())
+    }
     fn parked(&self) -> Vec<PathBuf> {
         let mut out = Vec::new();
         if let Some(slot) = self.slot {
@@ -141,10 +149,17 @@ fn now() -> String {
 }
 
 /// Absolute destination of each planned file.
-pub fn targets(r: &Runner, plan: &Plan) -> Result<Vec<PathBuf>> {
+pub fn targets(r: &Runner, plan: &Plan, game: Option<&Path>) -> Result<Vec<PathBuf>> {
     plan.files
         .iter()
-        .map(|f| fsx::join_checked(if f.root == Root::Runner { &r.dir } else { &r.native_dir }, &f.rel))
+        .map(|f| {
+            let root = match f.root {
+                Root::Runner => &r.dir,
+                Root::Native => &r.native_dir,
+                Root::Game => game.context("Set your game folder in Settings first")?,
+            };
+            fsx::join_checked(root, &f.rel)
+        })
         .collect()
 }
 
@@ -178,6 +193,7 @@ fn heir(rec: &Record, others: &[Record]) -> Option<usize> {
 
 pub struct Install<'a> {
     pub runner: &'a Runner,
+    pub game: Option<&'a Path>,
     pub stage: &'a Path,
     pub plan: &'a Plan,
     pub info: &'a ModInfo,
@@ -231,7 +247,7 @@ impl Library {
     pub fn install(&self, job: Install, progress: Progress) -> Result<Record> {
         let mut records = self.load()?;
         let r = job.runner;
-        let paths = targets(r, job.plan)?;
+        let paths = targets(r, job.plan, job.game)?;
         ensure!(!paths.is_empty(), "There is nothing to install");
         let old = records.iter().position(|x| x.info.uid == job.info.uid && runner::same_path(&x.runner_dir, &r.dir));
         let old = old.map(|i| records.remove(i));
@@ -253,7 +269,16 @@ impl Library {
             }
             let sha256 = fsx::sha256_file(&src)?;
             let here = before.and_then(RecFile::locate);
-            let mut rec = RecFile { path: path.clone(), sha256, slot: f.slot, backup: before.and_then(|b| b.backup.clone()) };
+            let game = f.root == Root::Game;
+            ensure!(!game || path.is_file(), "{} is no longer in your game folder", path.display());
+            let mut backup = before.and_then(|b| b.backup.clone());
+            if game
+                && let (Some(b), Some((at, _))) = (before, &here)
+                && fsx::sha256_file(at)? != b.sha256
+            {
+                backup = None; // a game update replaced it, so that newer file is the original now
+            }
+            let mut rec = RecFile { path: path.clone(), sha256, slot: f.slot, backup, game };
             if let (Some(b), Some((at, _))) = (before, &here)
                 && (f.keep_existing || is_settings(path))
                 && fsx::sha256_file(at)? != b.sha256
@@ -282,6 +307,7 @@ impl Library {
             }
             if let Some((at, _)) = b.locate()
                 && fsx::sha256_file(&at)? == b.sha256
+                && (!b.game || b.original().is_some())
             {
                 changes.push((at, b.backup.clone()));
             }
@@ -309,7 +335,7 @@ impl Library {
         self.store.run(&change, &label, changes, progress, |steps| {
             for s in steps {
                 if let Some(f) = record.files.iter_mut().find(|f| f.path == s.target)
-                    && !prev.contains_key(&key(&f.path))
+                    && (!prev.contains_key(&key(&f.path)) || (f.game && f.backup.is_none()))
                 {
                     f.backup = s.undo.clone();
                 }
@@ -332,6 +358,7 @@ impl Library {
         for f in rec.files.iter().filter(|f| !(passed_on && is_hook(&f.path))) {
             match f.locate() {
                 None => p.missing.push(f.path.clone()),
+                Some((at, _)) if f.game && (f.original().is_none() || fsx::sha256_file(&at)? != f.sha256) => p.kept.push(at),
                 Some((at, _)) if fsx::sha256_file(&at)? != f.sha256 => p.changed.push(at),
                 Some((at, _)) => {
                     if f.backup.as_ref().is_some_and(|b| b.exists()) {
@@ -364,11 +391,11 @@ impl Library {
                 continue;
             }
             let Some((at, on)) = f.locate() else { continue };
-            if !remove_changed && fsx::sha256_file(&at)? != f.sha256 {
+            if (f.game && f.original().is_none()) || ((!remove_changed || f.game) && fsx::sha256_file(&at)? != f.sha256) {
                 kept.push(at);
                 continue;
             }
-            let original = f.backup.clone().filter(|b| b.exists());
+            let original = f.original();
             if on || original.is_none() {
                 changes.push((at, original));
             } else {
@@ -439,6 +466,7 @@ impl Library {
                 sha256: fsx::sha256_file(&found.path)?,
                 slot: Some(found.slot),
                 backup: None,
+                game: false,
             }],
             dirs: vec![],
             framework: None,
@@ -468,6 +496,16 @@ impl Library {
                 bail!("{} now belongs to {}. Uninstall that first.", t.display(), o.info.name);
             }
         }
+        for f in old.files.iter().filter(|f| f.game && coming.contains(&key(&f.path)) && f.path.is_file()) {
+            let now = fsx::sha256_file(&f.path)?;
+            let ours = cur.iter().flat_map(|c| &c.files).any(|c| key(&c.path) == key(&f.path) && c.sha256 == now);
+            let original = f.original().map(|b| fsx::sha256_file(&b)).transpose()?;
+            ensure!(
+                ours || original.as_ref() == Some(&now),
+                "{} changed since then, probably through a game update. Install the mod again instead.",
+                f.path.display()
+            );
+        }
         for f in cur.iter().flat_map(|c| &c.files) {
             if old.files.iter().any(|o| key(&o.path) == key(&f.path)) {
                 continue;
@@ -475,6 +513,7 @@ impl Library {
             if let Some((at, _)) = f.locate()
                 && !coming.contains(&key(&at))
                 && fsx::sha256_file(&at)? == f.sha256
+                && (!f.game || f.original().is_some())
             {
                 changes.push((at, f.backup.clone()));
             }
@@ -570,10 +609,13 @@ mod tests {
             }
             let r = self.runner();
             let mut plan = plan::build(&stage, &r, None, Place::Auto)?;
+            let game = self.t.path().join("game");
+            fs::create_dir_all(&game)?;
+            plan::game_archives(&mut plan, &stage, Some(&game), None, Some(true))?;
             share_hook(&mut plan, &stage, &r, &self.lib.load()?, uid)?;
             let info = ModInfo { uid: uid.into(), name: uid.into(), ..Default::default() };
             self.lib.install(
-                Install { runner: &r, stage: &stage, plan: &plan, info: &info, version: None, asset: "a.zip".into(), report: Report::default() },
+                Install { runner: &r, game: Some(&game), stage: &stage, plan: &plan, info: &info, version: None, asset: "a.zip".into(), report: Report::default() },
                 &|_, _, _| {},
             )
         }
@@ -714,6 +756,43 @@ mod tests {
         f.lib.uninstall(&b.id, false, &|_, _, _| {}).unwrap();
         assert!(!dir.exists());
         assert_eq!(f.snapshot(), before);
+    }
+
+    #[test]
+    fn a_replaced_game_archive_comes_back_and_is_never_deleted() {
+        let mut f = Fx::new();
+        let rpf = f.t.path().join("game/data.rpf");
+        fs::create_dir_all(rpf.parent().unwrap()).unwrap();
+        let now = || fs::read_to_string(&rpf).unwrap();
+        fs::write(&rpf, "game 1").unwrap();
+
+        let a = f.install("a", &[("data.rpf", "mod 1")]).unwrap();
+        assert_eq!(now(), "mod 1");
+        f.install("a", &[("data.rpf", "mod 2")]).unwrap();
+        assert!(f.install("b", &[("data.rpf", "other")]).is_err());
+        f.lib.uninstall(&a.id, false, &|_, _, _| {}).unwrap();
+        assert_eq!(now(), "game 1");
+        let set = f.lib.store.sets().into_iter().find(|s| s.label.starts_with("Uninstall")).unwrap();
+        f.lib.restore(&set.id, &|_, _, _| {}).unwrap();
+        assert_eq!(now(), "mod 2");
+
+        // A game update writes a new archive: no stale original may overwrite it.
+        fs::write(&rpf, "game 2").unwrap();
+        assert_eq!(f.lib.preview_uninstall(&a.id).unwrap().kept.len(), 1);
+        f.install("a", &[("data.rpf", "mod 3")]).unwrap();
+        f.lib.uninstall(&a.id, false, &|_, _, _| {}).unwrap();
+        assert_eq!(now(), "game 2");
+        let b = f.install("a", &[("data.rpf", "mod 4")]).unwrap();
+        fs::write(&rpf, "game 3").unwrap();
+        assert_eq!(f.lib.uninstall(&b.id, true, &|_, _, _| {}).unwrap().len(), 1);
+        assert_eq!(now(), "game 3");
+        assert!(f.lib.restore(&set.id, &|_, _, _| {}).is_err());
+
+        // Without the original there is nothing to put back, so the file stays.
+        let c = f.install("a", &[("data.rpf", "mod 5")]).unwrap();
+        fs::remove_file(c.files[0].backup.as_ref().unwrap()).unwrap();
+        f.lib.uninstall(&c.id, true, &|_, _, _| {}).unwrap();
+        assert_eq!(now(), "mod 5");
     }
 
     #[test]

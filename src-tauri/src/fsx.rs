@@ -161,6 +161,27 @@ pub fn prune_empty(dir: &Path, stop: &Path) {
     }
 }
 
+/// Stop before a large change if a drive cannot hold it. `wants` is each folder and its bytes.
+pub fn ensure_space(wants: &[(PathBuf, u64)]) -> Result<()> {
+    if wants.iter().map(|w| w.1).sum::<u64>() < 256 << 20 {
+        return Ok(());
+    }
+    // Drives that cannot be listed do not stop the change: it is undone if space runs out.
+    let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() else { return Ok(()) };
+    let drive = |p: &Path| disks.iter().filter(|d| p.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len());
+    for d in disks.iter() {
+        let need: u64 = wants.iter().filter(|(p, _)| drive(p).is_some_and(|x| x.mount_point() == d.mount_point())).map(|w| w.1).sum();
+        ensure!(
+            need == 0 || need + (256 << 20) < d.available_space(),
+            "Not enough space on {}. This needs {:.1} GB, {:.1} GB is free.",
+            d.mount_point().display(),
+            need as f64 / 1e9,
+            d.available_space() as f64 / 1e9
+        );
+    }
+    Ok(())
+}
+
 /// Every file below `root` as normalised relative paths.
 pub fn walk(root: &Path) -> Result<Vec<String>> {
     fn go(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<()> {

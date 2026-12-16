@@ -17,6 +17,7 @@ use tauri_plugin_updater::UpdaterExt;
 use crate::{
     archive,
     compat::{self, Env, Integrity, Level, Report, VodkaWord},
+    defender,
     detect, downloads::{self, Downloads, Item},
     fsx,
     library::{self, Install, Library, Preview, Record},
@@ -84,6 +85,7 @@ struct Staged {
     integrity: Integrity,
     place: Place,
     variant: Option<String>,
+    replace_game: Option<bool>,
     download: Option<String>,
 }
 
@@ -156,6 +158,10 @@ impl App {
         ensure!(!r.running, "Vodka is running. Close the game first.");
         Ok(r)
     }
+    /// The game folder, if it really holds the game.
+    fn game_dir(&self) -> Option<PathBuf> {
+        self.settings().game_dir.filter(|d| runner::validate_game(d).is_ok())
+    }
     fn game_build(&self) -> Option<String> {
         runner::game_build(self.settings().game_dir.as_deref()?)
     }
@@ -175,6 +181,13 @@ impl App {
         let found = runner.as_ref().map(runner::scan).unwrap_or_default();
         f(&Env { runner: runner.as_ref(), game_build: build.as_deref(), records: &records, found: &found })
     }
+    /// Discover promises mods that install, so a release that cannot leaves the list.
+    fn take_off_list(&self, uid: &str, version: Option<String>) -> Result<()> {
+        let mut all = lock(&self.facts);
+        let f = all.entry(uid.into()).or_default();
+        (f.files, f.bad) = (Some(false), version);
+        fsx::write_json(&self.data.join("facts.json"), &*all)
+    }
     fn drop_stage(&self, token: &str) {
         if let Some(s) = lock(&self.staged).remove(token) {
             let _ = fs::remove_dir_all(s.dir);
@@ -186,8 +199,10 @@ impl App {
         self.with_env(|env| {
             let r = env.runner.context("Set your Vodka folder first")?.clone();
             let mut plan = plan::build(&s.dir, &r, s.variant.as_deref(), s.place)?;
+            let game = self.game_dir();
+            plan::game_archives(&mut plan, &s.dir, game.as_deref(), s.variant.as_deref(), s.replace_game)?;
             library::share_hook(&mut plan, &s.dir, &r, env.records, &s.info.uid)?;
-            let targets = library::targets(&r, &plan)?;
+            let targets = library::targets(&r, &plan, game.as_deref())?;
             let report = compat::full(
                 &compat::Candidate { info: &s.info, plan: &plan, stage: &s.dir, targets: &targets, integrity: s.integrity },
                 env,
@@ -241,7 +256,6 @@ pub struct Boot {
     game_build: Option<String>,
     game_error: Option<String>,
     sources: Vec<SourceInfo>,
-    links: &'static [SourceInfo],
     notice: Option<String>,
 }
 
@@ -259,7 +273,6 @@ fn boot_now(s: &App) -> Boot {
         game_build: s.game_build(),
         game_error: settings.game_dir.as_deref().and_then(|d| runner::validate_game(d).err()).map(text),
         sources: sources::all().iter().map(|x| x.info()).collect(),
-        links: sources::LINKS,
         notice: lock(&s.notice).clone(),
         settings,
     }
@@ -347,7 +360,7 @@ async fn gather(s: &App, fresh: bool) -> (Vec<ModInfo>, Vec<SourceState>) {
             Ok(l) => {
                 for m in l.mods.into_iter().filter(|m| !policy::unlisted(m)) {
                     // The first source to list a repository wins; PortWatch carries test results.
-                    if !mods.iter().any(|o| o.uid == m.uid) {
+                    if !mods.iter().any(|o| o.uid == m.uid || sources::gta6mods::same(&m, o)) {
                         mods.push(m);
                     }
                 }
@@ -461,6 +474,9 @@ async fn download(s: Tauri<'_, App>, uid: String, tag: Option<String>, asset: Op
     if policy::unlisted(&m) {
         return Err(policy::refused(&m).unwrap_or("Palm does not support this mod.").into());
     }
+    if m.repo.is_empty() {
+        return Ok(Started { id: None, manual: Some("The site lets people download, but not programs.".into()) });
+    }
     let all = forge::releases(&s.net, &m, false).await.map_err(text)?;
     let (tag, a) = match (tag, asset) {
         (Some(tag), Some(asset)) => {
@@ -511,6 +527,8 @@ async fn download_action(s: Tauri<'_, App>, id: String, action: String) -> Res<(
 enum From {
     Download(String),
     File(PathBuf),
+    /// A file the user got from a listed mod's own page.
+    Page { uid: String, path: PathBuf },
 }
 
 /// Unpack into a private staging folder and report on what is inside. Changes nothing else.
@@ -530,6 +548,12 @@ async fn prepare(app: AppHandle, from: From) -> Res<Review> {
                 };
                 (i.path, i.info, i.version, integrity, Some(id))
             }
+            From::Page { uid, path } => {
+                let info = s.find(&uid)?;
+                ensure!(!policy::unlisted(&info), "Palm does not support this mod.");
+                let version = info.version.clone();
+                (path, info, version, Integrity::Local, None)
+            }
             From::File(path) => {
                 let name = path.file_name().and_then(|n| n.to_str()).context("Unreadable file name")?;
                 let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
@@ -548,6 +572,15 @@ async fn prepare(app: AppHandle, from: From) -> Res<Review> {
                 (path, info, version, Integrity::Local, None)
             }
         };
+        if let Some(threat) = defender::scan(&path) {
+            say(&s.data, &format!("{} flagged by Windows Security: {threat}", info.name));
+            if let Some(id) = &download {
+                let _ = fs::remove_file(&path);
+                s.downloads.cancel(id);
+                s.take_off_list(&info.uid, version.clone())?;
+            }
+            bail!("Windows Security flagged this download as {threat}, so Palm did not install it.");
+        }
         let token = format!("{}", chrono::Utc::now().timestamp_micros());
         let dir = s.data.join("staging").join(&token);
         let opened = archive::extract(&path, &dir).and_then(|_| {
@@ -561,18 +594,15 @@ async fn prepare(app: AppHandle, from: From) -> Res<Review> {
             return Err(e);
         }
         let asset = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        lock(&s.staged).insert(token.clone(), Staged { dir, info, version, asset, integrity, place: Place::Auto, variant: None, download });
+        let from_source = download.is_some(); // a file the user picked may be the wrong one
+        lock(&s.staged).insert(token.clone(), Staged { dir, info, version, asset, integrity, place: Place::Auto, variant: None, replace_game: None, download });
         let review = s.review(&token);
         if review.is_err() {
             s.drop_stage(&token);
         }
         let (r, _) = review?;
-        if r.info.source != "file" && r.report.never_installable() {
-            // Discover promises mods that install, so this release is taken off the list.
-            let mut all = lock(&s.facts);
-            let f = all.entry(r.info.uid.clone()).or_default();
-            (f.files, f.bad) = (Some(false), r.version.clone());
-            fsx::write_json(&s.data.join("facts.json"), &*all)?;
+        if from_source && r.report.never_installable() {
+            s.take_off_list(&r.info.uid, r.version.clone())?;
         }
         Ok(r)
     })
@@ -609,10 +639,10 @@ fn name_from_contents(dir: &Path, info: &mut ModInfo) -> Result<()> {
 }
 
 #[tauri::command]
-async fn choose(app: AppHandle, token: String, variant: Option<String>, place: Place) -> Res<Review> {
+async fn choose(app: AppHandle, token: String, variant: Option<String>, place: Place, replace_game: Option<bool>) -> Res<Review> {
     work(app, "Checking the mod", move |s| {
         if let Some(st) = lock(&s.staged).get_mut(&token) {
-            (st.variant, st.place) = (variant, place);
+            (st.variant, st.place, st.replace_game) = (variant, place, replace_game);
         }
         s.review(&token).map(|(r, _)| r)
     })
@@ -652,6 +682,7 @@ async fn install(app: AppHandle, token: String, accepted: bool) -> Res<Record> {
         let rec = s.library.install(
             Install {
                 runner: &r,
+                game: s.game_dir().as_deref(),
                 stage: &dir,
                 plan: &review.plan,
                 info: &review.info,
@@ -1029,15 +1060,18 @@ fn setup(app: &AppHandle) -> Result<()> {
 }
 
 pub fn run() {
-    tauri::Builder::default()
-        // Two copies writing the same records would damage them.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+    let mut app = tauri::Builder::default();
+    // Two copies writing the same records would damage them. A test build with its own data
+    // may run beside the installed Palm.
+    if !cfg!(debug_assertions) || std::env::var_os("PALM_DATA").is_none() {
+        app = app.plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
             }
-        }))
-        .plugin(tauri_plugin_dialog::init())
+        }));
+    }
+    app.plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .register_asynchronous_uri_scheme_protocol("thumb", |ctx, req, reply| {
             let app = ctx.app_handle().clone();

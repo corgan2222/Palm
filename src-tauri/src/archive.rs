@@ -46,11 +46,11 @@ pub fn detect(path: &Path) -> Result<Kind> {
             ensure!(head.starts_with(b"MZ"), "This .{ext} file is not a Windows library");
             Ok(Kind::Loose)
         }
-        "luau" | "lua" => Ok(Kind::Loose),
+        "luau" | "lua" | "rpf" => Ok(Kind::Loose),
         "exe" | "msi" | "cmd" | "bat" | "ps1" => bail!(
             "This is an installer program. Palm never runs files from a mod. Open the mod's page and follow its author's steps."
         ),
-        _ => bail!("Unknown file type. Palm opens ZIP, 7Z and RAR archives, and single .asi, .dll or .luau files."),
+        _ => bail!("Unknown file type. Palm opens ZIP, 7Z and RAR archives, and single .asi, .dll, .luau or .rpf files."),
     }
 }
 

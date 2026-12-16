@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Ban, ExternalLink, TriangleAlert } from "lucide-react";
-import { api, size, type Place, type Review } from "../api";
+import { api, pickMod, size, type Place, type Review } from "../api";
 import type { Ask } from "../install";
 import { Button, Findings, Modal, useStore } from "../ui";
 
 const OVERLAP = ["Another mod uses the same files", "Replaces files already there", "Would replace part of Vodka"];
 const CHOOSE = "Choose a version";
+const GAME = "Replaces game files";
 
 export function AskDialog({ ask }: { ask: Ask }) {
   return ask.review ? <Problem ask={ask} first={ask.review} /> : <ByHand ask={ask} />;
@@ -16,25 +17,29 @@ function ByHand({ ask }: { ask: Ask }) {
   const s = useStore();
   const mod = s.catalogue?.mods.find((m) => m.uid === ask.uid);
   const close = () => ask.answer(null);
+  const [opened, setOpened] = useState(false);
   return (
     <Modal
       title="This one needs you"
       onClose={close}
       foot={
         <>
-          <Button onClick={close}>Close</Button>
+          <Button onClick={close}>Cancel</Button>
           {mod?.page && (
-            <Button kind="main" icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(mod.page)).then(close)}>
+            <Button kind={opened ? undefined : "main"} icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(mod.page)).then(() => setOpened(true))}>
               Open its page
             </Button>
           )}
+          <Button kind={opened ? "main" : undefined} onClick={() => void pickMod().then((path) => path && ask.answer({ path }))}>
+            Choose the file
+          </Button>
         </>
       }
     >
       <p>
         Palm cannot download {ask.name} for you. {ask.manual}
       </p>
-      <p className="soft">If you get a zip, asi or dll from its page, add it with "Install from file" in Installed.</p>
+      <p>Download it from its page, then choose the file here. Palm checks and installs it as usual.</p>
     </Modal>
   );
 }
@@ -52,18 +57,27 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
   const pick = findings.some((f) => f.title === CHOOSE);
   const vise = serious.some((f) => f.fix === "vise");
   const only = serious[0];
+  // Blocked only until the user says whether the game's own files may be replaced.
+  const game = !pick && !vise && findings.some((f) => f.title === GAME && f.level === "block");
   const stop = () => ask.answer(null);
   const go = () => ask.answer({ token: r.token });
   const choose = (variant: string | null, p: Place) => {
     setPlace(p);
-    void s.attempt(async () => setR(await api.choose(r.token, variant, p)));
+    void s.attempt(async () => setR(await api.choose(r.token, variant, p, r.plan.replaceGame)));
   };
+  const answerGame = (yes: boolean) =>
+    void s.attempt(async () => {
+      const next = await api.choose(r.token, r.plan.variant, place, yes);
+      const left = next.report.findings.filter((f) => (f.level === "block" || f.level === "warn") && f.title !== GAME);
+      if (left.length) setR(next);
+      else ask.answer({ token: next.token });
+    });
   const Icon = verdict === "red" ? Ban : TriangleAlert;
   // Only a bare library leaves the loader open; folders in an archive already decide it.
   const bare =
     !r.plan.framework && r.plan.files.some((f) => /\.(asi|dll)$/i.test(f.src)) && !r.plan.files.some((f) => /(^|\/)(mods|plugins|scripts)\//i.test(f.src));
 
-  const title = overlap.length ? "Potential conflict detected" : pick ? "Which version do you want?" : vise ? "This mod needs VISE" : "Check this first";
+  const title = game ? "This mod replaces game files" : overlap.length ? "Potential conflict detected" : pick ? "Which version do you want?" : vise ? "This mod needs VISE" : "Check this first";
   return (
     <Modal
       title={title}
@@ -71,11 +85,18 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
       onClose={stop}
       foot={
         <>
-          <Button onClick={stop}>Cancel installation</Button>
+          <Button onClick={stop}>{game ? "Cancel" : "Cancel installation"}</Button>
           {vise ? (
             <Button kind="main" onClick={() => ask.answer("vise")}>
               Install VISE too
             </Button>
+          ) : game ? (
+            <>
+              {r.plan.files.length > 0 && <Button onClick={() => answerGame(false)}>Install without them</Button>}
+              <Button kind="main" onClick={() => answerGame(true)}>
+                Back up and replace
+              </Button>
+            </>
           ) : verdict === "green" ? (
             <Button kind="main" onClick={go}>
               Install
@@ -108,10 +129,21 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
         </label>
       ) : vise ? (
         <p>{ask.name} is loaded by VISE, which you do not have yet. Palm can install both, VISE first.</p>
+      ) : game ? (
+        <>
+          <p>It swaps these files in your game folder for its own:</p>
+          <ul className="paths">
+            {r.plan.game.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
+          <p>Palm copies the originals first and puts them back when you uninstall the mod.</p>
+          <p className="soft">If the mod was made for another game version, the game may not start. A game update can also undo it.</p>
+        </>
       ) : (
         <p>{overlap.length ? (others.length ? "This mod may overwrite files used by another installed mod." : "This mod may overwrite files that are already there.") : only?.detail}</p>
       )}
-      {!pick && !vise && verdict !== "green" && (
+      {!pick && !vise && !game && verdict !== "green" && (
         <dl className={`risk ${verdict}`}>
           {overlap.length > 0 ? (
             <>

@@ -88,7 +88,7 @@ export function Setup() {
         />
         <Pick
           title="Game folder"
-          text="Only read, to learn your game version. Palm never changes it."
+          text="Shows Palm your game version. Changed only when you let a mod replace game files."
           value={game}
           searched={!!found}
           found={found?.games ?? []}

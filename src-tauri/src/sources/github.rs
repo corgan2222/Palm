@@ -42,7 +42,7 @@ struct Licence {
 }
 
 /// GitHub has no categories, so the author's own words have to do.
-fn category(text: &str) -> &'static str {
+pub fn category(text: &str) -> &'static str {
     let t = text.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
     if has(&["multiplayer", "co-op", "coop"]) {

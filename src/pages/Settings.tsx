@@ -56,7 +56,7 @@ export function SettingsPage() {
           name="Game folder"
           text={
             <>
-              <span className="path">{set.gameDir ?? "Not set"}</span>. Only read, for your game version.
+              <span className="path">{set.gameDir ?? "Not set"}</span>. Changed only when you let a mod replace game files.
             </>
           }
         >
@@ -118,11 +118,6 @@ export function SettingsPage() {
             </Line>
           );
         })}
-        {s.boot.links.map((x) => (
-          <Line key={x.id} name={x.name} text={x.access}>
-            <Button onClick={() => void s.attempt(() => api.openUrl(x.home))}>Visit site</Button>
-          </Line>
-        ))}
         <Line name="Saved listings and pictures" text="Palm keeps these so it asks each site as little as possible.">
           <Button onClick={() => void s.attempt(api.clearCache, "Cleared")}>Clear</Button>
         </Line>

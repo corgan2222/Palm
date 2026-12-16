@@ -5,7 +5,7 @@ A Windows app that finds, checks, installs and removes GTA VI mods for the Vodka
 **Palm doesn't include or download GTA VI. Supply your own game files, then set your folders so Palm knows where to install mods.**
 
 - **Vodka folder:** where `vodka.exe` is. Mods are installed here.
-- **Game folder:** only read, to find your game version. Palm never changes game files.
+- **Game folder:** tells Palm your game version. Palm changes it only when you agree to let a mod replace the game's own files.
 
 "Find my folders" on the first screen looks for both. You can also pick them yourself and change them in Settings.
 
@@ -13,7 +13,7 @@ A Windows app that finds, checks, installs and removes GTA VI mods for the Vodka
 
 Download `Palm-setup.exe` from the [latest release](https://github.com/signup098ezxs/Palm/releases/latest) and run it. It installs for your Windows account only.
 
-The file is not signed with a Windows certificate, so SmartScreen may warn the first time. Palm needs Microsoft's WebView2, which Windows 11 includes.
+Windows may show "Windows protected your PC", because the file has no paid publisher certificate. This is a warning about an unknown publisher, not a virus found. Palm needs Microsoft's WebView2, which Windows 11 includes.
 
 Palm updates itself when it starts. Every update is checked against Palm's signing key before it is installed. You can turn this off in Settings.
 
@@ -52,7 +52,7 @@ Each point shows how Palm knows: checked on your PC, stated by the author, repor
 | [PortWatch](https://portwatch-vi.xyz/mods/) | Its public catalogue file, read at most every 2 hours. Files come from each mod's own GitHub, Codeberg, CodeFloe or GitLab releases. |
 | GitHub | Repositories tagged as GTA VI mods, read at most every 6 hours. Not reviewed by anyone, and labelled so. |
 | Your own links | Any public GitHub repository with releases |
-| gta6-mods.io, GameBanana, modland.net, libertycity.net | Link only. They do not allow automated access, or have no GTA VI mods to offer it for. |
+| [GTA6-Mods.io](https://gta6-mods.io/mods) | Its public mod pages, which its robots.txt and terms allow. Downloads there are for people only, so Palm opens the mod's page and then installs the file you downloaded. |
 
 A listing appears in Discover only after Palm has established two things: that it is for GTA VI, and that it has a file Palm can install. Proof is the listing naming GTA VI, the project's README naming it, or a tester running it in GTA VI. Sites and mods for older GTA games are not accepted.
 
@@ -64,11 +64,11 @@ Listings and pictures are stored, so Palm still shows them offline.
 
 - Runners and launchers are not listed, because they are not mods. VIper mods are not supported: they are only released through VIper's own launcher.
 - Mods that unlock GTA+ are refused.
-- Mods that replace the game's `.rpf` archives are refused.
+- A mod that replaces the game's own `.rpf` archives is installed only after you agree. Palm copies the originals first and puts them back on uninstall. It replaces only archives your game already has, and needs free space for the copies. If a game update changed an archive meanwhile, Palm leaves the newer file alone.
 - Many mods don't state a game or loader version. Palm says so instead of guessing.
 - Warnings read from a mod's description can be wrong, so wording alone never blocks an install.
 - GitHub allows 60 anonymous requests an hour. After that, Palm shows stored data and says when it can ask again.
-- Palm cannot tell whether a mod is malware. Mods run as programs with your account's access, so install only from authors you trust.
+- Palm asks Microsoft Defender to check every download before opening it, and refuses what Defender flags. A clean result is no proof of safety. Mods run as programs with your account's access, so install only from authors you trust.
 
 ## For developers
 
@@ -82,6 +82,7 @@ src-tauri/src/
   sources/       one file per source; forge.rs reads releases
                  and facts.rs decides which listings are proven
   net.rs         cached, rate-limited requests
+  defender.rs    asks Windows Security about each download
   downloads.rs   queue, pause, resume, checksums
   archive.rs     safe unpacking
   plan.rs        decides which file goes where

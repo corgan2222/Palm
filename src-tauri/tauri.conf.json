@@ -35,6 +35,9 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
+    "publisher": "Palm Mod Manager",
+    "copyright": "Palm Mod Manager",
+    "homepage": "https://github.com/signup098ezxs/Palm",
     "shortDescription": "Mod manager for GTA VI on PC runners",
     "windows": {
       "nsis": {

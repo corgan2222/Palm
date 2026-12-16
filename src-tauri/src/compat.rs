@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     fsx,
     library::Record,
-    plan::{Plan, cmp_version},
+    plan::{Plan, Root, cmp_version},
     policy,
     runner::{FoundMod, Runner, Slot},
     sources::ModInfo,
@@ -71,6 +71,7 @@ pub struct Report {
 const NOT_INSTALLABLE: &str = "Palm cannot install this download";
 const FOR_VIPER: &str = "Made for VIper";
 const WRONG_SYSTEM: &str = "Built for the wrong system";
+const REPLACES_GAME: &str = "Replaces game files";
 
 impl Report {
     /// The download itself is the problem, whatever else is on this PC.
@@ -271,6 +272,18 @@ pub fn full(c: &Candidate, env: &Env) -> Report {
         out.add(Level::Block, Basis::Checked, "Palm does not install this kind of mod", why);
     }
 
+    if let Some((title, detail)) = &plan.game_problem {
+        let level = if plan.files.is_empty() { Level::Block } else { Level::Warn };
+        out.add(level, Basis::Checked, title.clone(), detail.clone());
+    }
+    if !plan.game.is_empty() && plan.replace_game != Some(false) {
+        let level = if plan.replace_game.is_none() { Level::Block } else { Level::Warn };
+        let f = out.add(level, Basis::Checked, REPLACES_GAME, "This mod swaps some of the game's own archives for its own.");
+        f.files = plan.game.clone();
+        f.risk("If it was made for another game version, the game may not start. A game update can also undo it.")
+            .advice("Palm copies the originals first and puts them back when you uninstall the mod.");
+    }
+
     match c.integrity {
         Integrity::Verified => {
             out.add(Level::Pass, Basis::Checked, "Download is intact", "It matches the SHA-256 published with the release. That proves it is complete, not that it is safe.");
@@ -342,6 +355,9 @@ fn files_overlap(c: &Candidate, r: &Runner, env: &Env, out: &mut Report) {
         }
         if !path.exists() || f.keep_existing || mine.is_some_and(|m| m.owns(path)) {
             continue;
+        }
+        if f.root == Root::Game {
+            continue; // has its own finding
         }
         let same = matches!((fsx::sha256_file(path), fsx::sha256_file(&c.stage.join(&f.src))), (Ok(a), Ok(b)) if a == b);
         let loader = c.plan.framework.is_some();
@@ -638,7 +654,7 @@ mod tests {
         }
         let r = runner::inspect(&exe, None, None).unwrap();
         let plan = plan::build(&stage, &r, None, Place::Auto).unwrap();
-        let targets = library::targets(&r, &plan).unwrap();
+        let targets = library::targets(&r, &plan, None).unwrap();
         let found = runner::scan(&r);
         full(
             &Candidate { info: &info, plan: &plan, stage: &stage, targets: &targets, integrity: Integrity::Verified },
