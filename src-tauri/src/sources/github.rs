@@ -41,14 +41,31 @@ struct Licence {
     spdx_id: Option<String>,
 }
 
+/// GitHub has no categories, so the author's own words have to do.
+fn category(text: &str) -> &'static str {
+    let t = text.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
+    if has(&["multiplayer", "co-op", "coop"]) {
+        "multiplayer"
+    } else if has(&["trainer", "mod menu", "mod-menu"]) {
+        "menus"
+    } else if has(&["script hook", "scripthook", "mod loader", "framework", "toolkit", "sdk"]) {
+        "hooks"
+    } else if has(&["graphics", "reshade", "hdr", "lighting", "weather", "texture"]) {
+        "graphics"
+    } else {
+        "fun"
+    }
+}
+
 pub fn convert(r: Repo, source: &str) -> ModInfo {
     ModInfo {
+        category: category(&format!("{} {}", r.name, r.description.as_deref().unwrap_or_default())).into(),
         uid: format!("github:{}", r.full_name.to_lowercase()),
         source: source.into(),
         name: r.name.replace(['-', '_'], " "),
         summary: r.description.unwrap_or_default(),
         author: r.owner.login,
-        category: "unsorted".into(),
         updated: r.pushed_at,
         listed: r.created_at,
         stars: r.stargazers_count,
@@ -68,8 +85,7 @@ fn is_gta_vi(r: &Repo) -> bool {
     if r.owner.login.eq_ignore_ascii_case("viper-mods") || r.name.to_lowercase().contains("template") {
         return false;
     }
-    let text = format!("{} {} {}", r.full_name, r.description.as_deref().unwrap_or_default(), r.topics.join(" ")).to_lowercase();
-    ["gta vi", "gta 6", "gta6", "gta-6", "gtavi", "gta-vi", "grand theft auto vi"].iter().any(|w| text.contains(w))
+    super::facts::names_gta_vi(&format!("{} {} {}", r.full_name, r.description.as_deref().unwrap_or_default(), r.topics.join(" ")))
 }
 
 impl Source for GitHub {
@@ -80,6 +96,7 @@ impl Source for GitHub {
             home: "https://github.com/topics/gta6-mods",
             access: "Uses GitHub's public search API for repositories tagged as GTA VI mods. Not reviewed by anyone.",
             browsable: true,
+            checked: super::CHECKED,
         }
     }
     fn list<'a>(&'a self, net: &'a Net, fresh: bool) -> BoxFuture<'a, Result<Listing>> {

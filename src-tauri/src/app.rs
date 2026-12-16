@@ -24,7 +24,7 @@ use crate::{
     plan::{self, Place, Plan},
     policy,
     runner::{self, FoundMod, Runner},
-    sources::{self, ModInfo, SourceInfo, forge},
+    sources::{self, ModInfo, SourceInfo, facts::{self, Facts, IMAGE_HOSTS}, forge},
     txn::BackupSet,
 };
 
@@ -44,6 +44,7 @@ pub struct Settings {
     pub links: Vec<ModInfo>,
     pub accent: String,
     pub reduce_motion: bool,
+    pub sounds: bool,
     pub start_page: String,
     pub refresh_on_start: bool,
     /// Days to keep backups; 0 keeps them until deleted by hand.
@@ -65,6 +66,7 @@ impl Default for Settings {
             links: vec![],
             accent: "sunset".into(),
             reduce_motion: false,
+            sounds: true,
             start_page: "home".into(),
             refresh_on_start: true,
             backup_days: 0,
@@ -92,6 +94,8 @@ pub struct App {
     library: Library,
     settings: Mutex<Settings>,
     catalogue: Mutex<Vec<ModInfo>>,
+    facts: Mutex<Facts>,
+    learning: tokio::sync::Mutex<()>,
     staged: Mutex<HashMap<String, Staged>>,
     /// Held while files are being changed, so changes never overlap.
     busy: Mutex<()>,
@@ -329,8 +333,8 @@ pub struct Catalogue {
     sources: Vec<SourceState>,
 }
 
-#[tauri::command]
-async fn catalogue(s: Tauri<'_, App>, fresh: bool) -> Res<Catalogue> {
+/// Everything the active sources list, before the GTA VI check.
+async fn gather(s: &App, fresh: bool) -> (Vec<ModInfo>, Vec<SourceState>) {
     let settings = s.settings();
     let mut mods: Vec<ModInfo> = settings.links.clone();
     let mut states = vec![];
@@ -341,21 +345,38 @@ async fn catalogue(s: Tauri<'_, App>, fresh: bool) -> Res<Catalogue> {
         }
         match src.list(&s.net, fresh).await {
             Ok(l) => {
-                let mut count = 0;
                 for m in l.mods.into_iter().filter(|m| !policy::unlisted(m)) {
                     // The first source to list a repository wins; PortWatch carries test results.
                     if !mods.iter().any(|o| o.uid == m.uid) {
                         mods.push(m);
-                        count += 1;
                     }
                 }
-                states.push(SourceState { id, count, fetched_at: Some(l.fetched_at), stale: l.stale, error: None });
+                states.push(SourceState { id, count: 0, fetched_at: Some(l.fetched_at), stale: l.stale, error: None });
             }
             Err(e) => {
                 say(&s.data, &format!("Source {id}: {e:#}"));
                 states.push(SourceState { id, count: 0, fetched_at: None, stale: None, error: Some(text(e)) });
             }
         }
+    }
+    (mods, states)
+}
+
+/// What Discover shows: only listings proven to be GTA VI mods with a file Palm can install.
+#[tauri::command]
+async fn catalogue(s: Tauri<'_, App>, fresh: bool) -> Res<Catalogue> {
+    let (mut mods, mut states) = gather(&s, fresh).await;
+    {
+        let facts = lock(&s.facts);
+        mods.retain(|m| facts::verified(m, facts.get(&m.uid)));
+        for m in &mut mods {
+            if let Some(f) = facts.get(&m.uid).filter(|f| f.at > 1) {
+                m.image.clone_from(&f.image);
+            }
+        }
+    }
+    for st in &mut states {
+        st.count = mods.iter().filter(|m| m.source == st.id).count();
     }
     lock(&s.catalogue).clone_from(&mods);
     Ok(Catalogue {
@@ -364,12 +385,29 @@ async fn catalogue(s: Tauri<'_, App>, fresh: bool) -> Res<Catalogue> {
     })
 }
 
+/// Check listings that are new or changed. Returns whether the catalogue may look different.
+#[tauri::command]
+async fn verify_listings(s: Tauri<'_, App>) -> Res<bool> {
+    // Two runs at once would ask every question twice.
+    let Ok(_one) = s.learning.try_lock() else { return Ok(false) };
+    let (mods, _) = gather(&s, false).await;
+    let known = lock(&s.facts).clone();
+    let new = facts::learn(&s.net, &mods, &known).await;
+    if new.is_empty() {
+        return Ok(false);
+    }
+    let changed = new.iter().any(|(uid, f)| known.get(uid).is_none_or(|o| (o.vi, &o.image, o.files) != (f.vi, &f.image, f.files)));
+    let mut all = lock(&s.facts);
+    all.extend(new);
+    fsx::write_json(&s.data.join("facts.json"), &*all).map_err(text)?;
+    Ok(changed)
+}
+
 #[tauri::command]
 async fn releases(s: Tauri<'_, App>, uid: String, fresh: bool) -> Res<Vec<forge::Release>> {
     let m = s.find(&uid).map_err(text)?;
     forge::releases(&s.net, &m, fresh).await.map_err(text)
 }
-
 #[tauri::command]
 async fn readme(s: Tauri<'_, App>, uid: String) -> Res<String> {
     let m = s.find(&uid).map_err(text)?;
@@ -407,25 +445,48 @@ fn remove_link(s: Tauri<App>, uid: String) -> Res<()> {
     s.save_settings(set).map_err(text)
 }
 
-/// The address is looked up again here; the interface only names the file it wants.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Started {
+    /// The queued download, or nothing when it has to be done by hand.
+    id: Option<String>,
+    manual: Option<String>,
+}
+
+/// Queue a mod's download: the named file, or the best one for Vodka when none is named.
+/// The address is always looked up here; the interface never supplies one.
 #[tauri::command]
-async fn download(s: Tauri<'_, App>, uid: String, tag: String, asset: String) -> Res<String> {
+async fn download(s: Tauri<'_, App>, uid: String, tag: Option<String>, asset: Option<String>) -> Res<Started> {
     let m = s.find(&uid).map_err(text)?;
     if policy::unlisted(&m) {
         return Err(policy::refused(&m).unwrap_or("Palm does not support this mod.").into());
     }
     let all = forge::releases(&s.net, &m, false).await.map_err(text)?;
-    let rel = all.into_iter().find(|r| r.tag == tag).ok_or("That release is gone. Refresh and try again.")?;
-    let a = rel.assets.into_iter().find(|a| a.name == asset).ok_or("That file is gone. Refresh and try again.")?;
+    let (tag, a) = match (tag, asset) {
+        (Some(tag), Some(asset)) => {
+            let rel = all.into_iter().find(|r| r.tag == tag).ok_or("That release is gone. Refresh and try again.")?;
+            (tag, rel.assets.into_iter().find(|a| a.name == asset).ok_or("That file is gone. Refresh and try again.")?)
+        }
+        _ => match forge::best(&all) {
+            Some((r, a)) => (r.tag.clone(), a.clone()),
+            None => {
+                let why = match all.iter().flat_map(|r| &r.assets).next() {
+                    Some(_) => "Its author only shares it in a form Palm cannot install by itself, such as a setup program.",
+                    None => "Its author has not attached a file to download.",
+                };
+                return Ok(Started { id: None, manual: Some(why.into()) });
+            }
+        },
+    };
     if let Some(why) = a.unusable {
         return Err(why);
     }
     if policy::refused_files([a.name.as_str()].into_iter()).is_some() {
         return Err("Palm does not support this mod.".into());
     }
-    s.downloads.add(&s.settings().download_dir, m, Some(tag), a.name, a.url, a.size, a.sha256).map_err(text)
+    let id = s.downloads.add(&s.settings().download_dir, m, Some(tag), a.name, a.url, a.size, a.sha256).map_err(text)?;
+    Ok(Started { id: Some(id), manual: None })
 }
-
 #[tauri::command(async)]
 fn list_downloads(s: Tauri<App>) -> Vec<Item> {
     s.downloads.list()
@@ -505,7 +566,15 @@ async fn prepare(app: AppHandle, from: From) -> Res<Review> {
         if review.is_err() {
             s.drop_stage(&token);
         }
-        review.map(|(r, _)| r)
+        let (r, _) = review?;
+        if r.info.source != "file" && r.report.never_installable() {
+            // Discover promises mods that install, so this release is taken off the list.
+            let mut all = lock(&s.facts);
+            let f = all.entry(r.info.uid.clone()).or_default();
+            (f.files, f.bad) = (Some(false), r.version.clone());
+            fsx::write_json(&s.data.join("facts.json"), &*all)?;
+        }
+        Ok(r)
     })
     .await
 }
@@ -882,11 +951,6 @@ fn reveal(path: PathBuf) -> Res<()> {
     cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
-const IMAGE_HOSTS: &[&str] = &[
-    "raw.githubusercontent.com", "github.com", "user-images.githubusercontent.com",
-    "camo.githubusercontent.com", "codeberg.org", "codefloe.com", "gitlab.com",
-];
-
 /// Thumbnails go through the same cache as everything else. Only plain pictures pass.
 async fn thumb(net: &Net, url: &str) -> Result<(Vec<u8>, &'static str)> {
     let u = reqwest::Url::parse(url)?;
@@ -954,6 +1018,8 @@ fn setup(app: &AppHandle) -> Result<()> {
         library,
         settings: Mutex::new(settings),
         catalogue: Mutex::default(),
+        facts: Mutex::new(facts::load(&data.join("facts.json"))),
+        learning: tokio::sync::Mutex::default(),
         staged: Mutex::default(),
         busy: Mutex::default(),
         notice: Mutex::new((!notes.is_empty()).then(|| notes.join("\n"))),
@@ -991,7 +1057,7 @@ pub fn run() {
         })
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![
-            boot, dismiss_notice, save_settings, find_folders, catalogue, releases, readme, precheck, add_link, remove_link,
+            boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, list_downloads, download_action, prepare, choose, discard, install, installed, uninstall_preview,
             uninstall, set_enabled, check_updates, mod_files, toggle_file, toggle_vise, adopt, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, reveal

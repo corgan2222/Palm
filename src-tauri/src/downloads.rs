@@ -68,6 +68,16 @@ pub struct Downloads {
     notify: Notify,
 }
 
+/// The connection failed, so trying again may help. Anything else will fail the same way.
+#[derive(Debug)]
+struct Lost(String);
+impl std::fmt::Display for Lost {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for Lost {}
+
 enum End {
     Done,
     Stopped(u8),
@@ -162,7 +172,20 @@ impl Downloads {
                     () = stopped(&signal) => None,
                 };
                 match slot {
-                    Some(_held) => me.transfer(&id, &signal).await,
+                    Some(_held) => {
+                        let mut end = me.transfer(&id, &signal).await;
+                        for pause in [2, 6] {
+                            if !end.as_ref().is_err_and(|e| e.is::<Lost>()) {
+                                break;
+                            }
+                            tokio::select! {
+                                () = tokio::time::sleep(Duration::from_secs(pause)) => {}
+                                () = stopped(&signal) => {}
+                            }
+                            end = me.transfer(&id, &signal).await;
+                        }
+                        end
+                    }
                     None => Ok(End::Stopped(signal.load(Ordering::SeqCst))),
                 }
             };
@@ -227,13 +250,18 @@ impl Downloads {
         }
         self.edit(id, true, |i| i.state = State::Active);
         let resp = tokio::select! {
-            r = req.send() => r.map_err(|e| friendly(&host, &e))?,
+            r = req.send() => r.map_err(|e| Lost(friendly(&host, &e).to_string()))?,
             () = stopped(signal) => return Ok(End::Stopped(signal.load(Ordering::SeqCst))),
         };
         if self.net.limited(&resp) {
             bail!("{host} is limiting downloads right now. Try again later.");
         }
+        if resp.status().is_server_error() {
+            bail!(Lost(format!("{host} answered with error {}", resp.status().as_u16())));
+        }
         ensure!(resp.status().is_success(), "{host} answered with error {}", resp.status().as_u16());
+        let page = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|t| t.starts_with("text/html"));
+        ensure!(!page, "{host} sent a web page instead of the file. Open the mod's page and download it there.");
         let resuming = resp.status().as_u16() == 206;
         if !resuming {
             have = 0;
@@ -271,7 +299,7 @@ impl Downloads {
                 Ok(c) => c,
                 Err(e) => {
                     file.flush().await?; // keep it for a resume
-                    return Err(friendly(&host, &e));
+                    bail!(Lost(friendly(&host, &e).to_string()));
                 }
             };
             file.write_all(&chunk).await.context("Cannot write the download. Is the disk full?")?;
@@ -288,7 +316,9 @@ impl Downloads {
         }
         file.sync_all().await?;
         drop(file);
-        ensure!(total == 0 || have == total, "The download ended early ({have} of {total} bytes). Retry to continue.");
+        if total > 0 && have != total {
+            bail!(Lost(format!("The download ended early ({have} of {total} bytes). Retry to continue.")));
+        }
         if let Some(want) = &item.sha256 {
             let t = tmp.clone();
             let got = tokio::task::spawn_blocking(move || fsx::sha256_file(&t)).await??;

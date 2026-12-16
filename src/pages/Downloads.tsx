@@ -50,8 +50,11 @@ function Row({ i }: { i: Item }) {
         )}
         {done && (
           <>
-            <Button kind={here ? "plain" : "main"} onClick={() => s.review({ download: i.id })}>
-              {here ? "Install again" : "Install"}
+            <Button
+              kind={here ? "plain" : "main"}
+              disabled={!!s.jobs[i.info.uid] || !s.boot.runner}
+              onClick={() => s.install({ key: i.info.uid, name: i.info.name, from: { download: i.id } })}>
+              {here ? "Reinstall" : "Install"}
             </Button>
             <Button icon={<FolderOpen size={15} />} onClick={() => void s.attempt(() => api.reveal(i.path))}>
               Show file
@@ -78,14 +81,14 @@ export function Downloads() {
   const done = s.items.filter((i) => i.state === "done");
   return (
     <>
-      <Head title="Downloads" text={s.boot.settings.downloadDir}>
+      <Head title="Downloads">
         <Button icon={<FolderOpen size={16} />} onClick={() => void s.attempt(() => api.reveal(s.boot.settings.downloadDir))}>
           Open folder
         </Button>
         {done.length > 0 && <Button onClick={() => void s.attempt(() => api.downloadAction("", "clear"))}>Clear finished</Button>}
       </Head>
       {!s.items.length && (
-        <Empty title="No downloads" text="Files you download from Discover appear here.">
+        <Empty title="No downloads" text="Anything Palm downloads shows up here.">
           <Button kind="main" onClick={() => s.go("discover")}>
             Discover mods
           </Button>

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Compass, Download, House, Layers, Martini, Minus, Settings as Gear, ShieldCheck, Square, X } from "lucide-react";
-import { api, type Boot, type Catalogue, type From, type Installed, type Item, type Updates } from "./api";
+import { Check, Compass, Download, House, Layers, Minus, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
+import { api, type Boot, type Catalogue, type Installed, type Item, type Updates } from "./api";
+import { useInstaller } from "./install";
+import { play, setSounds } from "./sound";
 import { Ctx, type Page, type Store } from "./ui";
 import logo from "./logo.svg";
 import { Home } from "./pages/Home";
@@ -10,19 +12,15 @@ import { Discover } from "./pages/Discover";
 import { Details } from "./pages/Details";
 import { InstalledPage } from "./pages/Installed";
 import { Downloads } from "./pages/Downloads";
-import { Compatibility } from "./pages/Compatibility";
-import { VodkaPage } from "./pages/Vodka";
 import { SettingsPage } from "./pages/Settings";
 import { Setup } from "./pages/Setup";
-import { InstallDialog } from "./pages/InstallDialog";
+import { AskDialog } from "./pages/Ask";
 
 const NAV: [Page, string, typeof House][] = [
   ["home", "Home", House],
-  ["discover", "Discover mods", Compass],
-  ["installed", "Installed mods", Layers],
+  ["discover", "Discover", Compass],
+  ["installed", "Installed", Layers],
   ["downloads", "Downloads", Download],
-  ["compat", "Compatibility", ShieldCheck],
-  ["vodka", "Vodka", Martini],
   ["settings", "Settings", Gear],
 ];
 
@@ -53,20 +51,21 @@ export function App() {
   const [updates, setUpdates] = useState<Updates | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [page, setPage] = useState<Page>("home");
-  const [filter, setFilter] = useState("");
   const [mod, setMod] = useState<string | null>(null);
-  const [reviewing, setReviewing] = useState<From | null>(null);
   const [tick, setTick] = useState(0);
-  const [toasts, setToasts] = useState<{ id: number; text: string; bad?: boolean }[]>([]);
+  const [toasts, setToasts] = useState<{ id: number; text: string; bad?: boolean; leaving?: boolean }[]>([]);
   const [palmUpdate, setPalmUpdate] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
-  const waiting = useRef(new Set<string>());
   const main = useRef<HTMLElement>(null);
 
+  const dismiss = (id: number) => {
+    setToasts((t) => t.map((x) => (x.id === id ? { ...x, leaving: true } : x)));
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 220);
+  };
   const toast = useCallback((text: string, bad?: boolean) => {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t.slice(-2), { id, text, bad }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), bad ? 9000 : 4000);
+    setTimeout(() => dismiss(id), bad ? 9000 : 4000);
   }, []);
 
   const attempt = useCallback<Store["attempt"]>(
@@ -97,17 +96,29 @@ export function App() {
       setLoading(true);
       await attempt(async () => setCatalogue(await api.catalogue(fresh)));
       setLoading(false);
+      // New and changed listings are checked in the background; they appear once they pass.
+      void api.verifyListings().then(async (changed) => changed && setCatalogue(await api.catalogue(false)), () => {});
       // Installed mods show current test results, which just changed.
       await attempt(async () => setInstalled(await api.installed()));
     },
     [attempt],
   );
 
-  // A finished download the user asked to install opens its review by itself.
-  const arrived = useCallback((list: Item[]) => {
-    setItems(list);
-    for (const i of list)
-      if (i.state === "done" && waiting.current.delete(i.id)) setReviewing((r) => r ?? { download: i.id });
+  const installedNow = useCallback(
+    async (name: string) => {
+      toast(`${name} is installed`);
+      await reload();
+    },
+    [toast, reload],
+  );
+  const fail = useCallback((text: string) => toast(text, true), [toast]);
+  const { jobs, ask, install, onDownloads } = useInstaller(installedNow, fail);
+
+  // A soft click for the buttons that matter, wherever they are.
+  useEffect(() => {
+    const on = (e: MouseEvent) => (e.target as Element).closest?.(".btn.main:enabled, button.get, .switch:enabled") && play("click");
+    document.addEventListener("click", on);
+    return () => document.removeEventListener("click", on);
   }, []);
 
   useEffect(() => {
@@ -115,16 +126,19 @@ export function App() {
       .boot()
       .then((b) => {
         setBoot(b);
-        setPage(b.settings.startPage as Page);
+        if (NAV.some(([id]) => id === b.settings.startPage)) setPage(b.settings.startPage as Page);
         void refreshCatalogue(false).then(() => {
           if (b.settings.refreshOnStart && b.settings.onboarded) void api.checkUpdates().then(setUpdates, () => {});
         });
       })
       .catch((e) => setFatal(String(e)));
     void api.downloads().then(setItems);
-    const off = listen<Item[]>("downloads", (e) => arrived(e.payload));
+    const off = listen<Item[]>("downloads", (e) => {
+      setItems(e.payload);
+      onDownloads(e.payload);
+    });
     return () => void off.then((f) => f());
-  }, [refreshCatalogue, arrived]);
+  }, [refreshCatalogue, onDownloads]);
 
   const updatePalm = useCallback(async () => {
     setUpdating(true);
@@ -159,6 +173,7 @@ export function App() {
   useEffect(() => {
     if (!boot) return;
     document.documentElement.dataset.accent = boot.settings.accent;
+    setSounds(boot.settings.sounds);
     document.documentElement.dataset.still = String(boot.settings.reduceMotion);
   }, [boot]);
 
@@ -167,7 +182,8 @@ export function App() {
   const store = useMemo<Store | null>(
     () =>
       boot && {
-        boot, setBoot, setPalmUpdate, catalogue, loading, refreshCatalogue, installed, updates, reload, tick, items, page, filter, toast, attempt,
+        boot, setBoot, setPalmUpdate, catalogue, loading, refreshCatalogue, installed, updates, reload, tick, items, page, jobs, toast, attempt,
+        install: (t) => void install(t),
         checkUpdates: async () => {
           await attempt(async () => {
             const u = await api.checkUpdates();
@@ -176,24 +192,13 @@ export function App() {
             toast(u.errors.length ? `Could not check: ${u.errors.join("; ")}` : n ? `${n} ${n === 1 ? "update" : "updates"} available` : "No updates found", u.errors.length > 0);
           });
         },
-        go: (p, o) => {
+        go: (p) => {
           setMod(null);
-          setFilter(o?.filter ?? "");
           setPage(p);
         },
         openMod: setMod,
-        review: setReviewing,
-        fetchMod: async (uid, tag, asset) => {
-          await attempt(async () => {
-            const id = await api.download(uid, tag, asset);
-            const now = await api.downloads();
-            waiting.current.add(id);
-            arrived(now);
-            if (now.find((i) => i.id === id)?.state !== "done") toast("Downloading. The check opens when it is done.");
-          });
-        },
       },
-    [boot, catalogue, loading, refreshCatalogue, installed, updates, reload, tick, items, page, filter, toast, attempt, arrived],
+    [boot, catalogue, loading, refreshCatalogue, installed, updates, reload, tick, items, page, jobs, install, toast, attempt],
   );
 
   if (fatal) return <div className="fatal">Palm could not start: {fatal}</div>;
@@ -215,7 +220,10 @@ export function App() {
               <b>Palm</b>
             </div>
             {NAV.map(([id, name, Icon]) => (
-              <button key={id} type="button" aria-current={page === id ? "page" : undefined} onClick={() => store.go(id)}>
+              <button key={id} type="button" aria-current={page === id ? "page" : undefined} onClick={() => {
+                  if (page !== id || mod) play("nav");
+                  store.go(id);
+                }}>
                 <Icon size={19} />
                 <span>{name}</span>
                 {!!count[id] && <i aria-label={`${count[id]} waiting`}>{count[id]}</i>}
@@ -243,17 +251,13 @@ export function App() {
               <InstalledPage />
             ) : page === "downloads" ? (
               <Downloads />
-            ) : page === "compat" ? (
-              <Compatibility />
-            ) : page === "vodka" ? (
-              <VodkaPage />
             ) : (
               <SettingsPage />
             )}
           </main>
         </div>
       )}
-      {reviewing && <InstallDialog key={JSON.stringify(reviewing)} from={reviewing} onClose={() => setReviewing(null)} />}
+      {ask && <AskDialog key={ask.review?.token ?? ask.uid} ask={ask} />}
       {updating && (
         <div className="updating" role="status">
           <img src={logo} alt="" width={84} height={84} />
@@ -263,9 +267,10 @@ export function App() {
       )}
       <div className="toasts" role="status" aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className={t.bad ? "bad" : ""}>
-            {t.text}
-            <button type="button" className="icon" aria-label="Dismiss" onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))}>
+          <div key={t.id} className={`${t.bad ? "bad" : ""} ${t.leaving ? "leaving" : ""}`}>
+            {t.bad ? <TriangleAlert size={17} /> : <Check size={17} />}
+            <span>{t.text}</span>
+            <button type="button" className="icon" aria-label="Dismiss" onClick={() => dismiss(t.id)}>
               <X size={14} />
             </button>
           </div>

@@ -68,7 +68,15 @@ pub struct Report {
     pub findings: Vec<Finding>,
 }
 
+const NOT_INSTALLABLE: &str = "Palm cannot install this download";
+const FOR_VIPER: &str = "Made for VIper";
+const WRONG_SYSTEM: &str = "Built for the wrong system";
+
 impl Report {
+    /// The download itself is the problem, whatever else is on this PC.
+    pub fn never_installable(&self) -> bool {
+        self.findings.iter().any(|f| [NOT_INSTALLABLE, FOR_VIPER, WRONG_SYSTEM].contains(&f.title.as_str()))
+    }
     fn add(&mut self, level: Level, basis: Basis, title: impl Into<String>, detail: impl Into<String>) -> &mut Finding {
         self.findings.push(Finding {
             level,
@@ -253,7 +261,7 @@ pub fn full(c: &Candidate, env: &Env) -> Report {
     let plan = c.plan;
 
     for p in &plan.problems {
-        out.add(Level::Block, Basis::Checked, "Palm cannot install this download", p.clone());
+        out.add(Level::Block, Basis::Checked, NOT_INSTALLABLE, p.clone());
     }
     if !plan.variants.is_empty() && plan.variant.is_none() {
         out.add(Level::Block, Basis::Checked, "Choose a version", "This download holds several versions of the mod for different setups.")
@@ -282,7 +290,7 @@ pub fn full(c: &Candidate, env: &Env) -> Report {
         .map(|f| f.rel.clone())
         .collect();
     if !viper.is_empty() {
-        let f = out.add(Level::Block, Basis::Checked, "Made for VIper", "VIper is a different mod loader. Vodka cannot run these files by itself.");
+        let f = out.add(Level::Block, Basis::Checked, FOR_VIPER, "VIper is a different mod loader. Vodka cannot run these files by itself.");
         f.files = viper;
         f.risk("The mod would do nothing, or crash the game.").advice("Look for a Vodka, ViceHook or VISE version of this mod.");
     }
@@ -307,7 +315,7 @@ pub fn full(c: &Candidate, env: &Env) -> Report {
     }
     if !plan.skipped.is_empty() && !plan.files.is_empty() {
         let programs = plan.skipped.iter().any(|(f, _)| f.to_ascii_lowercase().ends_with(".exe"));
-        let level = if programs { Level::Warn } else { Level::Pass };
+        let level = if programs { Level::Unknown } else { Level::Pass };
         let f = out.add(level, Basis::Checked, "Some files are left out", "Palm does not install programs, scripts or stand-in system libraries that come with a mod.");
         f.files = plan.skipped.iter().map(|(p, _)| p.clone()).collect();
         if programs {
@@ -379,7 +387,7 @@ fn files_overlap(c: &Candidate, r: &Runner, env: &Env, out: &mut Report) {
         let f = out.add(Level::Warn, Basis::Checked, "The same mod would load twice", "A file with this name is already active in another loader's folder.");
         f.files = twice;
         f.risk("Two copies running together usually crash the game or double every action.")
-            .advice("Switch the other copy off on the Vodka page first.");
+            .advice("Switch the other copy off on the Installed page first.");
     }
     if !hidden.is_empty() {
         let f = out.add(Level::Warn, Basis::Checked, "Another copy has the same name", "Vodka loads only the first file with a given name and skips the rest.");
@@ -393,7 +401,7 @@ fn files_overlap(c: &Candidate, r: &Runner, env: &Env, out: &mut Report) {
 
 fn libraries(plan: &Plan, out: &mut Report) {
     if !plan.not_x64.is_empty() {
-        let f = out.add(Level::Block, Basis::Checked, "Built for the wrong system", "These libraries are not 64-bit Windows files, so Vodka cannot load them.");
+        let f = out.add(Level::Block, Basis::Checked, WRONG_SYSTEM, "These libraries are not 64-bit Windows files, so Vodka cannot load them.");
         f.files = plan.not_x64.clone();
         f.advice("Look for a Windows x64 download.");
     }
@@ -421,7 +429,7 @@ fn frameworks(c: &Candidate, r: &Runner, out: &mut Report) {
                 if !v.enabled {
                     out.add(Level::Warn, Basis::Checked, "VISE is switched off", "VISE is installed, but its loader is turned off.")
                         .risk("The mod would not load.")
-                        .advice("Turn VISE on from the Vodka page.");
+                        .advice("Turn VISE on from the Installed page.");
                 }
                 for (need, has, part) in [(n.luau, v.has_luau, "vise-luau.asi"), (n.vfs, v.has_vfs, "vise-vfs.asi")] {
                     if need && !has {
@@ -468,7 +476,7 @@ fn frameworks(c: &Candidate, r: &Runner, out: &mut Report) {
         let f = out.add(Level::Warn, Basis::Checked, "VISE already provides ViceHook", "This download brings its own copy, so two script hooks would be active at once.");
         f.files = brings;
         f.risk("Mods could attach to the wrong one, or the game could crash.")
-            .advice("If the game misbehaves, turn VISE off on the Vodka page or uninstall this mod.");
+            .advice("If the game misbehaves, turn VISE off on the Installed page or uninstall this mod.");
     }
     if n.scripthook {
         if r.vise.is_some() {
@@ -567,7 +575,7 @@ pub fn health(rec: &Record, env: &Env) -> Report {
             if vise.is_none() {
                 f.fix = Some("vise".into());
             }
-            f.advice("Install it, or turn it on from the Vodka page.");
+            f.advice("Install it, or turn it on from the Installed page.");
         }
     }
     if rec.files.iter().any(|f| f.slot == Some(Slot::Native))
@@ -585,7 +593,7 @@ pub fn health(rec: &Record, env: &Env) -> Report {
     if !clash.is_empty() {
         let f = out.add(Level::Warn, Basis::Checked, "Another copy has the same name", "Only one may load, or both may load and clash.");
         f.files = clash;
-        f.advice("Switch the copy you do not want off on the Vodka page.");
+        f.advice("Switch the copy you do not want off on the Installed page.");
     }
     rivals(&rec.info, env, &mut out);
     vodka_finding(&rec.info, Some(r), &mut out);

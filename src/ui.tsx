@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Check, CircleHelp, Loader2, Palmtree, TriangleAlert, X } from "lucide-react";
-import { api, thumb, type Boot, type Catalogue, type Finding, type From, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
+import { Ban, Check, CircleHelp, Download, Loader2, Palmtree, TriangleAlert, X } from "lucide-react";
+import { api, CATEGORIES, thumb, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
+import type { Job, Target } from "./install";
 
-export type Page = "home" | "discover" | "installed" | "downloads" | "compat" | "vodka" | "settings";
+export type Page = "home" | "discover" | "installed" | "downloads" | "settings";
 
 export type Store = {
   boot: Boot;
@@ -21,12 +22,10 @@ export type Store = {
   setPalmUpdate: (v: string | null) => void;
   items: Item[];
   page: Page;
-  go: (p: Page, opts?: { filter?: string }) => void;
-  filter: string;
+  go: (p: Page) => void;
   openMod: (uid: string) => void;
-  review: (from: From) => void;
-  /** Download and open the review as soon as the file is here. */
-  fetchMod: (uid: string, tag: string, asset: string) => Promise<void>;
+  jobs: Record<string, Job>;
+  install: (t: Target) => void;
   toast: (text: string, bad?: boolean) => void;
   /** Run something, showing any failure. Returns whether it worked. */
   attempt: (f: () => Promise<unknown>, done?: string) => Promise<boolean>;
@@ -67,22 +66,87 @@ export function Switch({ on, label, onChange, disabled }: { on: boolean; label: 
   );
 }
 
-export function Art({ mod, big }: { mod: Pick<ModInfo, "image" | "name">; big?: boolean }) {
-  const [bad, setBad] = useState(false);
-  useEffect(() => setBad(false), [mod.image]);
-  const tone = [...mod.name].reduce((n, c) => n + c.charCodeAt(0), 0) % 4;
-  return (
-    <div className={`art tone${tone} ${big ? "big" : ""}`}>
-      {mod.image && !bad ? (
-        <img src={thumb(mod.image)} alt="" loading="lazy" decoding="async" onError={() => setBad(true)} />
-      ) : (
-        <span aria-hidden>
-          <Palmtree size={big ? 44 : 26} strokeWidth={1.4} />
+const PHASE: Record<Job["phase"], string> = {
+  start: "Starting",
+  download: "Downloading",
+  verify: "Verifying",
+  ask: "Waiting for you",
+  install: "Installing",
+  done: "Installed",
+};
+
+/** Install, then its own progress bar, then a tick. */
+export function Get({ mod, big }: { mod: Pick<ModInfo, "uid" | "name">; big?: boolean }) {
+  const s = useStore();
+  const job = s.jobs[mod.uid];
+  const here = s.installed.find((i) => i.record.info.uid === mod.uid);
+  const update = here && s.updates?.updates[here.record.id];
+  const cls = `get ${big ? "big" : ""}`;
+  if (job)
+    return (
+      <span className={`${cls} ${job.phase === "done" ? "done" : "busy"} ${job.phase}`} role="status">
+        <i style={{ scale: `${job.phase === "start" ? 0 : job.pct} 1` }} />
+        <span>
+          {job.phase === "done" && <Check size={16} strokeWidth={3} />}
+          {PHASE[job.phase]}
+          {job.phase === "download" && job.pct > 0 ? ` ${Math.round(job.pct * 100)}%` : ""}
         </span>
+      </span>
+    );
+  if (here && !update)
+    return (
+      <span className={`${cls} have`}>
+        <Check size={15} /> Installed
+      </span>
+    );
+  return (
+    <button
+      type="button"
+      className={cls}
+      aria-label={`${update ? "Update" : "Install"} ${mod.name}`}
+      onClick={() => {
+        if (s.boot.runner) return s.install({ key: mod.uid, name: mod.name });
+        s.toast("Set your Vodka folder first, so Palm knows where to install mods.", true);
+        s.go("settings");
+      }}
+    >
+      <Download size={big ? 18 : 15} />
+      {update ? "Update" : "Install"}
+    </button>
+  );
+}
+
+/** The author's own picture. Without one, a plain panel that does not pretend to be one. */
+export function Art({ mod, big }: { mod: Pick<ModInfo, "image" | "name">; big?: boolean }) {
+  const [state, setState] = useState<"" | "fill" | "fit" | "bad">("");
+  useEffect(() => setState(""), [mod.image]);
+  const none = !mod.image || state === "bad";
+  return (
+    <div className={`art ${big ? "big" : ""} ${none ? "none" : state}`}>
+      {none ? (
+        <span>
+          <Palmtree size={big ? 46 : 30} strokeWidth={1.3} aria-hidden />
+          <small>No preview from the author</small>
+        </span>
+      ) : (
+        <img
+          src={thumb(mod.image!)}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={() => setState("bad")}
+          onLoad={(e) => {
+            const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+            // Logos and long banners are shown whole instead of being cropped.
+            setState(w < 480 || w / h < 1.2 || w / h > 2.6 ? "fit" : "fill");
+          }}
+        />
       )}
     </div>
   );
 }
+
+export const Category = ({ id }: { id: string }) => <span className={`cat c-${id}`}>{CATEGORIES[id] ?? "Other"}</span>;
 
 const WORD_LABEL: Record<Word["kind"], string> = {
   works: "Works on Vodka",
@@ -117,27 +181,9 @@ const BASIS = {
 } as const;
 
 export const verdictText = (r: Report) =>
-  r.verdict === "red" ? "Conflict found" : r.verdict === "yellow" ? "Possible problems" : "No known issues detected";
+  r.verdict === "red" ? "Conflict found" : r.verdict === "yellow" ? "Potential issues" : "No known conflicts";
 
-export function VerdictBar({ report }: { report: Report }) {
-  const unknown = report.findings.filter((f) => f.level === "unknown").length;
-  const Icon = report.verdict === "red" ? Ban : report.verdict === "yellow" ? TriangleAlert : Check;
-  return (
-    <div className={`verdict ${report.verdict}`} role="status">
-      <Icon size={20} />
-      <div>
-        <b>{verdictText(report)}</b>
-        <small>
-          {unknown
-            ? `${unknown} ${unknown === 1 ? "thing" : "things"} could not be checked, so this is not a promise that it works.`
-            : "Palm looked for problems it knows about. Others may exist."}
-        </small>
-      </div>
-    </div>
-  );
-}
-
-export function Findings({ list, onFix }: { list: Finding[]; onFix?: (id: string) => void }) {
+export function Findings({ list }: { list: Finding[] }) {
   return (
     <ul className="findings">
       {list.map((f, i) => {
@@ -148,7 +194,7 @@ export function Findings({ list, onFix }: { list: Finding[]; onFix?: (id: string
             <div>
               <b>{f.title}</b>
               <p>{f.detail}</p>
-              {f.mods.length > 0 && <p className="names">Mods: {f.mods.join(", ")}</p>}
+              {f.mods.length > 0 && <p>Mods: {f.mods.join(", ")}</p>}
               {f.files.length > 0 && (
                 <details open={f.files.length <= 3}>
                   <summary>
@@ -172,33 +218,11 @@ export function Findings({ list, onFix }: { list: Finding[]; onFix?: (id: string
                 </p>
               )}
               <small>{BASIS[f.basis]}</small>
-              {f.fix === "vise" && onFix && (
-                <Button kind="plain" onClick={() => onFix("vise")}>
-                  Get VISE
-                </Button>
-              )}
             </div>
           </li>
         );
       })}
     </ul>
-  );
-}
-
-export function ReportView({ report, onFix }: { report: Report; onFix?: (id: string) => void }) {
-  const main = report.findings.filter((f) => f.level !== "pass");
-  const passed = report.findings.filter((f) => f.level === "pass");
-  return (
-    <div className="report">
-      <VerdictBar report={report} />
-      <Findings list={main} onFix={onFix} />
-      {passed.length > 0 && (
-        <details className="passed">
-          <summary>{passed.length} checks passed</summary>
-          <Findings list={passed} />
-        </details>
-      )}
-    </div>
   );
 }
 
@@ -208,11 +232,13 @@ export function Modal({ title, onClose, locked, wide, children, foot }: { title:
   useEffect(() => {
     const d = ref.current!;
     if (!d.open) d.showModal();
+    d.focus(); // otherwise the close button starts out highlighted
     return () => d.close();
   }, []);
   return (
     <dialog
       ref={ref}
+      tabIndex={-1}
       className={wide ? "wide" : ""}
       aria-label={title}
       onCancel={(e) => {
@@ -247,7 +273,7 @@ export function Head({ title, text, children }: { title: string; text?: string; 
 export function Empty({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
   return (
     <div className="empty">
-      <Palmtree size={34} strokeWidth={1.4} aria-hidden />
+      <Palmtree size={38} strokeWidth={1.3} aria-hidden />
       <b>{title}</b>
       <p>{text}</p>
       {children}
@@ -257,25 +283,32 @@ export function Empty({ title, text, children }: { title: string; text: string; 
 
 export function ModCard({ mod }: { mod: Listed }) {
   const s = useStore();
-  const here = s.installed.some((i) => i.record.info.uid === mod.uid);
   return (
-    <button type="button" className="card" onClick={() => s.openMod(mod.uid)}>
+    <article className="card">
       <Art mod={mod} />
-      <div>
-        <h3>{mod.name}</h3>
-        <small>
-          {mod.author}
-          {mod.version ? ` · ${mod.version}` : ""}
-        </small>
-        <p>{mod.summary || "No description."}</p>
-        <div className="row">
-          <VodkaTag word={mod.vodka} />
-          {here && <span className="tag in">Installed</span>}
+      <div className="info">
+        <Category id={mod.category} />
+        <h3>
+          <button type="button" title={mod.name} onClick={() => s.openMod(mod.uid)}>
+            {mod.name}
+          </button>
+        </h3>
+        <div className="by">
+          <small>{mod.author}</small>
+          <Get mod={mod} />
         </div>
       </div>
-    </button>
+    </article>
   );
 }
+
+export const Ghosts = ({ n }: { n: number }) => (
+  <div className="grid" aria-hidden>
+    {Array.from({ length: n }, (_, i) => (
+      <div key={i} className="card ghost" />
+    ))}
+  </div>
+);
 
 export const Link = ({ url, children }: { url: string; children: ReactNode }) => {
   const s = useStore();

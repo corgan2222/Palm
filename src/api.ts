@@ -66,13 +66,14 @@ export type Settings = {
   links: ModInfo[];
   accent: string;
   reduceMotion: boolean;
+  sounds: boolean;
   startPage: string;
   refreshOnStart: boolean;
   backupDays: number;
   deleteAfterInstall: boolean;
   autoUpdate: boolean;
 };
-export type SourceInfo = { id: string; name: string; home: string; access: string; browsable: boolean };
+export type SourceInfo = { id: string; name: string; home: string; access: string; browsable: boolean; checked: string };
 export type Boot = {
   settings: Settings;
   version: string;
@@ -156,7 +157,11 @@ export const api = {
   precheck: (uid: string) => invoke<Report>("precheck", { uid }),
   addLink: (link: string) => invoke<Listed>("add_link", { link }),
   removeLink: (uid: string) => invoke<void>("remove_link", { uid }),
-  download: (uid: string, tag: string, asset: string) => invoke<string>("download", { uid, tag, asset }),
+  /** Check listings that are new or changed; true when the catalogue should be read again. */
+  verifyListings: () => invoke<boolean>("verify_listings"),
+  /** Without a file name, the app picks the best one for Vodka. */
+  download: (uid: string, tag?: string, asset?: string) =>
+    invoke<{ id: string | null; manual: string | null }>("download", { uid, tag, asset }),
   downloads: () => invoke<Item[]>("list_downloads"),
   downloadAction: (id: string, action: "start" | "pause" | "cancel" | "clear" | "clear-files") =>
     invoke<void>("download_action", { id, action }),
@@ -217,11 +222,11 @@ export const CATEGORIES: Record<string, string> = {
   fixes: "Fixes",
   fun: "Gameplay",
   graphics: "Graphics",
-  hooks: "Loaders and hooks",
-  menus: "Menus and trainers",
+  hooks: "Loaders",
+  menus: "Trainers",
   multiplayer: "Multiplayer",
   other: "Other",
-  unsorted: "Unsorted",
+  unsorted: "Other",
 };
 export const SOURCES: Record<string, string> = { portwatch: "PortWatch", github: "GitHub", link: "Your link", file: "From your PC" };
 export const VISE = "github:letilav0/vise";

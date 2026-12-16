@@ -30,6 +30,8 @@ struct Entry {
     listed_at: Option<String>,
     likes: u32,
     works: Vec<Works>,
+    /// Set when the project is gone or was taken down.
+    hidden: Option<serde_json::Value>,
     gh: Option<Repo>,
 }
 
@@ -59,7 +61,7 @@ fn unescape(s: &str) -> String {
 
 fn convert(e: Entry) -> Option<ModInfo> {
     let parts: Vec<_> = e.repo.split('/').collect();
-    if e.id.is_empty() || e.name.is_empty() || parts.len() < 2 {
+    if e.hidden.is_some() || e.id.is_empty() || e.name.is_empty() || parts.len() < 2 {
         return None;
     }
     let forge = e.forge.unwrap_or_else(|| "github".into());
@@ -100,6 +102,7 @@ impl Source for PortWatch {
             home: "https://portwatch-vi.xyz/mods/",
             access: "Reads the site's public catalogue file, at most every two hours. Downloads come from each mod's own repository.",
             browsable: true,
+            checked: super::CHECKED,
         }
     }
     fn list<'a>(&'a self, net: &'a Net, fresh: bool) -> BoxFuture<'a, Result<Listing>> {
@@ -128,6 +131,7 @@ mod tests {
             {"id":"c","name":"C","repo":"broken","category":"other"}]}"#,
         )
         .unwrap();
+        assert!(convert(serde_json::from_str(r#"{"id":"d","name":"D","repo":"o/D","hidden":"gone"}"#).unwrap()).is_none());
         let m: Vec<_> = f.mods.into_iter().filter_map(convert).collect();
         assert_eq!(m.len(), 2);
         assert_eq!((m[0].uid.as_str(), m[0].summary.as_str(), m[0].image.clone()), ("github:o/a", "x & y", None));

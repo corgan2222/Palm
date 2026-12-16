@@ -33,7 +33,7 @@ export function SettingsPage() {
     const p = await pickFolder(title);
     if (p) await save({ [k]: p });
   };
-  const toggle = (k: "reduceMotion" | "refreshOnStart" | "deleteAfterInstall", name: string) => (
+  const toggle = (k: "reduceMotion" | "sounds" | "refreshOnStart" | "deleteAfterInstall", name: string) => (
     <Line name={name}>
       <Switch on={set[k]} label={name} onChange={(v) => void save({ [k]: v })} />
     </Line>
@@ -90,6 +90,10 @@ export function SettingsPage() {
 
       <section className="panel">
         <h2>Mod sources</h2>
+        <p className="soft">
+          Palm uses only sites with real GTA VI mods, last checked by hand on {day(s.boot.sources[0].checked)}. A mod appears in
+          Discover once Palm has found that it is for GTA VI and has a file to install.
+        </p>
         {s.boot.sources.map((x) => {
           const state = s.catalogue?.sources.find((i) => i.id === x.id);
           return (
@@ -125,7 +129,7 @@ export function SettingsPage() {
       </section>
 
       <section className="panel">
-        <h2>Look and start</h2>
+        <h2>Look and sound</h2>
         <Line name="Colours">
           <select value={set.accent} onChange={(e) => void save({ accent: e.target.value })} aria-label="Colours">
             <option value="sunset">Sunset (pink and orange)</option>
@@ -133,13 +137,13 @@ export function SettingsPage() {
             <option value="orchid">Orchid (purple and pink)</option>
           </select>
         </Line>
+        {toggle("sounds", "Interface sounds")}
         {toggle("reduceMotion", "Reduce motion")}
         <Line name="Open Palm on">
           <select value={set.startPage} onChange={(e) => void save({ startPage: e.target.value })} aria-label="Start page">
             <option value="home">Home</option>
-            <option value="discover">Discover mods</option>
-            <option value="installed">Installed mods</option>
-            <option value="vodka">Vodka</option>
+            <option value="discover">Discover</option>
+            <option value="installed">Installed</option>
           </select>
         </Line>
         {toggle("refreshOnStart", "Check installed mods for updates at start")}

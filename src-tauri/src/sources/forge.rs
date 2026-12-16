@@ -1,6 +1,9 @@
 //! Releases and READMEs from a mod's own repository, through each host's documented API.
 
+use std::sync::LazyLock;
+
 use anyhow::{Context, Result, bail, ensure};
+use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -31,6 +34,8 @@ pub struct Asset {
     score: i32,
 }
 
+static OTHER_GAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"gta[-_ ]?(?:v|5|iv|4)(?:[^a-z0-9]|$)|rdr2").unwrap());
+
 /// Judge a release file by name: can Palm open it, and is it meant for Vodka on Windows?
 fn judge(name: &str) -> (Option<String>, i32) {
     let n = name.to_lowercase();
@@ -44,6 +49,9 @@ fn judge(name: &str) -> (Option<String>, i32) {
     }
     if has(&["linux", "macos", "darwin", "android", "ps5", "steamdeck"]) || matches!(ext, "elf" | "so" | "pkg" | "dmg" | "deb" | "appimage" | "gz" | "xz" | "tar") {
         return (Some("Not for Windows".into()), -60);
+    }
+    if OTHER_GAME.is_match(&n) {
+        return (Some("For a different game".into()), -75);
     }
     if has(&["-sdk", "_sdk", "source", "-src", "symbols", "developer"]) {
         return (Some("For mod makers".into()), -70);
@@ -132,17 +140,29 @@ fn read_release(r: &Value, gitlab: bool) -> Release {
     }
 }
 
-/// The README text, or an empty string when there is none. Raw files do not count
-/// against GitHub's API limit.
-pub async fn readme(net: &Net, m: &ModInfo) -> Result<String> {
-    repo_path(&m.repo)?;
-    let base = match m.forge.as_str() {
+/// The file a plain "Install" should fetch: from the newest full release that has one,
+/// otherwise from the newest test version.
+pub fn best(all: &[Release]) -> Option<(&Release, &Asset)> {
+    let pick = |pre: bool| all.iter().filter(|r| r.prerelease == pre).find_map(|r| r.assets.iter().find(|a| a.recommended).map(|a| (r, a)));
+    pick(false).or_else(|| pick(true))
+}
+
+/// Where a repository's own files can be read from.
+pub fn raw_base(m: &ModInfo) -> Option<String> {
+    Some(match m.forge.as_str() {
         "github" => format!("https://raw.githubusercontent.com/{}/HEAD", m.repo),
         "codeberg" => format!("https://codeberg.org/{}/raw/HEAD", m.repo),
         "codefloe" => format!("https://codefloe.com/{}/raw/HEAD", m.repo),
         "gitlab" => format!("https://gitlab.com/{}/-/raw/HEAD", m.repo),
-        _ => return Ok(String::new()),
-    };
+        _ => return None,
+    })
+}
+
+/// The README text, or an empty string when there is none. Raw files do not count
+/// against GitHub's API limit.
+pub async fn readme(net: &Net, m: &ModInfo) -> Result<String> {
+    repo_path(&m.repo)?;
+    let Some(base) = raw_base(m) else { return Ok(String::new()) };
     match net.get(&format!("{base}/README.md"), 6 * 3600, 2 << 20, false).await {
         Ok(b) => Ok(String::from_utf8_lossy(&b.bytes).into_owned()),
         Err(e) if e.to_string().contains("404") => Ok(String::new()),
@@ -185,6 +205,8 @@ mod tests {
         );
         assert_eq!(best(&["mktrainervi.dll", "MKTrainerV0.1.1.zip"]).unwrap(), "MKTrainerV0.1.1.zip");
         assert_eq!(best(&["LeonidaPatrolLauncher.exe"]), None);
+        assert_eq!(best(&["OpenSix-ASI-Loader-GTAV-0.3.0.zip"]), None);
+        assert!(best(&["gtavi-tools.zip"]).is_some());
     }
 
     #[test]

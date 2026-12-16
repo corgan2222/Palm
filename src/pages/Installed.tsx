@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, ExternalLink, FolderOpen, Package, RefreshCw, Trash2 } from "lucide-react";
-import { api, CATEGORIES, day, pickMod, SOURCES, VISE, type Installed, type Preview } from "../api";
-import { Art, Button, Empty, Findings, Head, Modal, ReportView, Switch, useStore, verdictText, VodkaTag } from "../ui";
+import { api, day, pickMod, size, VISE, type Installed, type Loose, type Preview } from "../api";
+import { Art, Button, Category, Empty, Findings, Get, Head, Modal, Switch, useStore, verdictText, VodkaTag } from "../ui";
 
-const STATE = { on: "On", off: "Off", partly: "Partly on", fixed: "Vodka page", damaged: "Files missing" };
+const STATE = { on: "On", off: "Off", partly: "Partly on", fixed: "Always on", damaged: "Files missing" };
 const NEEDS: Record<string, string> = { vise: "VISE", vicehook: "ViceHook", "scripthook-vi": "ScriptHook VI" };
 const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
-
 function Remove({ mod, onClose }: { mod: Installed; onClose: () => void }) {
   const s = useStore();
   const [p, setP] = useState<Preview | null>(null);
@@ -85,35 +84,33 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const { record: r, state, health } = mod;
-  const update = s.updates?.updates[r.id];
   const running = s.boot.runner?.running;
+  const vise = r.info.uid === VISE && s.boot.runner?.vise;
+  const on = vise ? vise.enabled : state !== "off";
   return (
-    <li className={`mod ${open ? "open" : ""}`}>
+    <li className={`mod ${open ? "open" : ""} ${on ? "" : "dim"}`}>
       <div className="line">
         <Art mod={r.info} />
         <div className="who">
           <b>{r.info.name}</b>
-          <small>
-            {[r.version ?? "version unknown", r.info.author, SOURCES[r.info.source] ?? r.info.source].filter(Boolean).join(" · ")}
-          </small>
+          <small>{[r.version, r.info.author].filter(Boolean).join(" · ") || "Added by hand"}</small>
         </div>
-        {update && (
-          <Button kind="main" onClick={() => s.openMod(r.info.uid)}>
-            Update to {update.tag}
-          </Button>
+        {health.verdict !== "green" && (
+          <button type="button" className={`health ${health.verdict}`} onClick={() => setOpen(true)}>
+            <span className={`dot ${health.verdict === "red" ? "bad" : "warn"}`} />
+            {verdictText(health)}
+          </button>
         )}
-        <span className={`health ${health.verdict}`}>{verdictText(health)}</span>
-        <span className="soft state">{STATE[state]}</span>
-        {state === "fixed" || state === "damaged" ? (
-          <span className="switch-gap" />
-        ) : (
+        {(s.updates?.updates[r.id] || s.jobs[r.info.uid]) && <Get mod={r.info} />}
+        {!vise && (state === "fixed" || state === "damaged" || state === "partly") && <small>{STATE[state]}</small>}
+        {(vise || (state !== "fixed" && state !== "damaged")) && (
           <Switch
-            on={state !== "off"}
+            on={on}
             disabled={busy || running}
-            label={`${state === "off" ? "Turn on" : "Turn off"} ${r.info.name}`}
-            onChange={async (on) => {
+            label={`${on ? "Turn off" : "Turn on"} ${r.info.name}`}
+            onChange={async (v) => {
               setBusy(true);
-              await s.attempt(() => api.setEnabled(r.id, on));
+              await s.attempt(() => (vise ? api.toggleVise(v) : api.setEnabled(r.id, v)));
               await s.reload();
               setBusy(false);
             }}
@@ -126,19 +123,15 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
       {open && (
         <div className="more">
           <div className="row">
+            <Category id={r.info.category} />
             <VodkaTag word={mod.vodka} />
-            <span className="soft">
-              {CATEGORIES[r.info.category] ?? r.info.category}. Installed {day(r.installedAt)}
-              {r.updatedAt.slice(0, 16) !== r.installedAt.slice(0, 16) ? `, changed ${day(r.updatedAt)}` : ""}.
-            </span>
+            <small>Installed {day(r.installedAt)}</small>
           </div>
           {r.adopted && (
-            <p className="soft">
-              This was already in your mods folder. Palm tracks this one file, but not any extra files the mod may use.
-            </p>
+            <p className="soft">This was already in your mods folder. Palm tracks this one file, but not any extra files the mod may use.</p>
           )}
-          {r.needs.length > 0 && <p>Needs {r.needs.map((n) => NEEDS[n] ?? n).join(", ")}</p>}
-          <Findings list={health.findings} onFix={() => s.openMod(VISE)} />
+          {r.needs.length > 0 && <p className="soft">Needs {r.needs.map((n) => NEEDS[n] ?? n).join(", ")}</p>}
+          <Findings list={health.findings.filter((f) => f.level === "block" || f.level === "warn")} />
           <details>
             <summary>{files(r.files.length)}</summary>
             <ul className="paths">
@@ -150,24 +143,15 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
               ))}
             </ul>
           </details>
-          {r.report && (
-            <details>
-              <summary>Report from when it was installed</summary>
-              <ReportView report={r.report} />
-            </details>
-          )}
           <div className="row">
-            {r.info.repo && <Button onClick={() => s.openMod(r.info.uid)}>Versions and details</Button>}
+            {r.info.repo && <Button onClick={() => s.openMod(r.info.uid)}>Details</Button>}
             {r.info.page && (
               <Button icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(r.info.page))}>
                 Original page
               </Button>
             )}
             {r.files[0] && (
-              <Button
-                icon={<FolderOpen size={15} />}
-                onClick={() => void s.attempt(() => api.reveal(r.files[0].path.replace(/[\\/][^\\/]+$/, "")))}
-              >
+              <Button icon={<FolderOpen size={15} />} onClick={() => void s.attempt(() => api.reveal(r.files[0].path.replace(/[\\/][^\\/]+$/, "")))}>
                 Open folder
               </Button>
             )}
@@ -181,18 +165,69 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
   );
 }
 
+/** Mods in Vodka's folders that Palm did not put there. */
+function ByHand() {
+  const s = useStore();
+  const [list, setList] = useState<Loose[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => void api.modFiles().then((f) => setList(f.filter((x) => !x.owner)), () => setList([])), [s.tick]);
+  const run = async (f: () => Promise<unknown>, done?: string) => {
+    setBusy(true);
+    await s.attempt(f, done);
+    await s.reload();
+    setBusy(false);
+  };
+  if (!list.length) return null;
+  const stop = busy || s.boot.runner?.running;
+  return (
+    <section>
+      <h2>Added by hand</h2>
+      <p className="soft">Already in your Vodka folder. Manage one to check and uninstall it with Palm.</p>
+      <ul className="mods tight">
+        {list.map((f) => (
+          <li key={f.path} className={`mod ${f.enabled ? "" : "dim"}`}>
+            <div className="line">
+              <div className="who">
+                <b className="path">{f.name}</b>
+                <small>
+                  {size(f.size)}
+                  {f.shadowed ? ". Skipped, because another file has the same name" : ""}
+                </small>
+              </div>
+              <Button kind="quiet" disabled={stop} onClick={() => void run(() => api.adopt(f.path), "Palm now manages it")}>
+                Manage
+              </Button>
+              <Switch
+                on={f.enabled}
+                disabled={stop}
+                label={`${f.enabled ? "Turn off" : "Turn on"} ${f.name}`}
+                onChange={(on) => void run(() => api.toggleFile(f.path, on))}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function InstalledPage() {
   const s = useStore();
   const [removing, setRemoving] = useState<Installed | null>(null);
   const [busy, setBusy] = useState(false);
-  const list = [...s.installed].sort((a, b) => a.record.info.name.localeCompare(b.record.info.name));
+  const order = { red: 0, yellow: 1, green: 2 };
+  const list = [...s.installed].sort(
+    (a, b) => order[a.health.verdict] - order[b.health.verdict] || a.record.info.name.localeCompare(b.record.info.name),
+  );
+  const fromFile = async () => {
+    const p = await pickMod();
+    if (p) s.install({ key: p, name: p.replace(/^.*[\\/]/, ""), from: { file: p } });
+  };
   return (
     <>
-      <Head
-        title="Installed mods"
-        text={s.boot.runner?.running ? "Vodka is running. Close the game to change your mods." : `${list.length} managed by Palm`}
-      >
-        <Button icon={<Package size={16} />} onClick={() => void pickMod().then((p) => p && s.review({ file: p }))}>
+      <Head title="Installed" text={s.boot.runner?.running ? "Vodka is running. Close the game to change your mods." : undefined}>
+        {Object.keys(s.jobs).some((k) => /[\\/].*\.\w+$/.test(k) && k.includes(":\\")) && <small>Installing your file</small>}
+        <Button icon={<Package size={16} />} onClick={() => void fromFile()}>
           Install from file
         </Button>
         <Button
@@ -215,18 +250,13 @@ export function InstalledPage() {
           ))}
         </ul>
       ) : (
-        <Empty
-          title="No mods installed with Palm yet"
-          text="Mods you added by hand are on the Vodka page. You can bring them into this list from there."
-        >
-          <div className="row">
-            <Button kind="main" onClick={() => s.go("discover")}>
-              Discover mods
-            </Button>
-            <Button onClick={() => s.go("vodka")}>Vodka page</Button>
-          </div>
+        <Empty title="Nothing installed yet" text="Mods you install appear here, where you can switch them off or remove them.">
+          <Button kind="main" onClick={() => s.go("discover")}>
+            Discover mods
+          </Button>
         </Empty>
       )}
+      <ByHand />
       {removing && <Remove mod={removing} onClose={() => setRemoving(null)} />}
     </>
   );
