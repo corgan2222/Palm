@@ -161,6 +161,7 @@ impl Downloads {
         }
         self.edit(id, true, |i| {
             i.state = State::Queued;
+            i.received = std::fs::metadata(part(&i.path)).map(|m| m.len()).unwrap_or(0);
             i.error = None;
         });
         let (me, id) = (self.clone(), id.to_string());
