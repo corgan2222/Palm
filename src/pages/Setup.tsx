@@ -1,0 +1,107 @@
+import { useState } from "react";
+import { FolderOpen, FolderSearch } from "lucide-react";
+import { api, pickFolder, pickRunner, type Candidate } from "../api";
+import { Button, useStore } from "../ui";
+import logo from "../logo.svg";
+
+function Pick({ title, text, value, found, searched, onPick, onBrowse }: {
+  title: string;
+  text: string;
+  value: string | null;
+  found: Candidate[];
+  searched: boolean;
+  onPick: (p: string) => void;
+  onBrowse: () => void;
+}) {
+  return (
+    <section className="panel">
+      <h2>{title}</h2>
+      <p className="soft">{text}</p>
+      {found.map((c) => (
+        <label key={c.path} className="choice">
+          <input type="radio" name={title} checked={value === c.path} onChange={() => onPick(c.path)} />
+          <span>
+            <b className="path">{c.path}</b>
+            <small>
+              Found through {c.foundBy}
+              {c.version ? `, version ${c.version}` : ""}
+            </small>
+          </span>
+        </label>
+      ))}
+      {value && !found.some((c) => c.path === value) && <p className="path">{value}</p>}
+      {searched && !found.length && !value && <p className="soft">Nothing found. Choose it yourself.</p>}
+      <Button icon={<FolderOpen size={16} />} onClick={onBrowse}>
+        Browse
+      </Button>
+    </section>
+  );
+}
+
+export function Setup() {
+  const s = useStore();
+  const [runner, setRunner] = useState(s.boot.settings.runnerExe);
+  const [game, setGame] = useState(s.boot.settings.gameDir);
+  const [found, setFound] = useState<{ games: Candidate[]; runners: Candidate[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const search = async () => {
+    setBusy(true);
+    await s.attempt(async () => {
+      const f = await api.findFolders();
+      setFound(f);
+      // Several installs can exist, so only a single match is chosen for the user.
+      if (!runner && f.runners.length === 1) setRunner(f.runners[0].path);
+      if (!game && f.games.length === 1) setGame(f.games[0].path);
+    });
+    setBusy(false);
+  };
+  const finish = async () => {
+    const ok = await s.attempt(async () =>
+      s.setBoot(await api.saveSettings({ ...s.boot.settings, runnerExe: runner, gameDir: game, onboarded: true })),
+    );
+    if (ok) await s.reload();
+  };
+
+  return (
+    <div className="setup">
+      <div className="intro">
+        <img src={logo} alt="" width={92} height={92} />
+        <h1>Welcome to Palm</h1>
+        <p>
+          Palm doesn't include or download GTA VI. Supply your own game files, then set your folders so Palm knows where to
+          install mods.
+        </p>
+        <Button icon={<FolderSearch size={16} />} busy={busy} onClick={search}>
+          {busy ? "Searching your drives" : "Find my folders"}
+        </Button>
+      </div>
+      <div className="steps">
+        <Pick
+          title="Vodka folder"
+          text="Mods are installed here. Choose vodka.exe itself."
+          value={runner}
+          searched={!!found}
+          found={found?.runners ?? []}
+          onPick={setRunner}
+          onBrowse={() => void pickRunner().then((p) => p && setRunner(p))}
+        />
+        <Pick
+          title="Game folder"
+          text="Only read, to learn your game version. Palm never changes it."
+          value={game}
+          searched={!!found}
+          found={found?.games ?? []}
+          onPick={setGame}
+          onBrowse={() => void pickFolder("Choose your GTA VI folder").then((p) => p && setGame(p))}
+        />
+        <div className="row end">
+          {!runner && <span className="soft">You can browse mods without a Vodka folder, but not install them.</span>}
+          <Button kind="main" onClick={finish}>
+            {runner ? "Start using Palm" : "Skip for now"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

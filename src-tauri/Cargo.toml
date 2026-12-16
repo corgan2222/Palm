@@ -1,0 +1,41 @@
+[package]
+name = "palm"
+version = "0.1.1"
+edition = "2024"
+description = "Mod manager for GTA VI on PC runners"
+
+[lib]
+name = "palm_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow = "1.0.105"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "serde", "std"] }
+futures-util = "0.3.34"
+goblin = { version = "0.10.7", default-features = false, features = ["std", "pe32", "pe64", "endian_fd", "alloc"] }
+hex = "0.4.3"
+regex = "1.13.2"
+reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "stream", "json", "gzip", "http2", "charset"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sevenz-rust2 = "0.28.0"
+sha2 = "0.11.3"
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "fs", "io-util", "sync", "time", "macros"] }
+unrar = "0.5.8"
+zip = "9.9.0"
+
+[profile.release]
+strip = true
+lto = "thin"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+

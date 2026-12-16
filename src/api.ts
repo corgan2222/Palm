@@ -1,0 +1,227 @@
+// Types and calls that mirror src-tauri/src/app.rs.
+import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+
+export type Works = { build: string; name: string; yes: number; n: number; dev: boolean };
+export type Word = { kind: "works" | "mixed" | "broken" | "early" | "author" | "none"; yes: number; total: number; text: string };
+export type ModInfo = {
+  uid: string;
+  source: string;
+  name: string;
+  summary: string;
+  author: string;
+  category: string;
+  version: string | null;
+  updated: string | null;
+  listed: string | null;
+  stars: number;
+  likes: number;
+  licence: string | null;
+  image: string | null;
+  page: string;
+  repoUrl: string;
+  forge: string;
+  repo: string;
+  works: Works[];
+  archived: boolean;
+};
+export type Listed = ModInfo & { vodka: Word };
+
+export type Level = "pass" | "unknown" | "warn" | "block";
+export type Finding = {
+  level: Level;
+  title: string;
+  detail: string;
+  risk: string;
+  advice: string;
+  files: string[];
+  mods: string[];
+  basis: "checked" | "testers" | "author" | "none";
+  fix: string | null;
+};
+export type Verdict = "green" | "yellow" | "red";
+export type Report = { verdict: Verdict; findings: Finding[] };
+
+export type Vise = { version: string | null; targetBuild: string | null; enabled: boolean; hasVicehook: boolean };
+export type Runner = {
+  exe: string;
+  dir: string;
+  isVodka: boolean;
+  version: string | null;
+  nativeDir: string;
+  nativeDirs: string[];
+  nativeDisabled: string | null;
+  vise: Vise | null;
+  vicehookNative: boolean;
+  running: boolean;
+  warnings: string[];
+};
+export type Settings = {
+  runnerExe: string | null;
+  modsDir: string | null;
+  gameDir: string | null;
+  downloadDir: string;
+  onboarded: boolean;
+  sourcesOff: string[];
+  links: ModInfo[];
+  accent: string;
+  reduceMotion: boolean;
+  startPage: string;
+  refreshOnStart: boolean;
+  backupDays: number;
+  deleteAfterInstall: boolean;
+  autoUpdate: boolean;
+};
+export type SourceInfo = { id: string; name: string; home: string; access: string; browsable: boolean };
+export type Boot = {
+  settings: Settings;
+  version: string;
+  dataDir: string;
+  runner: Runner | null;
+  runnerError: string | null;
+  gameBuild: string | null;
+  gameError: string | null;
+  sources: SourceInfo[];
+  links: SourceInfo[];
+  notice: string | null;
+};
+export type Candidate = { path: string; foundBy: string; version: string | null };
+export type SourceState = { id: string; count: number; fetchedAt: number | null; stale: string | null; error: string | null };
+export type Catalogue = { mods: Listed[]; sources: SourceState[] };
+export type Asset = { name: string; url: string; size: number; sha256: string | null; unusable: string | null; recommended: boolean };
+export type Release = { tag: string; notes: string; at: string | null; prerelease: boolean; assets: Asset[] };
+export type Item = {
+  id: string;
+  info: ModInfo;
+  version: string | null;
+  file: string;
+  path: string;
+  sha256: string | null;
+  size: number;
+  received: number;
+  state: "queued" | "active" | "paused" | "done" | "failed";
+  error: string | null;
+  speed: number;
+  added: string;
+};
+export type Slot = "native" | "plugin" | "script";
+export type PlannedFile = { src: string; root: string; rel: string; size: number; slot: Slot | null; keepExisting: boolean };
+export type Place = "auto" | "native" | "plugin";
+export type Plan = {
+  files: PlannedFile[];
+  variants: string[];
+  variant: string | null;
+  skipped: [string, string][];
+  framework: string | null;
+};
+export type Review = {
+  token: string;
+  info: ModInfo;
+  version: string | null;
+  asset: string;
+  plan: Plan;
+  targets: string[];
+  report: Report;
+  installed: string | null;
+};
+export type RecFile = { path: string; sha256: string; slot: Slot | null; backup: string | null };
+export type Rec = {
+  id: string;
+  info: ModInfo;
+  version: string | null;
+  asset: string;
+  runnerDir: string;
+  installedAt: string;
+  updatedAt: string;
+  files: RecFile[];
+  needs: string[];
+  adopted: boolean;
+  report: Report | null;
+};
+export type Installed = { record: Rec; state: "on" | "off" | "partly" | "fixed" | "damaged"; health: Report; vodka: Word };
+export type Preview = { remove: string[]; restore: string[]; changed: string[]; missing: string[]; dependents: string[] };
+export type Loose = { name: string; path: string; slot: Slot; enabled: boolean; size: number; shadowed: boolean; owner: string | null };
+export type Backup = { id: string; label: string; at: string; files: { target: string; copy: string }[]; record: unknown };
+export type Updates = { updates: Record<string, { tag: string; at: string | null }>; errors: string[] };
+export type From = { download: string } | { file: string };
+
+export const api = {
+  boot: () => invoke<Boot>("boot"),
+  dismissNotice: () => invoke<void>("dismiss_notice"),
+  saveSettings: (settings: Settings) => invoke<Boot>("save_settings", { settings }),
+  findFolders: () => invoke<{ games: Candidate[]; runners: Candidate[] }>("find_folders"),
+  catalogue: (fresh: boolean) => invoke<Catalogue>("catalogue", { fresh }),
+  releases: (uid: string, fresh = false) => invoke<Release[]>("releases", { uid, fresh }),
+  readme: (uid: string) => invoke<string>("readme", { uid }),
+  precheck: (uid: string) => invoke<Report>("precheck", { uid }),
+  addLink: (link: string) => invoke<Listed>("add_link", { link }),
+  removeLink: (uid: string) => invoke<void>("remove_link", { uid }),
+  download: (uid: string, tag: string, asset: string) => invoke<string>("download", { uid, tag, asset }),
+  downloads: () => invoke<Item[]>("list_downloads"),
+  downloadAction: (id: string, action: "start" | "pause" | "cancel" | "clear" | "clear-files") =>
+    invoke<void>("download_action", { id, action }),
+  prepare: (from: From) => invoke<Review>("prepare", { from }),
+  choose: (token: string, variant: string | null, place: Place) => invoke<Review>("choose", { token, variant, place }),
+  discard: (token: string) => invoke<void>("discard", { token }),
+  install: (token: string, accepted: boolean) => invoke<Rec>("install", { token, accepted }),
+  installed: () => invoke<Installed[]>("installed"),
+  uninstallPreview: (id: string) => invoke<Preview>("uninstall_preview", { id }),
+  uninstall: (id: string, removeChanged: boolean) => invoke<string[]>("uninstall", { id, removeChanged }),
+  setEnabled: (id: string, on: boolean) => invoke<void>("set_enabled", { id, on }),
+  checkUpdates: () => invoke<Updates>("check_updates"),
+  modFiles: () => invoke<Loose[]>("mod_files"),
+  toggleFile: (path: string, on: boolean) => invoke<void>("toggle_file", { path, on }),
+  toggleVise: (on: boolean) => invoke<void>("toggle_vise", { on }),
+  adopt: (path: string) => invoke<Rec>("adopt", { path }),
+  backups: () => invoke<Backup[]>("backups"),
+  restore: (id: string) => invoke<void>("restore_backup", { id }),
+  purge: (days: number) => invoke<number>("purge_backups", { days }),
+  log: () => invoke<string>("log_tail"),
+  diagnostics: () => invoke<string>("diagnostics"),
+  clearCache: () => invoke<void>("clear_cache"),
+  appUpdate: () => invoke<string | null>("app_update"),
+  installAppUpdate: () => invoke<void>("app_update_install"),
+  openUrl: (url: string) => invoke<void>("open_url", { url }),
+  reveal: (path: string) => invoke<void>("reveal", { path }),
+};
+
+export const pickFolder = (title: string) => open({ directory: true, title }) as Promise<string | null>;
+export const pickRunner = () =>
+  open({ title: "Choose vodka.exe", filters: [{ name: "Vodka", extensions: ["exe"] }] }) as Promise<string | null>;
+export const pickMod = () =>
+  open({
+    title: "Choose a mod file",
+    filters: [{ name: "Mods", extensions: ["zip", "rar", "7z", "asi", "dll", "luau"] }],
+  }) as Promise<string | null>;
+
+/** Pictures load through the app, which caches them and checks they are pictures. */
+export const thumb = (url: string) =>
+  "http://thumb.localhost/?u=" + [...new TextEncoder().encode(url)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+export const size = (n: number) =>
+  n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`;
+
+export const day = (s: string | null) =>
+  s ? new Date(s).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "unknown";
+
+export const ago = (s: string | number | null) => {
+  if (!s) return "unknown";
+  const sec = (Date.now() - (typeof s === "number" ? s * 1000 : Date.parse(s))) / 1000;
+  const f = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  for (const [unit, n] of [["year", 31536000], ["month", 2592000], ["day", 86400], ["hour", 3600], ["minute", 60]] as const)
+    if (sec >= n) return f.format(-Math.floor(sec / n), unit);
+  return "just now";
+};
+
+export const CATEGORIES: Record<string, string> = {
+  fixes: "Fixes",
+  fun: "Gameplay",
+  graphics: "Graphics",
+  hooks: "Loaders and hooks",
+  menus: "Menus and trainers",
+  multiplayer: "Multiplayer",
+  other: "Other",
+  unsorted: "Unsorted",
+};
+export const SOURCES: Record<string, string> = { portwatch: "PortWatch", github: "GitHub", link: "Your link", file: "From your PC" };
+export const VISE = "github:letilav0/vise";

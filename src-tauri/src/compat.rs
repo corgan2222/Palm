@@ -1,0 +1,704 @@
+//! Compatibility report. Every finding says how Palm knows it, and "nothing found" is
+//! never turned into "works": unknowns are listed beside the checks that passed.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    fsx,
+    library::Record,
+    plan::{Plan, cmp_version},
+    policy,
+    runner::{FoundMod, Runner, Slot},
+    sources::ModInfo,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    /// Checked and fine.
+    Pass,
+    /// Could not be checked.
+    Unknown,
+    Warn,
+    Block,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Basis {
+    /// Palm looked at the files on this PC.
+    Checked,
+    /// People who ran it said so.
+    Testers,
+    /// The mod's author wrote it.
+    Author,
+    None,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Finding {
+    pub level: Level,
+    pub title: String,
+    pub detail: String,
+    /// What could happen if ignored.
+    pub risk: String,
+    pub advice: String,
+    pub files: Vec<String>,
+    pub mods: Vec<String>,
+    pub basis: Basis,
+    /// `vise` when installing VISE would settle it.
+    pub fix: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Verdict {
+    #[default]
+    Green,
+    Yellow,
+    Red,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Report {
+    pub verdict: Verdict,
+    pub findings: Vec<Finding>,
+}
+
+impl Report {
+    fn add(&mut self, level: Level, basis: Basis, title: impl Into<String>, detail: impl Into<String>) -> &mut Finding {
+        self.findings.push(Finding {
+            level,
+            basis,
+            title: title.into(),
+            detail: detail.into(),
+            risk: String::new(),
+            advice: String::new(),
+            files: vec![],
+            mods: vec![],
+            fix: None,
+        });
+        self.findings.last_mut().unwrap()
+    }
+    fn close(mut self) -> Self {
+        self.findings.sort_by_key(|f| std::cmp::Reverse(f.level));
+        self.verdict = match self.findings.first().map(|f| f.level) {
+            Some(Level::Block) => Verdict::Red,
+            Some(Level::Warn) => Verdict::Yellow,
+            _ => Verdict::Green,
+        };
+        self
+    }
+}
+
+impl Finding {
+    fn risk(&mut self, s: impl Into<String>) -> &mut Self {
+        self.risk = s.into();
+        self
+    }
+    fn advice(&mut self, s: impl Into<String>) -> &mut Self {
+        self.advice = s.into();
+        self
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Integrity {
+    /// Matched a SHA-256 published by the host.
+    Verified,
+    /// The host publishes no checksum.
+    NoChecksum,
+    /// Picked from this PC.
+    Local,
+}
+
+pub struct Env<'a> {
+    pub runner: Option<&'a Runner>,
+    pub game_build: Option<&'a str>,
+    pub records: &'a [Record],
+    pub found: &'a [FoundMod],
+}
+
+/// What testers and the author say about Vodka. Shown on cards and inside reports.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VodkaWord {
+    /// works | mixed | broken | early | author | none
+    pub kind: &'static str,
+    pub yes: u32,
+    pub total: u32,
+    pub text: String,
+}
+
+pub fn vodka_word(info: &ModInfo) -> VodkaWord {
+    let Some(w) = info.works.iter().find(|w| w.build == "vodka") else {
+        return VodkaWord { kind: "none", yes: 0, total: 0, text: "No Vodka test results".into() };
+    };
+    let (yes, n) = (w.yes, w.n);
+    let of = format!("{yes} of {n}");
+    // PortWatch's own rule: three answers make a verdict, and three in four must say yes.
+    let (kind, text) = if n >= 3 && yes * 4 >= n * 3 {
+        ("works", format!("Works on Vodka for {of} testers"))
+    } else if n >= 3 && yes * 4 <= n {
+        ("broken", format!("Broken on Vodka: worked for only {of} testers"))
+    } else if n >= 3 {
+        ("mixed", format!("Mixed results on Vodka: worked for {of} testers"))
+    } else if w.dev && n == 1 {
+        if yes == 1 {
+            ("author", "Only its author has confirmed it on Vodka".into())
+        } else {
+            ("broken", "Its author says it does not work on Vodka".into())
+        }
+    } else if yes == 0 {
+        ("broken", format!("Did not work on Vodka for the {n} who tried"))
+    } else {
+        ("early", format!("Worked on Vodka for {of}, too few to be sure"))
+    };
+    VodkaWord { kind, yes, total: n, text }
+}
+
+fn vodka_finding(info: &ModInfo, r: Option<&Runner>, out: &mut Report) {
+    if r.is_some_and(|r| !r.is_vodka) {
+        out.add(Level::Unknown, Basis::None, "Your runner is not Vodka", "Palm's test results are for Vodka. Other runners may behave differently.");
+        return;
+    }
+    let w = vodka_word(info);
+    match w.kind {
+        "works" => {
+            out.add(Level::Pass, Basis::Testers, w.text, "From PortWatch testers. Their Vodka, mod and game versions may differ from yours.");
+        }
+        "broken" | "mixed" => {
+            out.add(Level::Warn, Basis::Testers, w.text, "From PortWatch testers.")
+                .risk("It may do nothing, or crash the game at start.")
+                .advice("Read the mod's page for known problems before installing.");
+        }
+        "none" => {
+            out.add(Level::Unknown, Basis::None, w.text, "Nobody has reported whether it works on Vodka, so Palm cannot say.");
+        }
+        _ => {
+            out.add(Level::Unknown, if w.kind == "author" { Basis::Author } else { Basis::Testers }, w.text, "PortWatch needs three answers before it gives a verdict.");
+        }
+    }
+}
+
+/// Checks possible before download, from listing details alone.
+pub fn before_download(info: &ModInfo, env: &Env) -> Report {
+    let mut out = Report::default();
+    runner_ready(env, &mut out);
+    if let Some(why) = policy::refused(info) {
+        out.add(Level::Block, Basis::Checked, "Palm does not install this kind of mod", why);
+    }
+    unreviewed(info, &mut out);
+    vodka_finding(info, env.runner, &mut out);
+    rivals(info, env, &mut out);
+    out.close()
+}
+
+fn runner_ready(env: &Env, out: &mut Report) {
+    let Some(r) = env.runner else {
+        out.add(Level::Block, Basis::Checked, "No Vodka folder set", "Palm does not know where to install mods yet.")
+            .advice("Choose your vodka.exe in Settings.");
+        return;
+    };
+    if r.running {
+        out.add(Level::Block, Basis::Checked, "Vodka is running", "Mods cannot be changed safely while the game is open.")
+            .risk("Files in use could be left half replaced.")
+            .advice("Close the game, then check again.");
+    }
+}
+
+/// Native mods are programs. Palm cannot judge what one does, and says so.
+fn unreviewed(info: &ModInfo, out: &mut Report) {
+    if info.source != "portwatch" {
+        out.add(Level::Unknown, Basis::None, "Not reviewed by anyone", "No mod site has looked at this one. Mods run as programs with your account's access, so only install it if you trust its author.");
+    }
+}
+
+/// Two trainers at once is the most common clash, and needs no file overlap.
+fn rivals(info: &ModInfo, env: &Env, out: &mut Report) {
+    if info.category != "menus" {
+        return;
+    }
+    let others: Vec<String> = env
+        .records
+        .iter()
+        .filter(|r| r.info.category == "menus" && r.info.uid != info.uid)
+        .map(|r| r.info.name.clone())
+        .collect();
+    if !others.is_empty() {
+        let f = out.add(Level::Warn, Basis::Checked, "You already have a mod menu", "Mod menus often share hotkeys and change the same game values.");
+        f.mods = others;
+        f.risk("Keys may open both menus, and one can undo the other's settings.")
+            .advice("Switch the other menu off first, or give them different keys.");
+    }
+}
+
+pub struct Candidate<'a> {
+    pub info: &'a ModInfo,
+    pub plan: &'a Plan,
+    pub stage: &'a Path,
+    pub targets: &'a [PathBuf],
+    pub integrity: Integrity,
+}
+
+/// The full check, run on the extracted files right before every install.
+pub fn full(c: &Candidate, env: &Env) -> Report {
+    let mut out = Report::default();
+    runner_ready(env, &mut out);
+    let Some(r) = env.runner else { return out.close() };
+    let plan = c.plan;
+
+    for p in &plan.problems {
+        out.add(Level::Block, Basis::Checked, "Palm cannot install this download", p.clone());
+    }
+    if !plan.variants.is_empty() && plan.variant.is_none() {
+        out.add(Level::Block, Basis::Checked, "Choose a version", "This download holds several versions of the mod for different setups.")
+            .advice("Pick the one that matches your setup. If none names Vodka, check the mod's page.");
+    }
+    if let Some(why) = policy::refused(c.info).or_else(|| policy::refused_files(plan.files.iter().map(|f| f.rel.as_str()))) {
+        out.add(Level::Block, Basis::Checked, "Palm does not install this kind of mod", why);
+    }
+
+    match c.integrity {
+        Integrity::Verified => {
+            out.add(Level::Pass, Basis::Checked, "Download is intact", "It matches the SHA-256 published with the release. That proves it is complete, not that it is safe.");
+        }
+        Integrity::NoChecksum => {
+            out.add(Level::Unknown, Basis::None, "No checksum to compare", "The host publishes no SHA-256 for this file, so Palm cannot confirm it arrived unaltered.");
+        }
+        Integrity::Local => {
+            out.add(Level::Unknown, Basis::None, "File from your PC", "Palm cannot tell where this file came from or whether it was altered.");
+        }
+    }
+
+    let viper: Vec<String> = plan
+        .files
+        .iter()
+        .filter(|f| f.slot.is_some() && f.rel.rsplit('/').next().is_some_and(|n| n.to_lowercase().starts_with("viper_")))
+        .map(|f| f.rel.clone())
+        .collect();
+    if !viper.is_empty() {
+        let f = out.add(Level::Block, Basis::Checked, "Made for VIper", "VIper is a different mod loader. Vodka cannot run these files by itself.");
+        f.files = viper;
+        f.risk("The mod would do nothing, or crash the game.").advice("Look for a Vodka, ViceHook or VISE version of this mod.");
+    }
+    unreviewed(c.info, &mut out);
+    files_overlap(c, r, env, &mut out);
+    libraries(plan, &mut out);
+    frameworks(c, r, &mut out);
+    builds(plan, env, &mut out);
+    declared(plan, env, &mut out);
+    vodka_finding(c.info, Some(r), &mut out);
+    rivals(c.info, env, &mut out);
+
+    if plan.files.iter().any(|f| f.slot == Some(Slot::Native))
+        && let Some(why) = &r.native_disabled
+    {
+        out.add(Level::Warn, Basis::Checked, "Native mods are switched off", why.clone())
+            .risk("The mod would be installed but never load.")
+            .advice("Turn Native mods on in Vodka.");
+    }
+    for w in &r.warnings {
+        out.add(Level::Warn, Basis::Checked, "Vodka setup needs a look", w.clone());
+    }
+    if !plan.skipped.is_empty() && !plan.files.is_empty() {
+        let programs = plan.skipped.iter().any(|(f, _)| f.to_ascii_lowercase().ends_with(".exe"));
+        let level = if programs { Level::Warn } else { Level::Pass };
+        let f = out.add(level, Basis::Checked, "Some files are left out", "Palm does not install programs, scripts or stand-in system libraries that come with a mod.");
+        f.files = plan.skipped.iter().map(|(p, _)| p.clone()).collect();
+        if programs {
+            f.risk("If the mod relies on a helper program, part of it may not work.")
+                .advice("Check the mod's page to see whether the program is only an installer.");
+        }
+    }
+    out.close()
+}
+
+fn files_overlap(c: &Candidate, r: &Runner, env: &Env, out: &mut Report) {
+    let others: Vec<&Record> =
+        env.records.iter().filter(|o| !(o.info.uid == c.info.uid && o.runner_dir == r.dir)).collect();
+    let mine = env.records.iter().find(|o| o.info.uid == c.info.uid && o.runner_dir == r.dir);
+    let before = out.findings.len();
+    let (mut owned, mut owners, mut differ, mut vital) = (vec![], vec![], vec![], vec![]);
+    for (f, path) in c.plan.files.iter().zip(c.targets) {
+        if let Some(o) = others.iter().find(|o| o.owns(path)) {
+            owned.push(f.rel.clone());
+            if !owners.contains(&o.info.name) {
+                owners.push(o.info.name.clone());
+            }
+            continue;
+        }
+        if !path.exists() || f.keep_existing || mine.is_some_and(|m| m.owns(path)) {
+            continue;
+        }
+        let same = matches!((fsx::sha256_file(path), fsx::sha256_file(&c.stage.join(&f.src))), (Ok(a), Ok(b)) if a == b);
+        let loader = c.plan.framework.is_some();
+        if !loader && path.parent() == Some(r.dir.as_path()) {
+            vital.push(f.rel.clone());
+        } else if !same {
+            differ.push(f.rel.clone());
+        }
+    }
+    if !owned.is_empty() {
+        let f = out.add(Level::Block, Basis::Checked, "Another mod uses the same files", format!("{} already installed these files.", owners.join(", ")));
+        f.files = owned;
+        f.mods = owners;
+        f.risk("Replacing them would break that mod, and removing either one later would break the other.")
+            .advice("Uninstall the other mod first, or keep the one you have.");
+    }
+    if !vital.is_empty() {
+        let f = out.add(Level::Block, Basis::Checked, "Would replace part of Vodka", "These files belong to the runner itself.");
+        f.files = vital;
+        f.risk("Vodka might stop starting.").advice("Look for a version of this mod made for Vodka.");
+    }
+    if !differ.is_empty() {
+        let f = out.add(Level::Warn, Basis::Checked, "Replaces files already there", "Palm did not install these files, so it does not know what put them there.");
+        f.files = differ;
+        f.risk("Whatever used them may change or stop working.")
+            .advice("Palm backs them up first and puts them back when you uninstall.");
+    }
+
+    // The same library under two loaders, or in two folders, is loaded twice or hidden.
+    let (mut twice, mut hidden) = (vec![], vec![]);
+    for (f, path) in c.plan.files.iter().zip(c.targets) {
+        let Some(slot) = f.slot else { continue };
+        let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        for e in env.found.iter().filter(|e| e.enabled && e.name.to_lowercase() == name && e.path != *path) {
+            if mine.is_some_and(|m| m.owns(&e.path)) {
+                continue;
+            }
+            let shown = e.path.display().to_string();
+            if slot == Slot::Native && e.slot == Slot::Native { hidden.push(shown) } else { twice.push(shown) }
+        }
+    }
+    if !twice.is_empty() {
+        let f = out.add(Level::Warn, Basis::Checked, "The same mod would load twice", "A file with this name is already active in another loader's folder.");
+        f.files = twice;
+        f.risk("Two copies running together usually crash the game or double every action.")
+            .advice("Switch the other copy off on the Vodka page first.");
+    }
+    if !hidden.is_empty() {
+        let f = out.add(Level::Warn, Basis::Checked, "Another copy has the same name", "Vodka loads only the first file with a given name and skips the rest.");
+        f.files = hidden;
+        f.risk("You may keep running the other version.").advice("Remove or switch off the copy you do not want.");
+    }
+    if !c.plan.files.is_empty() && out.findings.len() == before {
+        out.add(Level::Pass, Basis::Checked, "No file conflicts", format!("None of its {} files clash with what is in your mod folders.", c.plan.files.len()));
+    }
+}
+
+fn libraries(plan: &Plan, out: &mut Report) {
+    if !plan.not_x64.is_empty() {
+        let f = out.add(Level::Block, Basis::Checked, "Built for the wrong system", "These libraries are not 64-bit Windows files, so Vodka cannot load them.");
+        f.files = plan.not_x64.clone();
+        f.advice("Look for a Windows x64 download.");
+    }
+    if !plan.unreadable.is_empty() {
+        let f = out.add(Level::Warn, Basis::Checked, "Damaged or unusual library", "Palm could not read these files as Windows libraries.");
+        f.files = plan.unreadable.clone();
+        f.risk("They will probably fail to load.").advice("Download the mod again, or ask its author.");
+    }
+}
+
+fn frameworks(c: &Candidate, r: &Runner, out: &mut Report) {
+    let n = &c.plan.needs;
+    let own = c.plan.framework.as_deref();
+    if own == Some("vise") {
+        vise_itself(r, out);
+    }
+    if n.vise && own != Some("vise") {
+        match &r.vise {
+            None => {
+                let f = out.add(Level::Block, Basis::Checked, "Needs VISE", "This mod is loaded by VISE, which is not in your Vodka folder.");
+                f.fix = Some("vise".into());
+                f.risk("Without it the mod does nothing.").advice("Install VISE first.");
+            }
+            Some(v) => {
+                if !v.enabled {
+                    out.add(Level::Warn, Basis::Checked, "VISE is switched off", "VISE is installed, but its loader is turned off.")
+                        .risk("The mod would not load.")
+                        .advice("Turn VISE on from the Vodka page.");
+                }
+                for (need, has, part) in [(n.luau, v.has_luau, "vise-luau.asi"), (n.vfs, v.has_vfs, "vise-vfs.asi")] {
+                    if need && !has {
+                        let f = out.add(Level::Block, Basis::Checked, format!("Needs VISE's {part}"), "That part of VISE is missing or switched off.");
+                        f.files = vec![part.into()];
+                        f.fix = Some("vise".into());
+                        f.risk("The mod's files would be ignored.").advice("Switch it on, or reinstall VISE.");
+                    }
+                }
+                vise_version(n.vise_min.as_ref(), n.vise_min_firm, v.version.as_deref(), out);
+            }
+        }
+    }
+    let brings: Vec<String> = c
+        .plan
+        .files
+        .iter()
+        .filter(|f| own != Some("vise") && f.rel.rsplit('/').next().is_some_and(|n| n.eq_ignore_ascii_case("vicehook.dll")))
+        .map(|f| f.rel.clone())
+        .collect();
+    if let Some(same) = c.plan.shared_hook {
+        if same {
+            out.add(Level::Pass, Basis::Checked, "Shares the ViceHook you have", "It brings the same copy, so yours stays in place for both.");
+        } else {
+            let f = out.add(Level::Warn, Basis::Checked, "Brings a different ViceHook", "Palm keeps the copy you already have, because other mods use it.");
+            f.files = vec!["ViceHook.dll".into()];
+            f.risk("The mod may not start if it needs a newer ViceHook.")
+                .advice("If it does not start, update the mod that brought ViceHook, or uninstall that mod first.");
+        }
+    } else if n.vicehook {
+        if !brings.is_empty() {
+            out.add(Level::Pass, Basis::Checked, "Brings its own ViceHook", "ViceHook.dll is part of this download.");
+        } else if r.vicehook_native {
+            out.add(Level::Pass, Basis::Checked, "ViceHook found", "ViceHook.dll is in your mods folder.");
+        } else if r.vise.as_ref().is_some_and(|v| v.has_vicehook) {
+            out.add(Level::Pass, Basis::Checked, "ViceHook found through VISE", "VISE includes its own ViceHook. A mod written for a newer ViceHook may still need the original.");
+        } else if own != Some("vicehook") {
+            let f = out.add(Level::Block, Basis::Checked, "Needs ViceHook", "Its library links to ViceHook.dll, which is not installed.");
+            f.fix = Some("vise".into());
+            f.risk("Windows will refuse to load the mod.").advice("Install VISE, which includes ViceHook, or install ViceHook itself.");
+        }
+    }
+    if !brings.is_empty() && r.vise.as_ref().is_some_and(|v| v.enabled && v.has_vicehook) {
+        let f = out.add(Level::Warn, Basis::Checked, "VISE already provides ViceHook", "This download brings its own copy, so two script hooks would be active at once.");
+        f.files = brings;
+        f.risk("Mods could attach to the wrong one, or the game could crash.")
+            .advice("If the game misbehaves, turn VISE off on the Vodka page or uninstall this mod.");
+    }
+    if n.scripthook {
+        if r.vise.is_some() {
+            out.add(Level::Unknown, Basis::None, "Uses ScriptHook VI", "VISE includes a ScriptHook VI compatibility layer. Palm cannot tell whether it covers this mod.");
+        } else {
+            let f = out.add(Level::Block, Basis::Checked, "Needs ScriptHook VI", "Neither ScriptHook VI nor VISE's compatible version is installed.");
+            f.fix = Some("vise".into());
+            f.advice("Install VISE first.");
+        }
+    }
+}
+
+fn vise_version(min: Option<&(String, String)>, firm: bool, have: Option<&str>, out: &mut Report) {
+    let Some((min, from)) = min else {
+        out.add(Level::Unknown, Basis::None, "No VISE version stated", "The mod does not say which VISE version it needs.");
+        return;
+    };
+    match have {
+        Some(h) if cmp_version(h, min).is_ge() => {
+            out.add(Level::Pass, Basis::Author, format!("VISE {h} is new enough"), format!("According to {from}, it needs {min} or newer."));
+        }
+        Some(h) => {
+            let f = out.add(if firm { Level::Block } else { Level::Warn }, Basis::Author, format!("Needs VISE {min}"), format!("You have {h}. The requirement comes from {from}."));
+            f.fix = Some("vise".into());
+            f.risk("The mod may not load, or may crash.").advice("Update VISE first.");
+        }
+        None => {
+            let f = out.add(Level::Warn, Basis::None, format!("Needs VISE {min}"), "Your VISE has no version file, so it is probably older than 0.3.1.");
+            f.fix = Some("vise".into());
+            f.risk("The mod may not load, or may crash.").advice("Update VISE first.");
+        }
+    }
+}
+
+/// Follows VISE's launcher integration guide, sections 2 to 4.
+fn vise_itself(r: &Runner, out: &mut Report) {
+    let proxy = r.dir.join("xinput1_4.dll");
+    if proxy.exists() && !crate::runner::is_vise_proxy(&proxy) {
+        let f = out.add(Level::Block, Basis::Checked, "Another loader is in VISE's place", "xinput1_4.dll in your Vodka folder belongs to something else.");
+        f.files = vec!["xinput1_4.dll".into()];
+        f.risk("Replacing it would switch that loader, and every mod it runs, off.").advice("Remove that loader first.");
+    }
+    let others = [".vise-manage-manifest.json", ".vise-stage-manifest.json"];
+    if let Some(m) = others.iter().find(|m| r.dir.join(m).exists()) {
+        let f = out.add(Level::Block, Basis::Checked, "VISE is managed by its own tool", "This VISE was installed with vise-manage, which checks file hashes.");
+        f.files = vec![(*m).into()];
+        f.risk("Vodka would stop recognising VISE if Palm replaced its files.").advice("Update VISE with the tool that installed it.");
+    } else if r.vise.is_some() {
+        out.add(Level::Pass, Basis::Checked, "Updates your existing VISE", "Your vise.ini, plugin settings, scripts and other mods stay as they are.");
+    }
+}
+
+fn builds(plan: &Plan, env: &Env, out: &mut Report) {
+    match (&plan.needs.builds, env.game_build) {
+        (Some((want, from)), Some(have)) if want.iter().any(|w| w == have) => {
+            out.add(Level::Pass, Basis::Author, format!("Made for your game version ({have})"), format!("According to {from}."));
+        }
+        (Some((want, from)), Some(have)) => {
+            let firm = from.contains("mod.json") || from.contains("bundle");
+            out.add(if firm { Level::Block } else { Level::Warn }, Basis::Author, "Made for a different game version", format!("You have {have}. {from} names {}.", want.join(", ")))
+                .risk("Mods that hook the game's code usually crash on another version.")
+                .advice("Look for a release that names your version.");
+        }
+        (Some((want, _)), None) => {
+            out.add(Level::Unknown, Basis::None, "Your game version is unknown", format!("The mod names {}. Set your game folder in Settings so Palm can compare.", want.join(", ")));
+        }
+        (None, _) => {
+            out.add(Level::Unknown, Basis::None, "No game version stated", "The mod does not say which game version it was made for.");
+        }
+    }
+}
+
+/// Is an installed mod still in order? Looks at the disk only, never the network.
+pub fn health(rec: &Record, env: &Env) -> Report {
+    let mut out = Report::default();
+    let missing: Vec<String> =
+        rec.files.iter().filter(|f| f.locate().is_none()).map(|f| f.path.display().to_string()).collect();
+    if !missing.is_empty() {
+        let f = out.add(Level::Warn, Basis::Checked, "Files are missing", "Something outside Palm removed or renamed them.");
+        f.files = missing;
+        f.risk("The mod may not work.").advice("Install it again, or uninstall it to clear the entry.");
+    }
+    let Some(r) = env.runner.filter(|r| crate::runner::same_path(&r.dir, &rec.runner_dir)) else {
+        out.add(Level::Unknown, Basis::None, "In a different Vodka folder", format!("Installed in {}, which is not the folder chosen in Settings.", rec.runner_dir.display()));
+        return out.close();
+    };
+    let vise = r.vise.as_ref();
+    let has = |n: &str| match n {
+        "vise" => vise.is_some_and(|v| v.enabled),
+        "vicehook" => r.vicehook_native || vise.is_some_and(|v| v.has_vicehook),
+        _ => vise.is_some(),
+    };
+    for (id, name) in [("vise", "VISE"), ("vicehook", "ViceHook"), ("scripthook-vi", "ScriptHook VI")] {
+        if rec.needs.iter().any(|n| n == id) && !has(id) {
+            let f = out.add(Level::Block, Basis::Checked, format!("{name} is missing or off"), "This mod cannot load without it.");
+            if vise.is_none() {
+                f.fix = Some("vise".into());
+            }
+            f.advice("Install it, or turn it on from the Vodka page.");
+        }
+    }
+    if rec.files.iter().any(|f| f.slot == Some(Slot::Native))
+        && let Some(why) = &r.native_disabled
+    {
+        out.add(Level::Warn, Basis::Checked, "Native mods are switched off", why.clone()).advice("Turn Native mods on in Vodka.");
+    }
+    let clash: Vec<String> = env
+        .found
+        .iter()
+        .filter(|f| f.enabled && !rec.owns(&f.path))
+        .filter(|f| rec.files.iter().any(|m| m.slot.is_some() && m.path.file_name().is_some_and(|n| n.eq_ignore_ascii_case(&f.name))))
+        .map(|f| f.path.display().to_string())
+        .collect();
+    if !clash.is_empty() {
+        let f = out.add(Level::Warn, Basis::Checked, "Another copy has the same name", "Only one may load, or both may load and clash.");
+        f.files = clash;
+        f.advice("Switch the copy you do not want off on the Vodka page.");
+    }
+    rivals(&rec.info, env, &mut out);
+    vodka_finding(&rec.info, Some(r), &mut out);
+    out.close()
+}
+
+/// Links between mods from `mod.json`, in both directions where records allow.
+fn declared(plan: &Plan, env: &Env, out: &mut Report) {
+    let have = |id: &String| env.records.iter().find(|r| r.manifest_id.as_ref() == Some(id));
+    let missing: Vec<String> = plan.needs.other_mods.iter().filter(|id| have(id).is_none()).cloned().collect();
+    if !missing.is_empty() {
+        let f = out.add(Level::Warn, Basis::Author, "Needs other mods", "Palm did not find these in its installed list. Mods added outside Palm may not be recognised.");
+        f.mods = missing;
+        f.risk("The mod may not start.").advice("Install them first.");
+    }
+    let clash: Vec<String> = plan.needs.conflicts.iter().filter_map(|id| have(id).map(|r| r.info.name.clone())).collect();
+    if !clash.is_empty() {
+        let f = out.add(Level::Block, Basis::Author, "Known to clash with an installed mod", "The author lists these as incompatible.");
+        f.mods = clash;
+        f.advice("Uninstall the other mod first.");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        library,
+        plan::{self, Place},
+        runner::{self, tests::fixture},
+        sources::Works,
+    };
+    use std::fs;
+
+    fn check(setup: impl Fn(&Path), files: &[(&str, &str)], build: Option<&str>, info: ModInfo) -> Report {
+        let (t, exe) = fixture();
+        setup(exe.parent().unwrap());
+        let stage = t.path().join("s");
+        for (f, b) in files {
+            fs::create_dir_all(stage.join(f).parent().unwrap()).unwrap();
+            fs::write(stage.join(f), b).unwrap();
+        }
+        let r = runner::inspect(&exe, None, None).unwrap();
+        let plan = plan::build(&stage, &r, None, Place::Auto).unwrap();
+        let targets = library::targets(&r, &plan).unwrap();
+        let found = runner::scan(&r);
+        full(
+            &Candidate { info: &info, plan: &plan, stage: &stage, targets: &targets, integrity: Integrity::Verified },
+            &Env { runner: Some(&r), game_build: build, records: &[], found: &found },
+        )
+    }
+    fn has(r: &Report, level: Level, title: &str) -> bool {
+        r.findings.iter().any(|f| f.level == level && f.title.contains(title))
+    }
+    fn works(yes: u32, n: u32, dev: bool) -> ModInfo {
+        ModInfo { works: vec![Works { build: "vodka".into(), name: "vodka".into(), yes, n, dev }], ..Default::default() }
+    }
+
+    #[test]
+    fn green_still_lists_what_is_unknown() {
+        let r = check(|_| {}, &[("scripts/a.luau", "")], Some("1.0.2.1"), ModInfo::default());
+        assert_eq!(r.verdict, Verdict::Green, "{:#?}", r.findings);
+        for t in ["No Vodka test results", "No game version stated", "No VISE version stated"] {
+            assert!(has(&r, Level::Unknown, t), "{t}");
+        }
+    }
+
+    #[test]
+    fn missing_or_old_vise_is_caught() {
+        let gone = |d: &Path| fs::remove_file(d.join("vise_core.dll")).unwrap();
+        let r = check(gone, &[("scripts/a.luau", "")], None, ModInfo::default());
+        assert!(r.verdict == Verdict::Red && has(&r, Level::Block, "Needs VISE"));
+        let r = check(|_| {}, &[("scripts/a.luau", ""), ("README.md", "Requires VISE 0.7.0+")], None, ModInfo::default());
+        assert!(r.verdict == Verdict::Yellow && has(&r, Level::Warn, "Needs VISE 0.7.0"));
+        let manifest = r#"{"spec":1,"id":"a.b","framework":{"id":"vise","version":">=0.7"},"builds":["xbox-1.0.2.1"]}"#;
+        let r = check(|_| {}, &[("scripts/a.luau", ""), ("mod.json", manifest)], Some("1.0.3.0"), ModInfo::default());
+        assert!(has(&r, Level::Block, "Needs VISE 0.7") && has(&r, Level::Block, "different game version"));
+    }
+
+    #[test]
+    fn overwriting_unknown_files_is_yellow_and_identical_ones_are_fine() {
+        let put = |d: &Path| fs::write(d.join("mods/a.ini"), "mine").unwrap();
+        let r = check(put, &[("mods/a.asi", "MZ"), ("mods/a.ini", "theirs")], None, ModInfo::default());
+        assert!(has(&r, Level::Warn, "Replaces files already there"));
+        let r = check(put, &[("mods/a.asi", "MZ"), ("mods/a.ini", "mine")], None, ModInfo::default());
+        assert!(!has(&r, Level::Warn, "Replaces files already there"));
+    }
+
+    #[test]
+    fn same_library_in_two_loaders_is_flagged() {
+        let r = check(|d| fs::write(d.join("plugins/a.asi"), "MZ").unwrap(), &[("mods/a.asi", "MZ")], None, ModInfo::default());
+        assert!(has(&r, Level::Warn, "load twice"));
+    }
+
+    #[test]
+    fn another_loaders_proxy_blocks_vise() {
+        let sum = |s: &str| {
+            use sha2::Digest;
+            hex::encode(sha2::Sha256::digest(s.as_bytes()))
+        };
+        let bundle = r#"{"schema":"vise.bundle_manifest.v1","platform":"windows-x64","target_build":"1.0.2.1","preserved_user_files":["vise.ini"]}"#;
+        let sums = format!("{}  vise-bundle.json\n{}  vise_core.dll\n{}  xinput1_4.dll\n", sum(bundle), sum("MZc"), sum("MZp"));
+        let files = [("V/vise-bundle.json", bundle), ("V/vise_core.dll", "MZc"), ("V/xinput1_4.dll", "MZp"), ("V/SHA256SUMS.txt", sums.as_str())];
+        assert_ne!(check(|_| {}, &files, Some("1.0.2.1"), ModInfo::default()).verdict, Verdict::Red);
+        let r = check(|d| fs::write(d.join("xinput1_4.dll"), "MZ other").unwrap(), &files, None, ModInfo::default());
+        assert!(has(&r, Level::Block, "Another loader"));
+    }
+
+    #[test]
+    fn tester_words_never_overclaim() {
+        for (y, n, dev, kind) in [(3, 3, true, "works"), (3, 4, false, "works"), (2, 4, false, "mixed"), (1, 4, false, "broken"), (1, 1, true, "author"), (2, 2, false, "early"), (0, 1, false, "broken")] {
+            assert_eq!(vodka_word(&works(y, n, dev)).kind, kind, "{y}/{n}");
+        }
+        assert_eq!(vodka_word(&ModInfo::default()).kind, "none");
+    }
+}
