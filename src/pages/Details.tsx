@@ -3,7 +3,7 @@ import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { ago, api, day, size, SOURCES, thumb, type ModInfo, type Release, type Report } from "../api";
-import { Art, Button, Category, Empty, Findings, Get, Link, useStore, verdictText, VodkaTag } from "../ui";
+import { Art, Button, Category, Empty, Fav, Findings, Get, Link, useStore, verdictText, VodkaTag } from "../ui";
 
 const RAW: Record<string, (r: string) => string> = {
   github: (r) => `https://raw.githubusercontent.com/${r}/HEAD/`,
@@ -92,7 +92,10 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
           <h1>{mod.name}</h1>
           <p className="soft">by {mod.author || "unknown"}</p>
           <p>{mod.summary || "The author has not written a summary."}</p>
-          <Get mod={mod} big />
+          <div className="row">
+            <Get mod={mod} big />
+            <Fav mod={mod} />
+          </div>
           {report && (
             <p className={`health ${report.verdict}`}>
               <span className={`dot ${{ green: "ok", yellow: "warn", red: "bad" }[report.verdict]}`} />

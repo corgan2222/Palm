@@ -639,6 +639,9 @@ button.get:active {
   background: #351a25;
   color: #ffc2c2;
 }
+.note > .row {
+  flex: none;
+}
 .note .btn.quiet {
   color: inherit;
 }
@@ -1378,4 +1381,64 @@ dialog .body > * + * {
 }
 .fatal > * + * {
   margin-top: 16px;
+}
+.sets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+}
+.chip .icon {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+}
+.card .fav {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1;
+  background: #0d0b15b8;
+  color: var(--text);
+}
+.card .fav:hover {
+  background: #0d0b15;
+}
+.fav[aria-pressed="true"],
+.card .fav[aria-pressed="true"] {
+  color: var(--accent);
+}
+.lead .row {
+  margin-top: 18px;
+}
+.lead .row .get {
+  margin-top: 0;
+}
+.waiting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.waiting svg {
+  flex: none;
+}
+.edit {
+  display: block;
+  width: 100%;
+  min-height: 340px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.6 Consolas, monospace;
+  resize: vertical;
+}
+.banner .btn:not(.main) {
+  background: #ffffff1c;
 }

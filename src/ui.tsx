@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Check, CircleHelp, Download, Loader2, Palmtree, TriangleAlert, X } from "lucide-react";
+import { Ban, Check, CircleHelp, Download, Heart, Loader2, Palmtree, TriangleAlert, X } from "lucide-react";
 import { api, CATEGORIES, thumb, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
 import type { Job, Target } from "./install";
 
@@ -281,11 +281,41 @@ export function Empty({ title, text, children }: { title: string; text: string; 
   );
 }
 
+/** Save a mod for later. */
+export function Fav({ mod }: { mod: Pick<ModInfo, "uid" | "name"> }) {
+  const s = useStore();
+  const { settings } = s.boot;
+  const on = settings.favourites.includes(mod.uid);
+  const label = on ? `Remove ${mod.name} from saved` : `Save ${mod.name} for later`;
+  return (
+    <button
+      type="button"
+      className="icon fav"
+      aria-pressed={on}
+      aria-label={label}
+      title={label}
+      onClick={() =>
+        void s.attempt(async () =>
+          s.setBoot(
+            await api.saveSettings({
+              ...settings,
+              favourites: on ? settings.favourites.filter((u) => u !== mod.uid) : [...settings.favourites, mod.uid],
+            }),
+          ),
+        )
+      }
+    >
+      <Heart size={17} fill={on ? "currentColor" : "none"} />
+    </button>
+  );
+}
+
 export function ModCard({ mod }: { mod: Listed }) {
   const s = useStore();
   return (
     <article className="card">
       <Art mod={mod} />
+      <Fav mod={mod} />
       <div className="info">
         <Category id={mod.category} />
         <h3>

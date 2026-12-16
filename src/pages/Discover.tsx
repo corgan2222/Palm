@@ -16,7 +16,7 @@ const SORTS: Record<string, [string, (a: Listed, b: Listed) => number]> = {
 const group = (c: string) => (c === "unsorted" ? "other" : c);
 
 // Kept while the app runs, so going back from a mod lands on the same list.
-const kept = { q: "", cat: "", sort: "featured", works: false };
+const kept = { q: "", cat: "", sort: "featured", works: false, saved: false };
 
 export function Discover() {
   const s = useStore();
@@ -24,25 +24,29 @@ export function Discover() {
   const [cat, setCat] = useState(kept.cat);
   const [sort, setSort] = useState(kept.sort);
   const [works, setWorks] = useState(kept.works);
+  const [saved, setSaved] = useState(kept.saved);
   const [adding, setAdding] = useState(false);
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
-  Object.assign(kept, { q, cat, sort, works });
+  Object.assign(kept, { q, cat, sort, works, saved });
 
+  const favs = s.boot.settings.favourites;
   const all = useMemo(() => s.catalogue?.mods ?? [], [s.catalogue]);
   const shown = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     return all
       .filter((m) => !cat || group(m.category) === cat)
       .filter((m) => !works || m.vodka.kind === "works")
+      .filter((m) => !saved || favs.includes(m.uid))
       .filter((m) => words.every((w) => `${m.name} ${m.summary} ${m.author}`.toLowerCase().includes(w)))
       .sort(SORTS[sort][1]);
-  }, [all, q, cat, sort, works]);
+  }, [all, q, cat, sort, works, saved, favs]);
   const cats = Object.keys(CATEGORIES).filter((c) => c !== "unsorted" && all.some((m) => group(m.category) === c));
   const reset = () => {
     setQ("");
     setCat("");
     setWorks(false);
+    setSaved(false);
   };
 
   const add = async () => {
@@ -88,7 +92,10 @@ export function Discover() {
             {c ? CATEGORIES[c] : "All"}
           </button>
         ))}
-        <button type="button" className="apart" aria-pressed={works} onClick={() => setWorks(!works)} title="At least three testers, three in four say it works">
+        <button type="button" className="apart" aria-pressed={saved} onClick={() => setSaved(!saved)} title="Mods you marked with the heart">
+          Saved
+        </button>
+        <button type="button" aria-pressed={works} onClick={() => setWorks(!works)} title="At least three testers, three in four say it works">
           Proven on Vodka
         </button>
       </div>
@@ -111,7 +118,7 @@ export function Discover() {
       ) : s.loading || !s.catalogue ? (
         <Ghosts n={9} />
       ) : all.length ? (
-        <Empty title="No mods match" text="Try fewer words or another category.">
+        <Empty title="No mods match" text={saved && !favs.length ? "Press the heart on a mod to save it for later." : "Try fewer words or another category."}>
           <Button onClick={reset}>Show all mods</Button>
         </Empty>
       ) : (

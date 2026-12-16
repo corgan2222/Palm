@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, ExternalLink, FolderOpen, Package, RefreshCw, Trash2 } from "lucide-react";
-import { api, day, pickMod, size, VISE, type Installed, type Loose, type Preview } from "../api";
+import { ChevronDown, Download, ExternalLink, FolderOpen, Package, RefreshCw, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { api, day, pickMod, size, VISE, type Installed, type Loose, type ModSets, type Preview } from "../api";
 import { Art, Button, Category, Empty, Findings, Get, Head, Modal, Switch, useStore, verdictText, VodkaTag } from "../ui";
 
 const STATE = { on: "On", off: "Off", partly: "Partly on", fixed: "Always on", damaged: "Files missing" };
 const NEEDS: Record<string, string> = { vise: "VISE", vicehook: "ViceHook", "scripthook-vi": "ScriptHook VI" };
+const base = (p: string) => p.replace(/^.*[\\/]/, "");
 const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
 function Remove({ mod, onClose }: { mod: Installed; onClose: () => void }) {
   const s = useStore();
@@ -80,11 +81,167 @@ function Remove({ mod, onClose }: { mod: Installed; onClose: () => void }) {
   );
 }
 
+/** Edit the text files a mod keeps its options in. */
+function Options({ id, name, paths, onClose }: { id: string; name: string; paths: string[]; onClose: () => void }) {
+  const s = useStore();
+  const [path, setPath] = useState(paths[0]);
+  const [was, setWas] = useState<string | null>(null);
+  const [now, setNow] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setWas(null);
+    setError("");
+    api.readOptions(id, path).then(
+      (t) => {
+        setWas(t);
+        // A text box has no carriage returns; they are put back on saving.
+        setNow(t.replace(/\r\n/g, "\n"));
+      },
+      (e) => setError(String(e)),
+    );
+  }, [id, path]);
+  const changed = was !== null && now !== was.replace(/\r\n/g, "\n");
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.writeOptions(id, path, was!, was!.includes("\r\n") ? now.replace(/\n/g, "\r\n") : now);
+      s.toast(`${base(path)} saved`);
+      onClose();
+    } catch (e) {
+      setError(String(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      wide
+      title={`${name} settings`}
+      onClose={onClose}
+      locked={busy}
+      foot={
+        <>
+          <Button onClick={onClose} disabled={busy}>
+            {changed ? "Discard changes" : "Close"}
+          </Button>
+          <Button kind="main" busy={busy} disabled={!changed} onClick={save}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      {paths.length > 1 && (
+        <select value={path} disabled={changed} onChange={(e) => setPath(e.target.value)} aria-label="File">
+          {paths.map((p) => (
+            <option key={p} value={p}>
+              {base(p)}
+            </option>
+          ))}
+        </select>
+      )}
+      {error && (
+        <p className="bad-text" role="alert">
+          {error}
+        </p>
+      )}
+      {was !== null && (
+        <textarea className="edit" spellCheck={false} aria-label={base(path)} value={now} onChange={(e) => setNow(e.target.value)} />
+      )}
+      <p className="soft">Most mods read this when the game starts. What each line does is up to the mod's author.</p>
+    </Modal>
+  );
+}
+
+/** Switch a whole selection of mods at once. */
+function Sets() {
+  const s = useStore();
+  const [all, setAll] = useState<ModSets | null>(null);
+  const [name, setName] = useState<string | null>(null);
+  const [drop, setDrop] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => void api.modSets().then(setAll, () => setAll(null)), [s.tick]);
+  const run = async (action: Parameters<typeof api.setAction>[0], n = "", done?: string) => {
+    setBusy(true);
+    const ok = await s.attempt(() => api.setAction(action, n), done);
+    await s.reload();
+    setBusy(false);
+    return ok;
+  };
+  if (!all || !s.boot.runner) return null;
+  const stop = busy || s.boot.runner.running;
+  const free = (name ?? "").trim();
+  const save = () => void run("save", free, `${free} saved`).then((ok) => ok && setName(null));
+  return (
+    <div className="sets" role="group" aria-label="Mod sets">
+      <Button
+        kind={all.paused ? "main" : "plain"}
+        disabled={stop}
+        onClick={() => void (all.paused ? run("back", "", "Your mods are back on") : run("off", "", "All mods are off. Turn them back on here."))}
+      >
+        {all.paused ? "Turn mods back on" : "Turn all mods off"}
+      </Button>
+      <div className="chips">
+        {all.sets.map((x) => (
+          <span key={x.name} className="chip">
+            <button type="button" aria-pressed={x.active} disabled={stop} title={`Turn on only the mods in ${x.name}`} onClick={() => void run("use", x.name, `${x.name} is on`)}>
+              {x.name}
+            </button>
+            <button type="button" className="icon" aria-label={`Delete the set ${x.name}`} onClick={() => setDrop(x.name)}>
+              <X size={13} />
+            </button>
+          </span>
+        ))}
+      </div>
+      <Button kind="quiet" disabled={busy} onClick={() => setName("")}>
+        Save as a set
+      </Button>
+      {name !== null && (
+        <Modal
+          title="Save as a set"
+          onClose={() => setName(null)}
+          foot={
+            <Button kind="main" busy={busy} disabled={!free} onClick={save}>
+              {all.sets.some((x) => x.name === free) ? "Replace set" : "Save set"}
+            </Button>
+          }
+        >
+          <label className="field">
+            Name
+            <input autoFocus maxLength={40} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && free && save()} placeholder="Realistic" />
+          </label>
+          <p className="soft">Palm remembers which mods are on now. Choosing the set later turns exactly those on and every other mod off, including mods you add after today.</p>
+        </Modal>
+      )}
+      {drop && (
+        <Modal
+          title={`Delete the set ${drop}?`}
+          onClose={() => setDrop("")}
+          foot={
+            <>
+              <Button onClick={() => setDrop("")}>Cancel</Button>
+              <Button kind="danger" busy={busy} onClick={() => void run("delete", drop).then(() => setDrop(""))}>
+                Delete set
+              </Button>
+            </>
+          }
+        >
+          <p>Your mods stay installed and stay as they are.</p>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
 function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
   const s = useStore();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [options, setOptions] = useState<string[]>([]);
+  const [editing, setEditing] = useState(false);
   const { record: r, state, health } = mod;
+  useEffect(() => {
+    if (open) void api.optionFiles(r.id).then(setOptions, () => setOptions([]));
+  }, [open, r.id, s.tick]);
   const running = s.boot.runner?.running;
   const vise = r.info.uid === VISE && s.boot.runner?.vise;
   const on = vise ? vise.enabled : state !== "off";
@@ -96,7 +253,7 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
           <b>{r.info.name}</b>
           <small>{[r.version, r.info.author].filter(Boolean).join(" · ") || "Added by hand"}</small>
         </div>
-        {health.verdict !== "green" && (
+        {on && health.verdict !== "green" && (
           <button type="button" className={`health ${health.verdict}`} onClick={() => setOpen(true)}>
             <span className={`dot ${health.verdict === "red" ? "bad" : "warn"}`} />
             {verdictText(health)}
@@ -148,6 +305,11 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
             </ul>
           </details>
           <div className="row">
+            {options.length > 0 && (
+              <Button icon={<SlidersHorizontal size={15} />} onClick={() => setEditing(true)}>
+                Mod settings
+              </Button>
+            )}
             {r.info.repo && <Button onClick={() => s.openMod(r.info.uid)}>Details</Button>}
             {r.info.page && (
               <Button icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(r.info.page))}>
@@ -165,6 +327,7 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
           </div>
         </div>
       )}
+      {editing && <Options id={r.id} name={r.info.name} paths={options} onClose={() => setEditing(false)} />}
     </li>
   );
 }
@@ -223,6 +386,7 @@ export function InstalledPage() {
   const list = [...s.installed].sort(
     (a, b) => order[a.health.verdict] - order[b.health.verdict] || a.record.info.name.localeCompare(b.record.info.name),
   );
+  const waiting = list.filter((m) => s.updates?.updates[m.record.id] && !s.jobs[m.record.info.uid]);
   const fromFile = async () => {
     const p = await pickMod();
     if (p) s.install({ key: p, name: p.replace(/^.*[\\/]/, ""), from: { file: p } });
@@ -231,6 +395,16 @@ export function InstalledPage() {
     <>
       <Head title="Installed" text={s.boot.runner?.running ? "Vodka is running. Close the game to change your mods." : undefined}>
         {Object.keys(s.jobs).some((k) => /[\\/].*\.\w+$/.test(k) && k.includes(":\\")) && <small>Installing your file</small>}
+        {waiting.length > 1 && (
+          <Button
+            kind="main"
+            icon={<Download size={16} />}
+            disabled={s.boot.runner?.running}
+            onClick={() => waiting.forEach((m) => s.install({ key: m.record.info.uid, name: m.record.info.name }))}
+          >
+            Update all ({waiting.length})
+          </Button>
+        )}
         <Button icon={<Package size={16} />} onClick={() => void fromFile()}>
           Install from file
         </Button>
@@ -247,6 +421,7 @@ export function InstalledPage() {
           Check for updates
         </Button>
       </Head>
+      <Sets />
       {list.length ? (
         <ul className="mods">
           {list.map((m) => (

@@ -124,7 +124,9 @@ export function App() {
   useEffect(() => {
     api
       .boot()
-      .then((b) => {
+      .then(async (b) => {
+        // Before the first screen, so it never claims that nothing is installed.
+        await api.installed().then(setInstalled, () => {});
         setBoot(b);
         if (NAV.some(([id]) => id === b.settings.startPage)) setPage(b.settings.startPage as Page);
         void refreshCatalogue(false).then(() => {

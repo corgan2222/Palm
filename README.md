@@ -21,13 +21,21 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 
 | Page | What you can do |
 | --- | --- |
-| Home | See recently installed mods and anything that needs attention |
-| Discover | Search, filter and sort GTA VI mods, and install one with a click |
-| Installed | Switch mods on or off, update, uninstall, install from a file, manage mods you added by hand |
+| Home | Start the game, see recently installed mods and anything that needs attention |
+| Discover | Search, filter and sort GTA VI mods, save favourites, and install one with a click |
+| Installed | Switch mods on or off one by one or all at once, save mod sets, update one or all, edit a mod's settings file, uninstall, install from a file, manage mods you added by hand |
 | Downloads | Progress, pause, resume, cancel, retry |
-| Settings | Folders, sources, colours, sounds, backups and undo, log |
+| Settings | Folders, sources, launcher, colours, sounds, game save copies, backups and undo, log |
 
 **Install** downloads the best file for Vodka, verifies it, checks it against your setup and puts the files in place. Palm asks you something only when there is a conflict, a missing dependency such as VISE, several versions to choose from, or a mod its author shares in a way that must be done by hand.
+
+**Play** starts the game when Palm can ask Vodka's own launcher to do so. With any other launcher, Palm only opens it and you press play there.
+
+**Mod sets** remember which mods are on, so you can switch between groups. "Turn all mods off" is the quick way to see whether a mod causes a problem. It switches VISE off too. Files that have no on/off switch stay as they are.
+
+**Mods that must be downloaded by hand:** after you open the mod's page from Palm, it watches your Downloads folder while that window is open. It installs the file by itself when the file clearly belongs to that mod, and otherwise asks first.
+
+**After a crash**, Home names the installed mods that appear in Vodka's crash report. That is a hint, not proof.
 
 ### What the colours mean
 
@@ -43,6 +51,7 @@ Each point shows how Palm knows: checked on your PC, stated by the author, repor
 - Files in a mod are never run. Programs, scripts and stand-in system libraries such as `xinput1_4.dll` are left out, and listed. VISE is the exception: its loader is installed from VISE's own release, after its checksums are verified.
 - Every file that will be replaced or removed is copied first. A journal is written before any change, so an install cut off by a crash is undone at the next start.
 - Uninstall removes only files Palm installed and you have not changed. Settings > Backups can undo any change.
+- Your game saves are copied before mods change. Palm keeps the last 20 of these copies, and every copy you make yourself. Restore one in Settings > Game saves.
 - Palm does not install or remove mods while Vodka is running.
 
 ## Where mods come from
@@ -90,6 +99,10 @@ src-tauri/src/
   policy.rs      what Palm declines to list or install
   library.rs     install, update, uninstall, switch, undo, records
   txn.rs         journal, backups, crash recovery
+  play.rs        finds and starts the launcher
+  sets.rs        mod sets, all mods off and back on
+  saves.rs       copies of the game saves, crash reports
+  browser.rs     recognises mod files in the Downloads folder
 src/             interface; pages/ has one file per page,
                  install.ts runs a one-click install, sound.ts makes the sounds
 ```

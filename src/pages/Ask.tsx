@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { Ban, ExternalLink, TriangleAlert } from "lucide-react";
-import { api, pickMod, size, type Place, type Review } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { Ban, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
+import { api, pickMod, size, type NewFile, type Place, type Review } from "../api";
 import type { Ask } from "../install";
 import { Button, Findings, Modal, useStore } from "../ui";
 
@@ -18,6 +18,31 @@ function ByHand({ ask }: { ask: Ask }) {
   const mod = s.catalogue?.mods.find((m) => m.uid === ask.uid);
   const close = () => ask.answer(null);
   const [opened, setOpened] = useState(false);
+  const [maybe, setMaybe] = useState<NewFile[]>([]);
+  const answer = useRef(ask.answer);
+  // Once its page is open, look for the download until it arrives.
+  useEffect(() => {
+    if (!opened || !ask.uid) return;
+    const since = Date.now() - 1000;
+    let before = new Map<string, number>();
+    let stop = false;
+    const look = async () => {
+      const files = await api.browserFiles(ask.uid!, since).catch(() => []);
+      if (stop) return;
+      // The same size twice means the browser is done writing.
+      const ready = files.filter((f) => before.get(f.path) === f.size);
+      before = new Map(files.map((f) => [f.path, f.size]));
+      const sure = ready.filter((f) => f.sure);
+      if (sure.length === 1) return answer.current({ path: sure[0].path });
+      setMaybe(ready);
+      timer = setTimeout(look, 1200);
+    };
+    let timer = setTimeout(look, 600);
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  }, [opened, ask.uid]);
   return (
     <Modal
       title="This one needs you"
@@ -30,7 +55,7 @@ function ByHand({ ask }: { ask: Ask }) {
               Open its page
             </Button>
           )}
-          <Button kind={opened ? "main" : undefined} onClick={() => void pickMod().then((path) => path && ask.answer({ path }))}>
+          <Button onClick={() => void pickMod().then((path) => path && ask.answer({ path }))}>
             Choose the file
           </Button>
         </>
@@ -39,7 +64,24 @@ function ByHand({ ask }: { ask: Ask }) {
       <p>
         Palm cannot download {ask.name} for you. {ask.manual}
       </p>
-      <p>Download it from its page, then choose the file here. Palm checks and installs it as usual.</p>
+      {maybe.length > 0 ? (
+        <>
+          <p>A new download arrived, but Palm is not sure it is {ask.name}. Is this it?</p>
+          {maybe.map((f) => (
+            <div key={f.path} className="row">
+              <b className="path">{f.name}</b>
+              <small>{size(f.size)}</small>
+              <Button onClick={() => ask.answer({ path: f.path })}>Install this file</Button>
+            </div>
+          ))}
+        </>
+      ) : opened ? (
+        <p className="waiting" role="status">
+          <Loader2 size={17} className="spin" /> Press Download on the page. Palm installs the file as soon as it is in your Downloads folder.
+        </p>
+      ) : (
+        <p>Open its page and press Download there. Palm then finds the file in your Downloads folder, checks it and installs it.</p>
+      )}
     </Modal>
   );
 }
@@ -131,7 +173,7 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
         <p>{ask.name} is loaded by VISE, which you do not have yet. Palm can install both, VISE first.</p>
       ) : game ? (
         <>
-          <p>It swaps these files in your game folder for its own:</p>
+          <p>{ask.name} swaps these files in your game folder for its own:</p>
           <ul className="paths">
             {r.plan.game.map((f) => (
               <li key={f}>{f}</li>
@@ -141,7 +183,10 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
           <p className="soft">If the mod was made for another game version, the game may not start. A game update can also undo it.</p>
         </>
       ) : (
-        <p>{overlap.length ? (others.length ? "This mod may overwrite files used by another installed mod." : "This mod may overwrite files that are already there.") : only?.detail}</p>
+        <p>
+          <b>{ask.name}:</b>{" "}
+          {overlap.length ? (others.length ? "This mod may overwrite files used by another installed mod." : "This mod may overwrite files that are already there.") : only?.detail}
+        </p>
       )}
       {!pick && !vise && !game && verdict !== "green" && (
         <dl className={`risk ${verdict}`}>

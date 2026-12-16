@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Copy, FolderOpen } from "lucide-react";
-import { ago, api, day, pickFolder, pickRunner, type Backup, type Settings } from "../api";
+import { ago, api, day, pickFolder, pickLauncher, pickRunner, size, type Backup, type SaveCopy, type Settings } from "../api";
 import { Button, Head, Link, Modal, Switch, useStore } from "../ui";
 
 const Line = ({ name, text, children }: { name: string; text?: ReactNode; children?: ReactNode }) => (
@@ -19,10 +19,14 @@ export function SettingsPage() {
   const s = useStore();
   const set = s.boot.settings;
   const [backups, setBackups] = useState<Backup[]>([]);
+  const [saves, setSaves] = useState<SaveCopy[]>([]);
   const [log, setLog] = useState<string | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => void api.backups().then(setBackups), [s.tick]);
+  useEffect(() => {
+    void api.backups().then(setBackups);
+    void api.saves().then(setSaves);
+  }, [s.tick]);
 
   const save = async (p: Partial<Settings>) => {
     const ok = await s.attempt(async () => s.setBoot(await api.saveSettings({ ...set, ...p })));
@@ -33,8 +37,8 @@ export function SettingsPage() {
     const p = await pickFolder(title);
     if (p) await save({ [k]: p });
   };
-  const toggle = (k: "reduceMotion" | "sounds" | "refreshOnStart" | "deleteAfterInstall", name: string) => (
-    <Line name={name}>
+  const toggle = (k: "reduceMotion" | "sounds" | "refreshOnStart" | "deleteAfterInstall" | "saveCopies", name: string, text?: string) => (
+    <Line name={name} text={text}>
       <Switch on={set[k]} label={name} onChange={(v) => void save({ [k]: v })} />
     </Line>
   );
@@ -62,6 +66,26 @@ export function SettingsPage() {
         >
           {s.boot.gameError && <span className="bad-text">{s.boot.gameError}</span>}
           <Button onClick={() => void folder("Choose your GTA VI folder", "gameDir")}>Change</Button>
+        </Line>
+        <Line
+          name="Launcher"
+          text={
+            s.boot.launcher ? (
+              <>
+                <span className="path">{s.boot.launcher.path}</span>.{" "}
+                {s.boot.launcher.direct ? "Play starts the game with its saved settings." : "Palm opens it and you press Play there."}
+              </>
+            ) : (
+              "Not set. Choose the program you start the game with, so Palm can open it for you."
+            )
+          }
+        >
+          {set.launcherExe && (
+            <Button kind="quiet" onClick={() => void save({ launcherExe: null })}>
+              Find it for me
+            </Button>
+          )}
+          <Button onClick={() => void pickLauncher().then((p) => (p ? save({ launcherExe: p }) : false))}>Change</Button>
         </Line>
         <Line
           name="Separate mods folder"
@@ -143,6 +167,68 @@ export function SettingsPage() {
         </Line>
         {toggle("refreshOnStart", "Check installed mods for updates at start")}
         {toggle("deleteAfterInstall", "Delete the download after installing")}
+      </section>
+
+      <section className="panel">
+        <h2>Game saves</h2>
+        {toggle("saveCopies", "Copy my saves before mods change", "Palm keeps the last 20 of these copies, and every copy you make yourself.")}
+        <Line name="Copy my saves now">
+          <Button
+            disabled={s.boot.runner?.running}
+            onClick={() =>
+              void s.attempt(async () => {
+                s.toast((await api.saveNow()) ? "Saves copied" : "The newest copy is already the same");
+                await s.reload();
+              })
+            }
+          >
+            Copy now
+          </Button>
+        </Line>
+        {saves.length > 0 && (
+          <details>
+            <summary>
+              {saves.length} {saves.length === 1 ? "copy" : "copies"}
+            </summary>
+            {saves.map((c) => (
+              <Line key={c.id} name={new Date(c.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} text={`${c.why}, ${size(c.size)}`}>
+                <Button
+                  disabled={s.boot.runner?.running}
+                  onClick={() =>
+                    setAsk({
+                      title: "Go back to these saves?",
+                      text: "Your progress since then is replaced. Palm copies your present saves first, so you can return to them.",
+                      go: "Restore saves",
+                      run: async () => {
+                        await api.restoreSave(c.id);
+                        s.toast("Saves restored");
+                        await s.reload();
+                      },
+                    })
+                  }
+                >
+                  Restore
+                </Button>
+                <Button
+                  kind="quiet"
+                  onClick={() =>
+                    setAsk({
+                      title: "Delete this copy?",
+                      text: "Only Palm's copy goes. Your game's own saves stay. This cannot be undone.",
+                      go: "Delete copy",
+                      run: async () => {
+                        await api.forgetSave(c.id);
+                        await s.reload();
+                      },
+                    })
+                  }
+                >
+                  Delete
+                </Button>
+              </Line>
+            ))}
+          </details>
+        )}
       </section>
 
       <section className="panel">

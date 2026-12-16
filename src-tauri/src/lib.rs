@@ -1,5 +1,6 @@
 pub mod app;
 pub mod archive;
+pub mod browser;
 pub mod compat;
 pub mod defender;
 pub mod detect;
@@ -9,7 +10,10 @@ pub mod library;
 pub mod net;
 pub mod pe;
 pub mod plan;
+pub mod play;
 pub mod policy;
 pub mod runner;
+pub mod saves;
+pub mod sets;
 pub mod sources;
 pub mod txn;

@@ -134,7 +134,7 @@ impl Record {
 }
 
 /// Settings people edit by hand or that mods rewrite. An update keeps the user's version.
-fn is_settings(p: &Path) -> bool {
+pub fn is_settings(p: &Path) -> bool {
     p.extension().is_some_and(|e| ["ini", "toml", "json", "cfg", "conf", "txt", "xml", "yaml", "yml"].iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 

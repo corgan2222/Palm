@@ -15,7 +15,7 @@ use tauri::{AppHandle, Emitter, Manager, State as Tauri};
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::{
-    archive,
+    archive, browser,
     compat::{self, Env, Integrity, Level, Report, VodkaWord},
     defender,
     detect, downloads::{self, Downloads, Item},
@@ -23,8 +23,10 @@ use crate::{
     library::{self, Install, Library, Preview, Record},
     net::Net,
     plan::{self, Place, Plan},
-    policy,
+    play, policy,
     runner::{self, FoundMod, Runner},
+    saves,
+    sets::{self, Sets},
     sources::{self, ModInfo, SourceInfo, facts::{self, Facts, IMAGE_HOSTS}, forge},
     txn::BackupSet,
 };
@@ -53,6 +55,14 @@ pub struct Settings {
     pub delete_after_install: bool,
     /// Install new Palm versions when the app starts.
     pub auto_update: bool,
+    /// The program the Play button starts, when the user chose one.
+    pub launcher_exe: Option<PathBuf>,
+    /// Copy the game's saves before mods change.
+    pub save_copies: bool,
+    /// Mods saved for later, by uid.
+    pub favourites: Vec<String>,
+    /// Time of the last crash report the user dismissed.
+    pub seen_crash: u64,
 }
 
 impl Default for Settings {
@@ -73,6 +83,10 @@ impl Default for Settings {
             backup_days: 0,
             delete_after_install: false,
             auto_update: true,
+            launcher_exe: None,
+            save_copies: true,
+            favourites: vec![],
+            seen_crash: 0,
         }
     }
 }
@@ -188,6 +202,24 @@ impl App {
         (f.files, f.bad) = (Some(false), version);
         fsx::write_json(&self.data.join("facts.json"), &*all)
     }
+    fn launcher(&self, r: &Runner) -> Option<play::Launcher> {
+        let s = self.settings();
+        play::find(s.launcher_exe.as_deref(), r, launcher().as_ref(), &local(), s.game_dir.as_deref())
+    }
+    fn titles(&self, r: &Runner) -> Vec<PathBuf> {
+        saves::folders(r, launcher().as_ref(), &local())
+    }
+    fn save_store(&self) -> PathBuf {
+        self.data.join("saves")
+    }
+    /// Copy the saves before mods change. A failure is logged and never stops the change.
+    fn keep_saves(&self, r: &Runner, why: &str) {
+        if self.settings().save_copies
+            && let Err(e) = saves::keep(&self.save_store(), &self.titles(r), why, false)
+        {
+            say(&self.data, &format!("Copying the saves failed: {e:#}"));
+        }
+    }
     fn drop_stage(&self, token: &str) {
         if let Some(s) = lock(&self.staged).remove(token) {
             let _ = fs::remove_dir_all(s.dir);
@@ -227,6 +259,10 @@ impl App {
     }
 }
 
+fn local() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default()
+}
+
 fn launcher() -> Option<runner::LauncherConfig> {
     runner::launcher_config(Path::new(&std::env::var_os("APPDATA")?))
 }
@@ -253,6 +289,7 @@ pub struct Boot {
     data_dir: PathBuf,
     runner: Option<Runner>,
     runner_error: Option<String>,
+    launcher: Option<play::Launcher>,
     game_build: Option<String>,
     game_error: Option<String>,
     sources: Vec<SourceInfo>,
@@ -268,6 +305,7 @@ fn boot_now(s: &App) -> Boot {
     Boot {
         version: env!("CARGO_PKG_VERSION"),
         data_dir: s.data.clone(),
+        launcher: runner.as_ref().and_then(|r| s.launcher(r)),
         runner,
         runner_error,
         game_build: s.game_build(),
@@ -302,6 +340,9 @@ fn save_settings(s: Tauri<App>, settings: Settings) -> Res<Boot> {
         if let Some(d) = new.mods_dir.as_ref().filter(|d| old.mods_dir.as_ref() != Some(d)) {
             ensure!(d.is_absolute() && d.is_dir(), "{} is not a folder Palm can open", d.display());
             ensure!(!d.join(runner::GAME_EXE).exists(), "That is the game's own folder. Choose a separate mod folder.");
+        }
+        if let Some(p) = new.launcher_exe.as_ref().filter(|p| old.launcher_exe.as_ref() != Some(p)) {
+            play::validate(p)?;
         }
         ensure!(new.download_dir.is_absolute(), "Choose a full path for downloads");
         fs::create_dir_all(&new.download_dir).with_context(|| format!("Cannot use {}", new.download_dir.display()))?;
@@ -679,6 +720,7 @@ async fn install(app: AppHandle, token: String, accepted: bool) -> Res<Record> {
             let st = st.get(&token).context("This review has expired")?;
             (st.dir.clone(), st.download.clone())
         };
+        s.keep_saves(&r, &format!("Before installing {}", review.info.name));
         let rec = s.library.install(
             Install {
                 runner: &r,
@@ -747,7 +789,10 @@ async fn uninstall(app: AppHandle, id: String, remove_changed: bool) -> Res<Vec<
     let tell = progress(&app);
     work(app, "Uninstall", move |s| {
         // The folder may be gone; the mod can still be taken off the list then.
-        ensure!(!matches!(s.runner(), Ok(Some(r)) if r.running), "Vodka is running. Close the game first.");
+        if let Ok(Some(r)) = s.runner() {
+            ensure!(!r.running, "Vodka is running. Close the game first.");
+            s.keep_saves(&r, "Before uninstalling a mod");
+        }
         let kept = s.library.uninstall(&id, remove_changed, &tell)?;
         say(&s.data, &format!("Uninstalled {id}, {} changed files kept", kept.len()));
         Ok(kept)
@@ -780,7 +825,15 @@ pub struct Updates {
 async fn check_updates(s: Tauri<'_, App>) -> Res<Updates> {
     let mut out = Updates { updates: BTreeMap::new(), errors: vec![] };
     for r in s.library.load().map_err(text)? {
-        let (Some(have), false) = (&r.version, r.info.repo.is_empty()) else { continue };
+        let Some(have) = &r.version else { continue };
+        if r.info.repo.is_empty() {
+            // Its site gives the version in the listing; there are no releases to ask for.
+            let listed = lock(&s.catalogue).iter().find(|m| m.uid == r.info.uid).cloned();
+            if let Some(tag) = listed.as_ref().and_then(|m| m.version.clone()).filter(|v| is_newer(v, have)) {
+                out.updates.insert(r.id, Update { tag, at: listed.and_then(|m| m.updated) });
+            }
+            continue;
+        }
         match forge::releases(&s.net, &r.info, true).await {
             Ok(list) => {
                 let pre = list.iter().any(|x| x.tag == *have && x.prerelease);
@@ -857,6 +910,236 @@ async fn adopt(app: AppHandle, path: PathBuf) -> Res<Record> {
         s.library.adopt(&r, &f, info)
     })
     .await
+}
+
+/// Start the game through the user's launcher.
+#[tauri::command(async)]
+fn start_game(s: Tauri<App>) -> Res<()> {
+    let r = s.idle_runner().map_err(text)?;
+    let l = s.launcher(&r).ok_or("Choose your launcher in Settings first")?;
+    play::start(&l).map_err(text)?;
+    say(&s.data, &format!("Started {}", l.name));
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn save_list(s: Tauri<App>) -> Vec<saves::Copy> {
+    saves::list(&s.save_store())
+}
+
+/// Copy the saves now. False when the newest copy is already the same.
+#[tauri::command]
+async fn save_now(app: AppHandle) -> Res<bool> {
+    work(app, "Copying the saves", |s| {
+        let titles = s.titles(&s.idle_runner()?);
+        ensure!(titles.iter().any(|t| t.join("saves").is_dir()), "Palm found no saves yet. Play and save once first.");
+        Ok(saves::keep(&s.save_store(), &titles, "Saved by you", true)?.is_some())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn save_restore(app: AppHandle, id: String) -> Res<()> {
+    work(app, "Restoring the saves", move |s| {
+        let r = s.idle_runner()?;
+        // Not optional here: restoring must itself be possible to undo.
+        saves::keep(&s.save_store(), &s.titles(&r), "Before restoring a save", true)?;
+        saves::restore(&s.save_store(), &id)?;
+        say(&s.data, &format!("Restored saves {id}"));
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn save_forget(app: AppHandle, id: String) -> Res<()> {
+    work(app, "Deleting a save copy", move |s| saves::forget(&s.save_store(), &id)).await
+}
+
+#[derive(Serialize)]
+pub struct SetInfo {
+    name: String,
+    /// What is on right now is exactly this set.
+    active: bool,
+}
+
+#[derive(Serialize)]
+pub struct ModSets {
+    sets: Vec<SetInfo>,
+    /// Everything was turned off and can be turned back on.
+    paused: bool,
+}
+
+impl App {
+    fn sets_file(&self) -> PathBuf {
+        self.data.join("sets.json")
+    }
+}
+
+#[tauri::command(async)]
+fn mod_sets(s: Tauri<App>) -> Res<ModSets> {
+    (|| -> Result<ModSets> {
+        let all: Sets = fsx::read_json(&s.sets_file())?;
+        let (r, records) = (s.runner()?, s.library.load()?);
+        let is = |x: &sets::Set| r.as_ref().is_some_and(|r| sets::matches(r, &records, x).unwrap_or(false));
+        Ok(ModSets { paused: all.before.is_some(), sets: all.sets.iter().map(|(n, x)| SetInfo { name: n.clone(), active: is(x) }).collect() })
+    })()
+    .map_err(text)
+}
+
+/// `save`, `use` or `delete` the named set; `off` turns everything off and `back` undoes that.
+#[tauri::command]
+async fn set_action(app: AppHandle, action: String, name: String) -> Res<()> {
+    work(app, "Changing mod sets", move |s| {
+        let mut all: Sets = fsx::read_json(&s.sets_file())?;
+        let records = s.library.load()?;
+        match action.as_str() {
+            "save" => {
+                let name = name.trim().to_string();
+                ensure!(!name.is_empty() && name.chars().count() <= 40, "Give the set a name of up to 40 letters");
+                let r = s.runner()?.context("Set your Vodka folder first")?;
+                all.sets.insert(name, sets::now(&r, &records)?);
+            }
+            "delete" => {
+                all.sets.remove(&name);
+            }
+            "use" | "off" | "back" => {
+                let r = s.idle_runner()?;
+                let want = match action.as_str() {
+                    "use" => all.sets.get(&name).cloned().context("This set no longer exists")?,
+                    "back" => all.before.clone().context("All mods are already back")?,
+                    _ => Default::default(),
+                };
+                s.keep_saves(&r, "Before switching mods");
+                let present = sets::now(&r, &records)?;
+                if action == "off" {
+                    // Written first: if Palm stops halfway, what was on is still known.
+                    ensure!(present != Default::default(), "No mod is on that can be switched off");
+                    all.before = Some(present);
+                    fsx::write_json(&s.sets_file(), &all)?;
+                    if let Err(e) = sets::apply(&r, &records, &want) {
+                        all.before = None;
+                        fsx::write_json(&s.sets_file(), &all)?;
+                        return Err(e);
+                    }
+                } else {
+                    sets::apply(&r, &records, &want)?;
+                    all.before = None;
+                }
+                say(&s.data, &format!("Mod set: {action} {name}"));
+            }
+            _ => bail!("Unknown action"),
+        }
+        fsx::write_json(&s.sets_file(), &all)
+    })
+    .await
+}
+
+#[derive(Serialize)]
+pub struct Suspect {
+    /// The installed mod, when Palm manages it.
+    id: Option<String>,
+    name: String,
+    on: bool,
+}
+
+#[derive(Serialize)]
+pub struct CrashInfo {
+    at: u64,
+    /// Mods with a file in the crash report, the one nearest the fault first.
+    named: Vec<Suspect>,
+    /// The mod installed or updated last before the crash.
+    newest: Option<Suspect>,
+}
+
+/// The last game crash, from Vodka's own report, unless it was dismissed.
+#[tauri::command(async)]
+fn last_crash(s: Tauri<App>) -> Res<Option<CrashInfo>> {
+    s.with_env(|env| {
+        let Some(r) = env.runner else { return Ok(None) };
+        let Some(c) = saves::last_crash(&s.titles(r)).filter(|c| c.at > s.settings().seen_crash) else { return Ok(None) };
+        let suspect = |r: &Record| Suspect { id: Some(r.id.clone()), name: r.info.name.clone(), on: r.state() != library::State::Off };
+        let mut named: Vec<Suspect> = vec![];
+        for file in &c.files {
+            // A name with spaces is cut at the last one in the report.
+            let is = |n: &str| n.eq_ignore_ascii_case(file) || n.to_lowercase().ends_with(&format!(" {}", file.to_lowercase()));
+            let Some(f) = env.found.iter().find(|f| is(&f.name)) else { continue };
+            let x = match env.records.iter().find(|r| r.owns(&f.path)) {
+                Some(r) => suspect(r),
+                None => Suspect { id: None, name: f.name.clone(), on: f.enabled },
+            };
+            if !named.iter().any(|n| n.name == x.name) {
+                named.push(x);
+            }
+        }
+        let crashed = chrono::DateTime::from_timestamp(c.at as i64, 0).unwrap_or_default().to_rfc3339();
+        let newest = env.records.iter().filter(|r| !r.adopted && r.updated_at < crashed).max_by(|a, b| a.updated_at.cmp(&b.updated_at)).map(suspect);
+        Ok(Some(CrashInfo { at: c.at, named, newest }))
+    })
+    .map_err(text)
+}
+
+/// Text files with a mod's options: its own, or ones it made beside itself.
+fn option_files(rec: &Record) -> Vec<PathBuf> {
+    let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    let stem = |p: &Path| p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+    let opts = |p: &Path| library::is_settings(p) && !name(p).ends_with(".txt") && name(p) != "mod.json" && name(p) != "vise-bundle.json";
+    let mut out: Vec<PathBuf> = rec.files.iter().filter(|f| !f.game && opts(&f.path) && f.path.is_file()).map(|f| f.path.clone()).collect();
+    for f in rec.files.iter().filter(|f| f.slot.is_some()) {
+        for e in f.path.parent().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_file() && opts(&p) && stem(&p) == stem(&f.path) && !out.iter().any(|o| name(o) == name(&p)) {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+const OPTIONS_MOST: u64 = 512 << 10;
+
+impl App {
+    fn option_file(&self, id: &str, path: &Path) -> Result<String> {
+        let rec = self.library.load()?.into_iter().find(|r| r.id == id).context("This mod is no longer installed")?;
+        ensure!(option_files(&rec).iter().any(|p| p == path), "That is not a settings file of this mod");
+        ensure!(fs::metadata(path)?.len() <= OPTIONS_MOST, "This file is too large to edit in Palm");
+        fs::read_to_string(path).context("Palm can only edit plain UTF-8 text")
+    }
+}
+
+#[tauri::command(async)]
+fn options_list(s: Tauri<App>, id: String) -> Res<Vec<PathBuf>> {
+    let rec = s.library.load().map_err(text)?.into_iter().find(|r| r.id == id);
+    Ok(rec.map(|r| option_files(&r)).unwrap_or_default())
+}
+
+#[tauri::command(async)]
+fn options_read(s: Tauri<App>, id: String, path: PathBuf) -> Res<String> {
+    s.option_file(&id, &path).map_err(text)
+}
+
+/// `was` is the text the user started from, so a change the mod made meanwhile is not lost.
+#[tauri::command]
+async fn options_write(app: AppHandle, id: String, path: PathBuf, was: String, now: String) -> Res<()> {
+    work(app, "Saving mod settings", move |s| {
+        ensure!(s.option_file(&id, &path)? == was, "The file changed while you were editing. Close this and open it again.");
+        ensure!(now.len() as u64 <= OPTIONS_MOST, "This file is too large to edit in Palm");
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) && serde_json::from_str::<serde_json::Value>(&was).is_ok() {
+            serde_json::from_str::<serde_json::Value>(&now).context("This is no longer valid JSON, so it was not saved")?;
+        }
+        fsx::write_atomic(&path, now.as_bytes())
+    })
+    .await
+}
+
+/// New files in the browser's download folder that may be the mod the user is getting.
+#[tauri::command(async)]
+fn browser_files(app: AppHandle, uid: String, since: u64) -> Res<Vec<browser::Found>> {
+    let s = app.state::<App>();
+    // Only a test build looks elsewhere.
+    let test = std::env::var_os("PALM_DOWNLOADS").filter(|_| cfg!(debug_assertions)).map(PathBuf::from);
+    let dir = test.map_or_else(|| app.path().download_dir().map_err(|e| e.to_string()), Ok)?;
+    Ok(browser::arrived(&dir, since, &s.find(&uid).map_err(text)?))
 }
 
 #[tauri::command(async)]
@@ -1094,7 +1377,9 @@ pub fn run() {
             boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, list_downloads, download_action, prepare, choose, discard, install, installed, uninstall_preview,
             uninstall, set_enabled, check_updates, mod_files, toggle_file, toggle_vise, adopt, backups, restore_backup,
-            purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, reveal
+            purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, reveal,
+            start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
+            options_list, options_read, options_write, browser_files
         ])
         .run(tauri::generate_context!())
         .expect("Palm could not start");

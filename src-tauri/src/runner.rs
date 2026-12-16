@@ -78,6 +78,7 @@ pub struct LauncherConfig {
     pub runner: Option<PathBuf>,
     pub game: Option<PathBuf>,
     pub mods_dir: Option<PathBuf>,
+    pub data: Option<PathBuf>,
     pub native_disabled: bool,
 }
 
@@ -89,6 +90,7 @@ pub fn launcher_config(roaming: &Path) -> Option<LauncherConfig> {
         runner: dir("larpExe"),
         game: dir("gameDir"),
         mods_dir: dir("modsDir"),
+        data: dir("dataDir"),
         native_disabled: json["launch"]["disableNativeMods"] == true,
         path,
     })

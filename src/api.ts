@@ -72,7 +72,18 @@ export type Settings = {
   backupDays: number;
   deleteAfterInstall: boolean;
   autoUpdate: boolean;
+  launcherExe: string | null;
+  saveCopies: boolean;
+  favourites: string[];
+  seenCrash: number;
 };
+/** `direct` starts the game itself; otherwise the launcher only opens. */
+export type Launcher = { path: string; name: string; direct: boolean };
+export type SaveCopy = { id: string; at: string; why: string; by_hand: boolean; size: number };
+export type ModSets = { sets: { name: string; active: boolean }[]; paused: boolean };
+export type Suspect = { id: string | null; name: string; on: boolean };
+export type Crash = { at: number; named: Suspect[]; newest: Suspect | null };
+export type NewFile = { path: string; name: string; size: number; sure: boolean };
 export type SourceInfo = { id: string; name: string; home: string; access: string; browsable: boolean; checked: string };
 export type Boot = {
   settings: Settings;
@@ -80,6 +91,7 @@ export type Boot = {
   dataDir: string;
   runner: Runner | null;
   runnerError: string | null;
+  launcher: Launcher | null;
   gameBuild: string | null;
   gameError: string | null;
   sources: SourceInfo[];
@@ -190,11 +202,26 @@ export const api = {
   installAppUpdate: () => invoke<void>("app_update_install"),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
   reveal: (path: string) => invoke<void>("reveal", { path }),
+  startGame: () => invoke<void>("start_game"),
+  saves: () => invoke<SaveCopy[]>("save_list"),
+  /** False when nothing changed since the newest copy. */
+  saveNow: () => invoke<boolean>("save_now"),
+  restoreSave: (id: string) => invoke<void>("save_restore", { id }),
+  forgetSave: (id: string) => invoke<void>("save_forget", { id }),
+  modSets: () => invoke<ModSets>("mod_sets"),
+  setAction: (action: "save" | "use" | "delete" | "off" | "back", name = "") => invoke<void>("set_action", { action, name }),
+  lastCrash: () => invoke<Crash | null>("last_crash"),
+  optionFiles: (id: string) => invoke<string[]>("options_list", { id }),
+  readOptions: (id: string, path: string) => invoke<string>("options_read", { id, path }),
+  writeOptions: (id: string, path: string, was: string, now: string) => invoke<void>("options_write", { id, path, was, now }),
+  browserFiles: (uid: string, since: number) => invoke<NewFile[]>("browser_files", { uid, since }),
 };
 
 export const pickFolder = (title: string) => open({ directory: true, title }) as Promise<string | null>;
 export const pickRunner = () =>
   open({ title: "Choose vodka.exe", filters: [{ name: "Vodka", extensions: ["exe"] }] }) as Promise<string | null>;
+export const pickLauncher = () =>
+  open({ title: "Choose the launcher you start the game with", filters: [{ name: "Programs", extensions: ["exe"] }] }) as Promise<string | null>;
 export const pickMod = () =>
   open({
     title: "Choose a mod file",
