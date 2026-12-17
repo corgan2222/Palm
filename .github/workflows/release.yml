@@ -1,5 +1,6 @@
 # Every push to main is tested. When src-tauri/Cargo.toml holds a version that has no
 # release yet, the push is also built, signed and released, and installed copies update.
+# One job does both, so the release reuses the machine, tools and downloads of the test.
 name: Release
 on:
   push:
@@ -10,38 +11,7 @@ permissions:
 concurrency:
   group: release-${{ github.ref }}
 jobs:
-  test:
-    runs-on: windows-latest
-    outputs:
-      version: ${{ steps.v.outputs.version }}
-      fresh: ${{ steps.v.outputs.fresh }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 24, cache: npm }
-      - uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            src-tauri/target
-          key: test-${{ hashFiles('src-tauri/Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: test-
-      - id: v
-        shell: pwsh
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          $v = (Select-String src-tauri/Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          gh release view "v$v" *> $null
-          $fresh = $LASTEXITCODE -ne 0
-          "version=$v", "fresh=$($fresh.ToString().ToLower())" >> $env:GITHUB_OUTPUT
-          exit 0
-      - run: npm ci
-      - run: npm run build
-      - run: npm test
-
   release:
-    needs: test
-    if: github.event_name == 'push' && needs.test.outputs.fresh == 'true'
     runs-on: windows-latest
     permissions:
       contents: write
@@ -54,10 +24,25 @@ jobs:
           path: |
             ~/.cargo/registry
             src-tauri/target
-          key: release-${{ hashFiles('src-tauri/Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: release-
+          key: build-${{ hashFiles('src-tauri/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            build-
+            release-
+      - id: v
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          $v = (Select-String src-tauri/Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          gh release view "v$v" *> $null
+          $fresh = $LASTEXITCODE -ne 0
+          "version=$v", "fresh=$($fresh.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          exit 0
       - run: npm ci
+      - run: npm run build
+      - run: npm test
+      # Only after every test passed, and only for a new version pushed to main.
       - name: Build and sign
+        if: github.event_name == 'push' && steps.v.outputs.fresh == 'true'
         shell: pwsh
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -66,10 +51,11 @@ jobs:
           '{"bundle":{"createUpdaterArtifacts":true}}' | Set-Content signed.json
           npx tauri build --config signed.json
       - name: Publish
+        if: github.event_name == 'push' && steps.v.outputs.fresh == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.test.outputs.version }}
+          VERSION: ${{ steps.v.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
           $setup = Get-Item "src-tauri/target/release/bundle/nsis/*_${env:VERSION}_x64-setup.exe"
