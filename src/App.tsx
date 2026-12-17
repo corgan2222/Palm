@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Check, Compass, Download, House, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
+import { Check, Compass, Cpu, Download, House, ScrollText, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
 import { api, MOD_FILES, pickLauncher, type Boot, type Catalogue, type Installed, type Item, type Updates } from "./api";
 import { useInstaller } from "./install";
 import { play, setSounds } from "./sound";
@@ -16,12 +16,15 @@ import { SettingsPage } from "./pages/Settings";
 import { Setup } from "./pages/Setup";
 import { AskDialog } from "./pages/Ask";
 import { Finder } from "./pages/Finder";
+import { Notes } from "./pages/Notes";
+import { Runners } from "./pages/Runners";
 
 const NAV: [Page, string, typeof House][] = [
   ["home", "Home", House],
   ["discover", "Discover", Compass],
   ["installed", "Installed", Layers],
   ["downloads", "Downloads", Download],
+  ["runners", "Runners", Cpu],
   ["settings", "Settings", Gear],
 ];
 
@@ -62,6 +65,7 @@ export function App() {
   const [tick, setTick] = useState(0);
   const [toasts, setToasts] = useState<{ id: number; text: string; bad?: boolean; leaving?: boolean }[]>([]);
   const [palmUpdate, setPalmUpdate] = useState<string | null>(null);
+  const [notes, setNotes] = useState<"update" | "asked" | null>(null);
   const [updating, setUpdating] = useState(false);
   const main = useRef<HTMLElement>(null);
 
@@ -135,6 +139,7 @@ export function App() {
         // Before the first screen, so it never claims that nothing is installed.
         await api.installed().then(setInstalled, () => {});
         setBoot(b);
+        if (b.showNotes) setNotes("update");
         if (NAV.some(([id]) => id === b.settings.startPage)) setPage(b.settings.startPage as Page);
         void refreshCatalogue(false).then(() => {
           if (b.settings.refreshOnStart && b.settings.onboarded) void api.checkUpdates().then(setUpdates, () => {});
@@ -320,6 +325,10 @@ export function App() {
                 <span>{playLabel(boot)}</span>
               </Button>
             )}
+            <button type="button" className="notes-btn" onClick={() => setNotes("asked")}>
+              <ScrollText size={17} />
+              <span>Release notes</span>
+            </button>
             <div className="status">
               <span className={`dot ${boot.runner ? (boot.runner.running ? "warn" : "ok") : "bad"}`} />
               {boot.targets.length > 1 ? (
@@ -353,6 +362,8 @@ export function App() {
               <InstalledPage />
             ) : page === "downloads" ? (
               <Downloads />
+            ) : page === "runners" ? (
+              <Runners />
             ) : (
               <SettingsPage />
             )}
@@ -361,6 +372,15 @@ export function App() {
       )}
       {ask && <AskDialog key={ask.review?.token ?? ask.uid} ask={ask} />}
       {finding && <Finder onClose={() => setFinding(false)} />}
+      {notes && store && (
+        <Notes
+          onClose={() => {
+            // Shown by itself after an update: closing it means it was read.
+            if (notes === "update") void api.notesSeen();
+            setNotes(null);
+          }}
+        />
+      )}
       {dragging && (
         <div className="drop" role="status">
           <Download size={40} />

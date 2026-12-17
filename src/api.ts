@@ -83,7 +83,18 @@ export type Settings = {
   targets: { exe: string; modsDir: string | null; launcherExe: string | null }[];
 };
 /** A runner set up in Palm. The current one comes first. */
-export type RunnerTarget = { exe: string; name: string; mods: number; current: boolean };
+export type RunnerTarget = {
+  exe: string;
+  name: string;
+  mods: number;
+  current: boolean;
+  dir: string | null;
+  version: string | null;
+  running: boolean;
+  modsDir: string | null;
+  saves: string | null;
+  error: string | null;
+};
 export type CopyItem = {
   id: string;
   name: string;
@@ -117,6 +128,7 @@ export type Boot = {
   sources: SourceInfo[];
   notice: string | null;
   targets: RunnerTarget[];
+  showNotes: boolean;
 };
 export type Candidate = { path: string; foundBy: string; version: string | null };
 export type SourceState = { id: string; count: number; fetchedAt: number | null; stale: string | null; error: string | null };
@@ -186,6 +198,9 @@ export const api = {
   dismissNotice: () => invoke<void>("dismiss_notice"),
   saveSettings: (settings: Settings) => invoke<Boot>("save_settings", { settings }),
   forgetTarget: (exe: string) => invoke<Boot>("forget_target", { exe }),
+  addTarget: (exe: string) => invoke<Boot>("add_target", { exe }),
+  palmNotes: (fresh = false) => invoke<Release[]>("palm_notes", { fresh }),
+  notesSeen: () => invoke<void>("notes_seen"),
   copyPreview: (from: string, to: string) => invoke<CopyItem[]>("copy_preview", { from, to }),
   copyMods: (from: string, to: string, ids: string[]) => invoke<Copied[]>("copy_mods", { from, to, ids }),
   copyUndo: (to: string, done: Copied[]) => invoke<string[]>("copy_undo", { to, done }),

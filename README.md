@@ -15,6 +15,8 @@ Download `Palm-setup.exe` from the [latest release](https://github.com/signup098
 
 Windows may show "Windows protected your PC", because the file has no paid publisher certificate. This is a warning about an unknown publisher, not a virus found. Palm needs Microsoft's WebView2, which Windows 11 includes.
 
+After an update, Palm shows what changed in a window you close with the X. "Release notes" at the bottom left shows them again, with earlier versions.
+
 Palm updates itself when it starts. Every update is checked against Palm's signing key before it is installed. You can turn this off in Settings.
 
 ## What it does
@@ -25,6 +27,7 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 | Discover | Browse by type, search, filter and sort GTA VI mods, save favourites, and install one with a click |
 | Installed | Switch mods on or off one by one or all at once, save mod sets, update one or all, edit a mod's settings file, add your own notes, share your mod list, uninstall, install from a file, manage mods you added by hand |
 | Downloads | Progress, pause, resume, cancel, retry, one by one or all at once |
+| Runners | Switch between Vodka and Shadder, set either one up, open its program, mods and saves folders, copy mods across |
 | Settings | Folders, sources, launcher, colours, sounds, game save copies, backups and undo, log |
 
 **Install** downloads the best file for Vodka, verifies it, checks it against your setup and puts the files in place. Palm asks you something only when there is a conflict, a missing dependency such as VISE, several versions to choose from, or a mod its author shares in a way that must be done by hand.
@@ -37,7 +40,7 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 
 **Share a mod list** as plain text with names, versions and links. Someone else pastes it into their Palm, which installs the newest version of each listed mod that is in Discover, with the usual checks.
 
-**Shortcuts:** drop a mod file anywhere on Palm to install it. `Ctrl K` searches mods, pages and settings, `Ctrl F` searches the page, `Ctrl 1` to `Ctrl 5` switch pages, and `Alt Left` goes back from a mod.
+**Shortcuts:** drop a mod file anywhere on Palm to install it. `Ctrl K` searches mods, pages and settings, `Ctrl F` searches the page, `Ctrl 1` to `Ctrl 6` switch pages, and `Alt Left` goes back from a mod.
 
 **After a crash**, Home names the installed mods that appear in Vodka's crash report. That is a hint, not proof.
 

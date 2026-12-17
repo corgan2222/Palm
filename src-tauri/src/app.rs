@@ -68,6 +68,8 @@ pub struct Settings {
     pub seen_crash: u64,
     /// Other runners set up before, such as Shadder beside Vodka, with their own folders.
     pub targets: Vec<Target>,
+    /// The Palm version whose release notes were last shown.
+    pub seen_notes: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -86,6 +88,15 @@ pub struct TargetInfo {
     /// Mods Palm tracks there.
     mods: usize,
     current: bool,
+    dir: Option<PathBuf>,
+    version: Option<String>,
+    running: bool,
+    /// Where its native mods go.
+    mods_dir: Option<PathBuf>,
+    /// The game's save folder it uses, when there is one.
+    saves: Option<PathBuf>,
+    /// Why it cannot be used right now, such as a moved folder.
+    error: Option<String>,
 }
 
 impl Default for Settings {
@@ -112,6 +123,7 @@ impl Default for Settings {
             notes: BTreeMap::new(),
             seen_crash: 0,
             targets: vec![],
+            seen_notes: String::new(),
         }
     }
 }
@@ -207,12 +219,19 @@ impl App {
         let records = self.library.load().unwrap_or_default();
         s.runner_exe.iter().chain(s.targets.iter().map(|t| &t.exe)).enumerate().map(|(i, exe)| {
             let dir = exe.parent().unwrap_or(exe);
-            let r = runner::inspect(exe, None, None).ok();
+            let r = self.runner_at(exe);
+            let ok = r.as_ref().ok();
             TargetInfo {
                 exe: exe.clone(),
-                name: r.map_or_else(|| exe.file_stem().unwrap_or_default().to_string_lossy().into_owned(), |r| r.name),
+                name: ok.map_or_else(|| exe.file_stem().unwrap_or_default().to_string_lossy().into_owned(), |r| r.name.clone()),
                 mods: records.iter().filter(|x| runner::same_path(&x.runner_dir, dir)).count(),
                 current: i == 0,
+                dir: ok.map(|r| r.dir.clone()),
+                version: ok.and_then(|r| r.version.clone()),
+                running: ok.is_some_and(|r| r.running),
+                mods_dir: ok.map(|r| r.native_dir.clone()),
+                saves: ok.and_then(|r| self.titles(r).into_iter().next()).map(|t| t.join("saves")).filter(|p| p.is_dir()),
+                error: r.err().map(text),
             }
         }).collect()
     }
@@ -345,6 +364,8 @@ pub struct Boot {
     sources: Vec<SourceInfo>,
     notice: Option<String>,
     targets: Vec<TargetInfo>,
+    /// Palm was updated since the release notes were last shown.
+    show_notes: bool,
 }
 
 fn boot_now(s: &App) -> Boot {
@@ -364,6 +385,7 @@ fn boot_now(s: &App) -> Boot {
         sources: sources::all().iter().map(|x| x.info()).collect(),
         notice: lock(&s.notice).clone(),
         targets: s.targets(),
+        show_notes: settings.onboarded && settings.seen_notes != env!("CARGO_PKG_VERSION"),
         settings,
     }
 }
@@ -998,6 +1020,43 @@ async fn adopt(app: AppHandle, path: PathBuf) -> Res<Record> {
     .await
 }
 
+/// Palm's own releases, newest first, with their notes.
+#[tauri::command]
+async fn palm_notes(s: Tauri<'_, App>, fresh: bool) -> Res<Vec<forge::Release>> {
+    let palm = ModInfo { forge: "github".into(), repo: "signup098ezxs/Palm".into(), ..Default::default() };
+    forge::releases(&s.net, &palm, fresh).await.map_err(text)
+}
+
+#[tauri::command(async)]
+fn notes_seen(s: Tauri<App>) -> Res<()> {
+    let mut set = s.settings();
+    set.seen_notes = env!("CARGO_PKG_VERSION").into();
+    s.save_settings(set).map_err(text)
+}
+
+/// Set up Vodka or Shadder without switching to it. One of each is kept: a new one replaces the old.
+#[tauri::command(async)]
+fn add_target(s: Tauri<App>, exe: PathBuf) -> Res<Boot> {
+    (|| -> Result<()> {
+        let r = runner::inspect(&exe, None, None)?;
+        ensure!(r.name == "Vodka" || r.name == "Shadder", "Palm supports Vodka and Shadder here for now");
+        let mut set = s.settings();
+        let cur = set.runner_exe.as_ref().and_then(|e| runner::inspect(e, None, None).ok());
+        if cur.is_none_or(|c| c.name == r.name) {
+            // Takes the place of the current one of the same kind, or of none.
+            if !set.runner_exe.as_ref().is_some_and(|e| runner::same_path(e, &exe)) {
+                (set.runner_exe, set.mods_dir, set.launcher_exe) = (Some(exe), None, None);
+            }
+        } else {
+            set.targets.retain(|t| runner::inspect(&t.exe, None, None).map_or(true, |o| o.name != r.name));
+            set.targets.push(Target { exe, ..Default::default() });
+        }
+        s.save_settings(set)
+    })()
+    .map_err(text)?;
+    Ok(boot_now(&s))
+}
+
 #[tauri::command(async)]
 fn forget_target(s: Tauri<App>, exe: PathBuf) -> Res<Boot> {
     let mut set = s.settings();
@@ -1492,6 +1551,11 @@ fn setup(app: &AppHandle) -> Result<()> {
     if settings.download_dir.as_os_str().is_empty() {
         settings.download_dir = data.join("downloads");
     }
+    // A new install has nothing to catch up on; release notes show after updates only.
+    if !settings.onboarded && settings.seen_notes.is_empty() {
+        settings.seen_notes = env!("CARGO_PKG_VERSION").into();
+        let _ = fsx::write_json(&data.join("settings.json"), &settings);
+    }
     let library = Library::new(&data);
     match library.recover() {
         Ok(Some(what)) => notes.push(format!("\"{what}\" was interrupted last time. Palm put every file back as it was.")),
@@ -1574,7 +1638,7 @@ pub fn run() {
             uninstall, set_enabled, check_updates, mod_files, toggle_file, toggle_vise, adopt, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
-            options_list, options_read, options_write, browser_files, forget_target, copy_preview, copy_mods, copy_undo
+            options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, forget_target, copy_preview, copy_mods, copy_undo
         ])
         .run(tauri::generate_context!())
         .expect("Palm could not start");

@@ -1658,3 +1658,71 @@ nav > .btn span {
 .drop b {
   font: 600 26px "Barlow Condensed";
 }
+
+/* Release notes: a clear glass window over the app */
+dialog.glass {
+  border: 1px solid #ffffff2b;
+  background: linear-gradient(150deg, #ffffff1c, #ffffff08 45%, #ab84ff12);
+  backdrop-filter: blur(26px) saturate(150%);
+  box-shadow: 0 30px 90px #05030ab3, inset 0 1px #ffffff33;
+}
+dialog.glass::backdrop {
+  background: #08050c66;
+  backdrop-filter: blur(5px);
+}
+dialog.glass header h2 {
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+dialog.glass footer,
+dialog.glass details {
+  border-color: #ffffff1f;
+}
+.notes article ul,
+.notes details ul {
+  padding-left: 20px;
+  list-style: disc;
+}
+.notes li::marker {
+  color: var(--accent);
+}
+.notes li + li {
+  margin-top: 4px;
+}
+.notes h3 {
+  margin: 22px 0 6px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--soft);
+}
+.notes details {
+  padding: 8px 0;
+  border-top: 1px solid #ffffff1f;
+}
+.notes summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+nav > .notes-btn {
+  font-size: 13.5px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+
+/* Runners page */
+.panel.runner header {
+  gap: 10px;
+  align-items: center;
+}
+.panel.runner header h2 {
+  margin: 0;
+}
+.panel.runner header small {
+  margin-left: auto;
+}
+.panel.runner.current {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}

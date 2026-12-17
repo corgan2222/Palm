@@ -3,7 +3,7 @@ import { Ban, Check, CircleHelp, Download, Heart, Loader2, Palmtree, TriangleAle
 import { api, CATEGORIES, thumb, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
 import type { Job, Target } from "./install";
 
-export type Page = "home" | "discover" | "installed" | "downloads" | "settings";
+export type Page = "home" | "discover" | "installed" | "downloads" | "runners" | "settings";
 
 export type Store = {
   boot: Boot;
@@ -266,7 +266,7 @@ export function Findings({ list }: { list: Finding[] }) {
 }
 
 /** The browser's own modal dialog: it keeps focus inside and closes on Escape. */
-export function Modal({ title, onClose, locked, wide, children, foot }: { title: string; onClose: () => void; locked?: boolean; wide?: boolean; children: ReactNode; foot?: ReactNode }) {
+export function Modal({ title, onClose, locked, wide, glass, children, foot }: { title: string; onClose: () => void; locked?: boolean; wide?: boolean; glass?: boolean; children: ReactNode; foot?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current!;
@@ -279,7 +279,7 @@ export function Modal({ title, onClose, locked, wide, children, foot }: { title:
     <dialog
       ref={ref}
       tabIndex={-1}
-      className={wide ? "wide" : ""}
+      className={[wide && "wide", glass && "glass"].filter(Boolean).join(" ")}
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault();

@@ -31,7 +31,7 @@ const COLOURS = [
 const KEYS = [
   ["Ctrl K", "Search for a mod, page or setting"],
   ["Ctrl F", "Search on this page"],
-  ["Ctrl 1 to 5", "Go to a page"],
+  ["Ctrl 1 to 6", "Go to a page"],
   ["Alt Left", "Back from a mod"],
 ];
 
