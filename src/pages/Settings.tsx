@@ -61,7 +61,7 @@ export function SettingsPage() {
     const p = await pickFolder(title);
     if (p) await save({ [k]: p });
   };
-  const toggle = (k: "reduceMotion" | "sounds" | "refreshOnStart" | "deleteAfterInstall" | "saveCopies", name: string, text?: string) => (
+  const toggle = (k: "reduceMotion" | "sounds" | "refreshOnStart" | "deleteAfterInstall" | "saveCopies" | "startupNotice", name: string, text?: string) => (
     <Line name={name} text={text}>
       <Switch on={set[k]} label={name} onChange={(v) => void save({ [k]: v })} />
     </Line>
@@ -228,6 +228,7 @@ export function SettingsPage() {
             </select>
           </Line>
           {toggle("refreshOnStart", "Check installed mods for updates at start")}
+          {toggle("startupNotice", "Show the game files notice at start", "Palm does not include GTA VI. You supply your own game files.")}
           {toggle("deleteAfterInstall", "Delete the download after installing")}
         </section>
       )}

@@ -2133,3 +2133,35 @@ body {
       "settings settings";
   }
 }
+/* The startup notice about game files */
+.legal > * + * {
+  margin-top: 14px;
+}
+.legal .lead-in {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 17px;
+}
+.legal .lead-in svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent);
+}
+.legal ul {
+  padding-left: 20px;
+  list-style: disc;
+  color: #ddd5e8;
+}
+.legal li + li {
+  margin-top: 6px;
+}
+.legal li::marker {
+  color: var(--accent);
+}
+.legal .tip {
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}

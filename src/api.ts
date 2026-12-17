@@ -83,6 +83,8 @@ export type Settings = {
   notes: Record<string, string>;
   seenCrash: number;
   targets: { exe: string; modsDir: string | null; launcherExe: string | null }[];
+  /** Show the notice about game files each time Palm starts. */
+  startupNotice: boolean;
 };
 /** A runner set up in Palm. The current one comes first. */
 export type RunnerTarget = {

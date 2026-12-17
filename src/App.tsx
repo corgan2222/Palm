@@ -17,6 +17,7 @@ import { Setup } from "./pages/Setup";
 import { AskDialog } from "./pages/Ask";
 import { Finder } from "./pages/Finder";
 import { Notes } from "./pages/Notes";
+import { Legal } from "./pages/Legal";
 import { Runners } from "./pages/Runners";
 
 const NAV: [Page, string, typeof House][] = [
@@ -65,6 +66,7 @@ export function App() {
   const [toasts, setToasts] = useState<{ id: number; text: string; bad?: boolean; leaving?: boolean }[]>([]);
   const [palmUpdate, setPalmUpdate] = useState<string | null>(null);
   const [notes, setNotes] = useState<"update" | "asked" | null>(null);
+  const [legal, setLegal] = useState(false);
   const [updating, setUpdating] = useState(false);
   const main = useRef<HTMLElement>(null);
 
@@ -138,6 +140,7 @@ export function App() {
         // Before the first screen, so it never claims that nothing is installed.
         await api.installed().then(setInstalled, () => {});
         setBoot(b);
+        if (b.settings.startupNotice) setLegal(true);
         if (b.showNotes) setNotes("update");
         if (b.settings.startPage === "installed" || NAV.some(([id]) => id === b.settings.startPage)) setPage(b.settings.startPage as Page);
         void refreshCatalogue(false).then(() => {
@@ -390,7 +393,15 @@ export function App() {
       )}
       {ask && <AskDialog key={ask.review?.token ?? ask.uid} ask={ask} />}
       {finding && <Finder onClose={() => setFinding(false)} />}
-      {notes && store && (
+      {legal && store && (
+        <Legal
+          onClose={(hide) => {
+            setLegal(false);
+            if (hide) void api.saveSettings({ ...boot!.settings, startupNotice: false }).then(setBoot, () => {});
+          }}
+        />
+      )}
+      {notes && !legal && store && (
         <Notes
           onClose={() => {
             // Shown by itself after an update: closing it means it was read.

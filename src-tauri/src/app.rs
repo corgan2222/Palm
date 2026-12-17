@@ -70,6 +70,8 @@ pub struct Settings {
     pub targets: Vec<Target>,
     /// The Palm version whose release notes were last shown.
     pub seen_notes: String,
+    /// Show the notice about game files each time Palm starts.
+    pub startup_notice: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -124,6 +126,7 @@ impl Default for Settings {
             seen_crash: 0,
             targets: vec![],
             seen_notes: String::new(),
+            startup_notice: true,
         }
     }
 }
