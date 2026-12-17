@@ -1,6 +1,11 @@
 # Palm
 
-A Windows app that finds, checks, installs and removes GTA VI mods for the Vodka runner, and for Shadder, which is built on Vodka.
+**The best mod manager for GTA VI right now**, with the most thorough compatibility checker, fast one-click updates, and full support for both **Vodka** and **Shadder**.
+
+- **Best compatibility checker:** before anything is installed, Palm checks the mod against your setup: files another mod already uses, the same mod loading twice, missing VISE or ViceHook, the game and loader versions the author names, shared hotkeys, mods that rival each other, and old helper programs left behind. Every point says how Palm knows it, and "nothing found" never turns into "works" without tester reports.
+- **Fast updating:** Palm checks your mods for updates when it starts. One click updates one mod or all of them, keeps your edited settings and on/off state, and can be undone. Palm updates itself too, and shows what changed.
+- **Vodka and Shadder:** set up both, switch with one click, and see "Managing Vodka" or "Managing Shadder" at the top. Each runner keeps its own mods, and "Copy to Shadder" (or back) moves your whole setup across with a preview, backups and undo.
+- **Safe by design:** every change is backed up and journaled, so a crash or power cut never leaves a half-installed mod. Microsoft Defender checks every download first.
 
 **Palm doesn't include or download GTA VI. Supply your own game files, then set your folders so Palm knows where to install mods.**
 
