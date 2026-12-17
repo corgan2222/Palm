@@ -392,6 +392,13 @@ pub fn full(c: &Candidate, env: &Env) -> Report {
     for w in &r.warnings {
         out.add(Level::Warn, Basis::Checked, "Vodka setup needs a look", w.clone());
     }
+    let helpers = plan.programs.clone();
+    if !helpers.is_empty() && !plan.files.is_empty() {
+        let f = out.add(Level::Warn, Basis::Checked, format!("Needs {}, which Palm does not install", helpers.join(", ")), "Palm installs only the game-side files. This mod also has its own program that has to run for it to work.");
+        f.files = helpers;
+        f.risk("Without that program the mod does nothing.")
+            .advice("Set the program up the way the mod's page or README says, if you trust it.");
+    }
     if !plan.skipped.is_empty() && !plan.files.is_empty() {
         let programs = plan.skipped.iter().any(|(f, _)| f.to_ascii_lowercase().ends_with(".exe"));
         let level = if programs { Level::Unknown } else { Level::Pass };
@@ -703,6 +710,18 @@ pub fn health(rec: &Record, env: &Env) -> Report {
             f.advice("Install it, or turn it on from the Installed page.");
         }
     }
+    let wanted: Vec<String> = rec.needs.iter().filter_map(|n| n.strip_prefix("mod:")).filter(|m| !mod_present(m, env)).map(str::to_owned).collect();
+    if !wanted.is_empty() {
+        let f = out.add(Level::Block, Basis::Author, format!("Needs {}", wanted.join(", ")), "The mod says it needs these, and they are not in this runner.");
+        f.mods = wanted;
+        f.risk("The mod will not load without them.").advice("Install them in this runner.");
+    }
+    let programs: Vec<String> = rec.needs.iter().filter_map(|n| n.strip_prefix("program:")).map(str::to_owned).collect();
+    if !programs.is_empty() {
+        let f = out.add(Level::Unknown, Basis::Checked, format!("Also needs {} running", programs.join(", ")), "Palm installed the game-side files only. The mod's own program has to be set up by you.");
+        f.files = programs;
+        f.advice("Follow the mod's README to set the program up, if you trust it.");
+    }
     if rec.files.iter().any(|f| f.slot == Some(Slot::Native))
         && let Some(why) = &r.native_disabled
     {
@@ -729,14 +748,22 @@ pub fn health(rec: &Record, env: &Env) -> Report {
     out.close()
 }
 
+/// Is a mod another one needs here, by its manifest id, its GTA6-Mods.io name, or its `6mods-<id>` library?
+fn mod_present(id: &str, env: &Env) -> bool {
+    let Some(r) = env.runner else { return false };
+    let here = |rec: &&crate::library::Record| crate::runner::same_path(&rec.runner_dir, &r.dir);
+    env.records.iter().filter(here).any(|rec| rec.manifest_id.as_deref() == Some(id) || rec.info.uid == format!("gta6mods:{id}"))
+        || r.native_dirs.iter().any(|d| ["dll", "asi"].iter().any(|x| d.join(format!("6mods-{id}.{x}")).is_file()))
+}
+
 /// Links between mods from `mod.json`, in both directions where records allow.
 fn declared(plan: &Plan, env: &Env, out: &mut Report) {
     let have = |id: &String| env.records.iter().find(|r| r.manifest_id.as_ref() == Some(id));
-    let missing: Vec<String> = plan.needs.other_mods.iter().filter(|id| have(id).is_none()).cloned().collect();
+    let missing: Vec<String> = plan.needs.other_mods.iter().filter(|id| !mod_present(id, env)).cloned().collect();
     if !missing.is_empty() {
-        let f = out.add(Level::Warn, Basis::Author, "Needs other mods", "Palm did not find these in its installed list. Mods added outside Palm may not be recognised.");
+        let f = out.add(Level::Block, Basis::Author, format!("Needs {}", missing.join(", ")), "The mod says it needs these, and Palm did not find them in this runner.");
         f.mods = missing;
-        f.risk("The mod may not start.").advice("Install them first.");
+        f.risk("The mod will not load without them.").advice("Install them first, then this mod.");
     }
     let clash: Vec<String> = plan.needs.conflicts.iter().filter_map(|id| have(id).map(|r| r.info.name.clone())).collect();
     if !clash.is_empty() {
@@ -790,6 +817,22 @@ mod tests {
         let files = [("plugins/ES.asi", "MZ"), ("plugins/ES/converter/esconvert.exe", "MZ 1.2.1")];
         assert!(has(&check(old, &files, None, ModInfo::default()), Level::Warn, "older helper program"));
         assert!(!has(&check(|_| {}, &files, None, ModInfo::default()), Level::Warn, "older helper program"));
+    }
+
+    #[test]
+    fn a_6mods_requirement_and_a_helper_program_are_named() {
+        let gps = [("6mods.json", r#"{"format":1,"requires":["sixcore"],"gameBuilds":["1.0.2.1"]}"#), ("game/6mods-gps.dll", "MZ")];
+        assert!(has(&check(|_| {}, &gps, Some("1.0.2.1"), ModInfo::default()), Level::Block, "Needs sixcore"));
+        let sixcore = |d: &Path| {
+            fs::create_dir_all(d.join("mods")).unwrap();
+            fs::write(d.join("mods/6mods-sixcore.dll"), "MZ").unwrap();
+        };
+        assert!(!has(&check(sixcore, &gps, Some("1.0.2.1"), ModInfo::default()), Level::Block, "Needs sixcore"));
+        let rpc = [("scripts/discord_rpc.luau", ""), ("gta6_rpc.exe", "MZ"), ("install.cmd", "")];
+        let r = check(|_| {}, &rpc, None, ModInfo::default());
+        assert!(has(&r, Level::Warn, "Needs gta6_rpc.exe"), "{:#?}", r.findings.iter().map(|f| (&f.title, &f.files)).collect::<Vec<_>>());
+        let setup = [("scripts/a.luau", ""), ("setup.exe", "MZ")];
+        assert!(!has(&check(|_| {}, &setup, None, ModInfo::default()), Level::Warn, "which Palm does not install"));
     }
 
     #[test]

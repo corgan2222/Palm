@@ -597,6 +597,8 @@ pub fn need_names(plan: &Plan) -> Vec<String> {
         .into_iter()
         .filter(|(on, n)| *on && plan.framework.as_deref() != Some(n))
         .map(|(_, n)| n.to_string())
+        .chain(plan.needs.other_mods.iter().map(|m| format!("mod:{m}")))
+        .chain(plan.programs.iter().map(|p| format!("program:{p}")))
         .collect()
 }
 

@@ -76,6 +76,8 @@ pub struct Plan {
     pub variant: Option<String>,
     /// Left out, with the reason.
     pub skipped: Vec<(String, String)>,
+    /// Helper programs in the download that the mod runs beside the game. Never installed.
+    pub programs: Vec<String>,
     pub problems: Vec<String>,
     pub needs: Needs,
     /// `vise` or `vicehook` when the download is that framework itself.
@@ -196,6 +198,7 @@ pub fn build(stage: &Path, r: &Runner, variant: Option<&str>, place: Place) -> R
     } else {
         loose(stage, &files, r, variant, place, &mut plan)?;
     }
+    plan.programs = helper_programs(&files);
 
     if plan.files.is_empty() && plan.variants.is_empty() && plan.problems.is_empty() {
         plan.problems.push(if files.iter().any(|f| ext(f) == "rpf" && !in_side_dir(f)) {
@@ -485,8 +488,9 @@ fn vise_bundle(stage: &Path, files: &[String], root: &str, r: &Runner, plan: &mu
     Ok(())
 }
 
-/// Keystone's `mod.json` is the one machine-readable manifest mods use today.
+/// Keystone's `mod.json`, or GTA6-Mods.io's `6mods.json`.
 fn read_manifest(stage: &Path, files: &[String], plan: &mut Plan) {
+    read_6mods(stage, files, plan);
     let Some(f) = files.iter().filter(|f| base(f) == "mod.json" && !in_side_dir(f)).min_by_key(|f| f.len()) else { return };
     let Ok(m) = fsx::read_json::<Value>(&stage.join(f)) else { return };
     if m["spec"] != 1 {
@@ -512,6 +516,33 @@ fn read_manifest(stage: &Path, files: &[String], plan: &mut Plan) {
         Some("scripthook-vi") => plan.needs.scripthook = true,
         _ => {}
     }
+}
+
+/// GTA6-Mods.io's `6mods.json`: other mods it needs, such as SixCore, and the game versions it names.
+fn read_6mods(stage: &Path, files: &[String], plan: &mut Plan) {
+    let Some(f) = files.iter().filter(|f| base(f) == "6mods.json" && !in_side_dir(f)).min_by_key(|f| f.len()) else { return };
+    let Ok(m) = fsx::read_json::<Value>(&stage.join(f)) else { return };
+    let list = |v: &Value| -> Vec<String> { v.as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_owned)).collect() };
+    plan.needs.other_mods.extend(list(&m["requires"]));
+    let builds = list(&m["gameBuilds"]);
+    if !builds.is_empty() {
+        plan.needs.builds = Some((builds, "the mod's 6mods.json".into()));
+    }
+}
+
+/// Programs that come with a mod and do part of its work, as opposed to its installer.
+fn helper_programs(files: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = files
+        .iter()
+        .filter(|f| !in_side_dir(f))
+        .filter_map(|f| f.rsplit('/').next())
+        .filter(|n| n.to_ascii_lowercase().ends_with(".exe"))
+        .filter(|n| !["setup", "install", "unins", "uninstall", "vc_redist", "redist", "dotnet"].iter().any(|p| n.to_ascii_lowercase().starts_with(p)))
+        .map(str::to_owned)
+        .collect();
+    out.sort();
+    out.dedup();
+    out
 }
 
 pub fn first_version(s: &str) -> Option<String> {
