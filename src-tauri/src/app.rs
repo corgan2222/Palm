@@ -27,7 +27,7 @@ use crate::{
     runner::{self, FoundMod, Runner},
     saves,
     sets::{self, Sets},
-    sources::{self, ModInfo, SourceInfo, facts::{self, Facts, IMAGE_HOSTS}, forge},
+    sources::{self, ModInfo, SourceInfo, facts::{self, Facts, IMAGE_HOSTS}, forge, gta6mods},
     txn::BackupSet,
 };
 
@@ -404,7 +404,7 @@ async fn gather(s: &App, fresh: bool) -> (Vec<ModInfo>, Vec<SourceState>) {
             Ok(l) => {
                 for m in l.mods.into_iter().filter(|m| !policy::unlisted(m)) {
                     // The first source to list a repository wins; PortWatch carries test results.
-                    if !mods.iter().any(|o| o.uid == m.uid || sources::gta6mods::same(&m, o)) {
+                    if !mods.iter().any(|o| o.uid == m.uid || gta6mods::same(&m, o)) {
                         mods.push(m);
                     }
                 }
@@ -463,6 +463,9 @@ async fn verify_listings(s: Tauri<'_, App>) -> Res<bool> {
 #[tauri::command]
 async fn releases(s: Tauri<'_, App>, uid: String, fresh: bool) -> Res<Vec<forge::Release>> {
     let m = s.find(&uid).map_err(text)?;
+    if m.repo.is_empty() && m.source == gta6mods::ID {
+        return gta6mods::versions(&s.net, &m, fresh).await.map_err(text);
+    }
     forge::releases(&s.net, &m, fresh).await.map_err(text)
 }
 #[tauri::command]

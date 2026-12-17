@@ -3,12 +3,12 @@
 //! data in each public mod page, and reads a page again only when the sitemap says it
 //! changed. File downloads go through `/api/`: those are left to the user's browser.
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use futures_util::{StreamExt, future::BoxFuture};
 use regex::Regex;
 use serde_json::Value;
 
-use super::{Listing, ModInfo, Source, SourceInfo, github::category};
+use super::{Listing, ModInfo, Source, SourceInfo, forge::Release, github::category};
 use crate::net::{Net, unix};
 
 pub const ID: &str = "gta6mods";
@@ -69,6 +69,40 @@ fn convert(url: &str, html: &str) -> Option<ModInfo> {
     })
 }
 
+/// The versions a mod page lists, newest first. They carry no files: only the page has those.
+fn changelog(html: &str) -> Vec<Release> {
+    let entry = Regex::new(r#"(?s)<li[^>]*data-testid="changelog-[^"]*".*?</li>"#).unwrap();
+    let tag = Regex::new(r"(?s)<h3[^>]*>(.*?)</h3>").unwrap();
+    let at = Regex::new(r#"(?i)<time[^>]*datetime="([^"]+)""#).unwrap();
+    let build = Regex::new(r"game build (\d+(?:\.\d+)+\+?)").unwrap();
+    let notes = Regex::new(r"(?s)<p[^>]*>(.*?)</p>").unwrap();
+    let marks = Regex::new(r"(?s)<!--.*?-->|<[^>]+>").unwrap();
+    let plain = |s: &str| {
+        let s = marks.replace_all(s, "");
+        let s = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#x27;", "'").replace("&#39;", "'");
+        s.replace("&amp;", "&").trim().to_string()
+    };
+    entry
+        .find_iter(html)
+        .filter_map(|e| {
+            let e = e.as_str();
+            let tag = tag.captures(e).map(|c| plain(&c[1])).filter(|t| !t.is_empty())?;
+            let mut text = notes.captures(e).map(|c| plain(&c[1])).unwrap_or_default();
+            if let Some(b) = build.captures(&marks.replace_all(e, "")) {
+                text = format!("Made for game version {}.\n\n{text}", &b[1]);
+            }
+            let at = at.captures(e).map(|c| c[1].to_string());
+            Some(Release { tag, notes: text, at, prerelease: false, assets: vec![] })
+        })
+        .collect()
+}
+
+pub async fn versions(net: &Net, m: &ModInfo, fresh: bool) -> Result<Vec<Release>> {
+    ensure!(m.page.starts_with(PAGES), "Unusual page address: {}", m.page);
+    let body = net.get(&m.page, 6 * 3600, 4 << 20, fresh).await?;
+    Ok(changelog(&String::from_utf8_lossy(&body.bytes)))
+}
+
 /// Is `m`, linked from this site to GitHub, already listed straight from its repository?
 pub fn same(m: &ModInfo, other: &ModInfo) -> bool {
     let plain = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
@@ -118,6 +152,19 @@ impl Source for Gta6Mods {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_versions_on_a_page() {
+        let page = r#"<ol><li class="a" data-testid="changelog-2.0.2"><h3 class="b">v<!-- -->2.0.2</h3><span>Latest</span><time dateTime="2026-12-16T19:16:29.801Z" class="c">December 16, 2026</time><span>· game build <!-- -->1.0.2.1<!-- -->+</span><p class="d">It&#x27;s fixed &amp; &lt;b&gt;.
+
+- One</p></li><li class="a" data-testid="changelog-2.0.1"><h3>v<!-- -->2.0.1</h3><p>No notes for this release.</p></li></ol><li>comment</li>"#;
+        let v = changelog(page);
+        assert_eq!(v.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>(), ["v2.0.2", "v2.0.1"]);
+        assert_eq!(v[0].notes, "Made for game version 1.0.2.1+.\n\nIt's fixed & <b>.\n\n- One");
+        assert_eq!(v[0].at.as_deref(), Some("2026-12-16T19:16:29.801Z"));
+        assert!(v[1].at.is_none() && v.iter().all(|r| r.assets.is_empty()));
+        assert!(changelog("<html></html>").is_empty());
+    }
 
     #[test]
     fn reads_the_sitemap_and_the_page_data() {

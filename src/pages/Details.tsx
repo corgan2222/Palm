@@ -50,6 +50,8 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
   const listed = s.catalogue?.mods.find((m) => m.uid === uid);
   const mod = listed ?? here?.record.info;
   const repo = mod?.repo;
+  /** Its page lists versions, but only a person may download there. */
+  const byHand = !repo && mod?.source === "gta6mods";
   const [rels, setRels] = useState<Release[] | null>(null);
   const [relError, setRelError] = useState("");
   const [tag, setTag] = useState("");
@@ -58,7 +60,7 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
   const [view, setView] = useState("about");
 
   useEffect(() => {
-    if (!repo) return setRels([]);
+    if (!repo && !byHand) return setRels([]);
     api
       .releases(uid)
       .then((r) => {
@@ -66,11 +68,12 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
         setTag((r.find((x) => !x.prerelease && x.assets.some((a) => !a.unusable)) ?? r[0])?.tag ?? "");
       })
       .catch((e) => setRelError(String(e)));
+    if (!repo) return;
     api
       .readme(uid)
       .then(setAbout)
       .catch((e) => setAbout(`Could not load the description: ${e}`));
-  }, [uid, repo]);
+  }, [uid, repo, byHand]);
   useEffect(() => void api.precheck(uid).then(setReport, () => {}), [uid, s.tick]);
 
   if (!mod)
@@ -128,7 +131,7 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
             ) : !rels ? (
               <p className="soft">Looking up versions.</p>
             ) : !rel ? (
-              <p className="soft">{repo ? "No releases." : "Its files are on the mod's own page."}</p>
+              <p className="soft">{repo ? "No releases." : byHand ? "The mod's page lists no versions. Its files are there." : "Its files are on the mod's own page."}</p>
             ) : (
               <>
                 <div className="bar">
@@ -160,6 +163,20 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
                     </li>
                   ))}
                 </ul>
+                {byHand && (
+                  <div className="row">
+                    {rel === rels[0] ? (
+                      <p className="soft">This is the newest version.</p>
+                    ) : (
+                      <>
+                        <p className="soft">An older version. GTA6-Mods.io links only to the newest file, so you can read about this one but not install it.</p>
+                        <Button icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(`${mod.page}#changelog`))}>
+                          See it on the page
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                )}
                 {rel.notes && (
                   <>
                     <h2>What changed</h2>
