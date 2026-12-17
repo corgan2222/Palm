@@ -204,6 +204,10 @@ pub fn vodka_word(info: &ModInfo) -> VodkaWord {
 }
 
 fn vodka_finding(info: &ModInfo, r: Option<&Runner>, out: &mut Report) {
+    if r.is_some_and(|r| r.custom) {
+        out.add(Level::Unknown, Basis::None, "Custom folder, not an official runner", "Palm copies the files into the folder you chose. It cannot tell which program loads them, or whether they work there.");
+        return;
+    }
     if let Some(r) = r.filter(|r| !r.is_vodka) {
         out.add(Level::Unknown, Basis::None, format!("{} is not Vodka", r.name), "Palm's test results are for Vodka. Runners built on it may still behave differently.");
         return;

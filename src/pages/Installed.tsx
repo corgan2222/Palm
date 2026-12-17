@@ -517,7 +517,7 @@ export function InstalledPage() {
         </Button>
         {s.boot.targets.length > 1 && (
           <Button icon={<Copy size={16} />} onClick={() => setCopying(true)}>
-            Copy to {s.boot.targets[1].name}
+            {s.boot.targets.length > 2 ? "Copy to another runner" : `Copy to ${s.boot.targets[1].name}`}
           </Button>
         )}
       </Head>

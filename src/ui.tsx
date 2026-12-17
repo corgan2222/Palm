@@ -275,6 +275,13 @@ export function Modal({ title, onClose, locked, wide, glass, children, foot }: {
     (d.querySelector<HTMLElement>("[data-focus]") ?? d).focus();
     return () => d.close();
   }, []);
+  // Fade out first, unless motion is off.
+  const shut = () => {
+    const d = ref.current!;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.still === "true") return onClose();
+    d.classList.add("closing");
+    setTimeout(onClose, 140);
+  };
   return (
     <dialog
       ref={ref}
@@ -283,12 +290,12 @@ export function Modal({ title, onClose, locked, wide, glass, children, foot }: {
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault();
-        if (!locked) onClose();
+        if (!locked) shut();
       }}
     >
       <header>
         <h2>{title}</h2>
-        <button type="button" className="icon" aria-label="Close" onClick={onClose} disabled={locked}>
+        <button type="button" className="icon" aria-label="Close" onClick={shut} disabled={locked}>
           <X size={18} />
         </button>
       </header>

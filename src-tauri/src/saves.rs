@@ -35,6 +35,9 @@ pub struct Copy {
 
 /// Every place this Vodka may keep the title's data. A launcher can point it elsewhere.
 pub fn folders(r: &Runner, cfg: Option<&LauncherConfig>, local: &Path) -> Vec<PathBuf> {
+    if r.custom {
+        return vec![];
+    }
     let cfg = cfg.filter(|c| c.runner.as_deref().is_some_and(|p| same_path(p, &r.exe)));
     let env = std::env::var_os("LARP_DATA_DIR").filter(|v| !v.is_empty()).map(PathBuf::from);
     let mut out: Vec<PathBuf> = vec![];

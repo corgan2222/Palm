@@ -291,7 +291,7 @@ export function App() {
       {!boot.settings.onboarded ? (
         <Setup />
       ) : (
-        <div className="shell">
+        <div className="shell" data-page={mod ? "details" : page}>
           <nav aria-label="Main">
             <div className="brand">
               <img src={logo} alt="" width={34} height={34} />
@@ -322,7 +322,7 @@ export function App() {
                 <span>Update to {palmUpdate}</span>
               </button>
             )}
-            {boot.runner && (page !== "home" || mod) && (
+            {boot.runner && !boot.runner.custom && (page !== "home" || mod) && (
               <Button kind="main" icon={<Play size={15} fill="currentColor" />} busy={starting} disabled={boot.runner.running} onClick={store.playGame}>
                 <span>{playLabel(boot)}</span>
               </Button>

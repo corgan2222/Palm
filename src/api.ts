@@ -58,6 +58,8 @@ export type Runner = {
   vicehookNative: boolean;
   running: boolean;
   warnings: string[];
+  /** A mod folder the user chose, not an official runner. */
+  custom: boolean;
 };
 export type Settings = {
   runnerExe: string | null;

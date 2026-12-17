@@ -40,6 +40,8 @@ pub struct Runner {
     pub vicehook_native: bool,
     pub running: bool,
     pub warnings: Vec<String>,
+    /// A mod folder the user chose without a supported runner. Palm only copies files into it.
+    pub custom: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -225,8 +227,47 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// The name a custom mod folder goes by, so it is never taken for an official runner.
+pub const CUSTOM: &str = "Custom folder";
+
+/// A folder the user chose to install mods into. It must exist and take new files.
+pub fn custom(dir: &Path) -> Result<Runner> {
+    ensure!(dir.is_absolute(), "Enter a full path, such as C:\\Games\\mods");
+    ensure!(dir.is_dir(), "{} does not exist or is not a folder", dir.display());
+    ensure!(!dir.join(GAME_EXE).exists(), "That is the game's own folder. Choose a separate mod folder.");
+    let probe = dir.join(".palm-write-check");
+    fs::write(&probe, b"").with_context(|| format!("Palm cannot write to {}", dir.display()))?;
+    let _ = fs::remove_file(&probe);
+    let mut warnings = Vec::new();
+    Ok(Runner {
+        is_vodka: false,
+        name: CUSTOM.into(),
+        data_dir: None,
+        version: None,
+        vicehook_native: dir.join("ViceHook.dll").is_file(),
+        native_dir: dir.to_path_buf(),
+        native_dirs: vec![dir.to_path_buf()],
+        native_disabled: None,
+        launcher_config: None,
+        vise: vise(dir, &mut warnings),
+        running: false,
+        exe: dir.to_path_buf(),
+        dir: dir.to_path_buf(),
+        warnings,
+        custom: true,
+    })
+}
+
+/// A path without `.exe` is a custom mod folder.
+pub fn is_custom(path: &Path) -> bool {
+    !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+}
+
 /// Inspect a runner. `extra` is the separate mod folder chosen in Palm, if any.
 pub fn inspect(exe: &Path, extra: Option<&Path>, launcher: Option<&LauncherConfig>) -> Result<Runner> {
+    if is_custom(exe) {
+        return custom(exe);
+    }
     let dir = validate_exe(exe)?;
     let mut warnings = Vec::new();
     let default = dir.join("mods");
@@ -276,6 +317,7 @@ pub fn inspect(exe: &Path, extra: Option<&Path>, launcher: Option<&LauncherConfi
         exe: exe.to_path_buf(),
         dir,
         warnings,
+        custom: false,
     })
 }
 
@@ -499,5 +541,20 @@ pub mod tests {
             assert!(validate_exe(&dir.join(n)).is_err());
         }
         assert!(validate_exe(Path::new("vodka.exe")).is_err());
+    }
+
+    #[test]
+    fn a_custom_folder_is_its_own_mod_folder_and_never_an_official_runner() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("my mods");
+        fs::create_dir_all(&dir).unwrap();
+        let r = inspect(&dir, None, None).unwrap();
+        assert!(r.custom && !r.is_vodka);
+        assert_eq!((r.name.as_str(), &r.native_dir, &r.dir), (CUSTOM, &dir, &dir));
+        assert!(!dir.join(".palm-write-check").exists());
+        assert!(inspect(&t.path().join("missing"), None, None).unwrap_err().to_string().contains("does not exist"));
+        assert!(inspect(Path::new("relative"), None, None).is_err());
+        fs::write(dir.join(GAME_EXE), "MZ").unwrap();
+        assert!(inspect(&dir, None, None).unwrap_err().to_string().contains("game"));
     }
 }

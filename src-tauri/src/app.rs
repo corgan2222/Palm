@@ -218,9 +218,9 @@ impl App {
         let s = self.settings();
         let records = self.library.load().unwrap_or_default();
         s.runner_exe.iter().chain(s.targets.iter().map(|t| &t.exe)).enumerate().map(|(i, exe)| {
-            let dir = exe.parent().unwrap_or(exe);
             let r = self.runner_at(exe);
             let ok = r.as_ref().ok();
+            let dir = ok.map_or_else(|| exe.parent().unwrap_or(exe), |r| r.dir.as_path());
             TargetInfo {
                 exe: exe.clone(),
                 name: ok.map_or_else(|| exe.file_stem().unwrap_or_default().to_string_lossy().into_owned(), |r| r.name.clone()),
@@ -406,7 +406,7 @@ fn save_settings(s: Tauri<App>, settings: Settings) -> Res<Boot> {
     (|| -> Result<()> {
         let old = s.settings();
         if let Some(e) = new.runner_exe.as_ref().filter(|e| old.runner_exe.as_ref() != Some(e)) {
-            runner::validate_exe(e)?;
+            runner::inspect(e, None, None)?;
         }
         if let Some(d) = new.game_dir.as_ref().filter(|d| old.game_dir.as_ref() != Some(d)) {
             runner::validate_game(d)?;
@@ -1039,7 +1039,7 @@ fn notes_seen(s: Tauri<App>) -> Res<()> {
 fn add_target(s: Tauri<App>, exe: PathBuf) -> Res<Boot> {
     (|| -> Result<()> {
         let r = runner::inspect(&exe, None, None)?;
-        ensure!(r.name == "Vodka" || r.name == "Shadder", "Palm supports Vodka and Shadder here for now");
+        ensure!(r.name == "Vodka" || r.name == "Shadder" || r.custom, "Palm supports Vodka, Shadder and a custom folder here");
         let mut set = s.settings();
         let cur = set.runner_exe.as_ref().and_then(|e| runner::inspect(e, None, None).ok());
         if cur.is_none_or(|c| c.name == r.name) {
