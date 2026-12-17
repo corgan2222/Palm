@@ -8,8 +8,8 @@ import { play } from "./sound";
 export type Job = { phase: "start" | "download" | "verify" | "ask" | "install" | "done"; pct: number };
 export type Target = { key: string; name: string; tag?: string; asset?: string; from?: From };
 export type Ask = { name: string; review?: Review; manual?: string; uid?: string; answer: (a: Answer) => void };
-/** Go on with this review, get VISE first, use a file the user downloaded, or stop. */
-export type Answer = { token: string } | { path: string } | "vise" | null;
+/** Go on with this review, get VISE or another mod it needs first, use a file the user downloaded, or stop. */
+export type Answer = { token: string } | { path: string } | { dep: string; name: string } | "vise" | null;
 
 class Cancelled extends Error {}
 
@@ -102,8 +102,8 @@ export function useInstaller(onInstalled: (name: string) => Promise<void>, fail:
           set(t.key, { phase: "ask", pct: 1 });
           const a = await ask({ name: t.name, review });
           if (!a) return false;
-          if (a === "vise") {
-            if (!(await install({ key: VISE, name: "VISE" }))) return false;
+          if (a === "vise" || "dep" in a) {
+            if (!(await install(a === "vise" ? { key: VISE, name: "VISE" } : { key: a.dep, name: a.name }))) return false;
             set(t.key, { phase: "verify", pct: 1 });
             review = await api.choose(token, review.plan.variant, "auto", review.plan.replaceGame);
           } else accepted = true;

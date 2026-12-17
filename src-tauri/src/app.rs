@@ -810,7 +810,8 @@ async fn install(app: AppHandle, token: String, accepted: bool) -> Res<Record> {
     work(app, "Install", move |s| {
         let (review, r) = s.review(&token)?;
         ensure!(!r.running, "Vodka is running. Close the game first.");
-        if let Some(b) = review.report.findings.iter().find(|f| f.level == Level::Block) {
+        // A missing mod it needs may have been added by hand under another name, so the user may go on.
+        if let Some(b) = review.report.findings.iter().find(|f| f.level == Level::Block && !(accepted && f.fix.as_deref() == Some("mods"))) {
             bail!("{}. {}", b.title, b.detail);
         }
         ensure!(

@@ -2165,3 +2165,33 @@ body {
   border-radius: 12px;
   background: color-mix(in srgb, var(--accent) 9%, transparent);
 }
+/* Install dialog: mods and programs a mod needs */
+.deps h3 {
+  margin: 14px 0 4px;
+  font-size: 16px;
+}
+.deps h3:first-child {
+  margin-top: 0;
+}
+.deps ul {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.deps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+}
+.deps li > b {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.deps li small {
+  color: var(--soft);
+}

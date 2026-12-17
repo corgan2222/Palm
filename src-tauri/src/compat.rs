@@ -396,6 +396,7 @@ pub fn full(c: &Candidate, env: &Env) -> Report {
     if !helpers.is_empty() && !plan.files.is_empty() {
         let f = out.add(Level::Warn, Basis::Checked, format!("Needs {}, which Palm does not install", helpers.join(", ")), "Palm installs only the game-side files. This mod also has its own program that has to run for it to work.");
         f.files = helpers;
+        f.fix = Some("program".into());
         f.risk("Without that program the mod does nothing.")
             .advice("Set the program up the way the mod's page or README says, if you trust it.");
     }
@@ -714,12 +715,14 @@ pub fn health(rec: &Record, env: &Env) -> Report {
     if !wanted.is_empty() {
         let f = out.add(Level::Block, Basis::Author, format!("Needs {}", wanted.join(", ")), "The mod says it needs these, and they are not in this runner.");
         f.mods = wanted;
+        f.fix = Some("mods".into());
         f.risk("The mod will not load without them.").advice("Install them in this runner.");
     }
     let programs: Vec<String> = rec.needs.iter().filter_map(|n| n.strip_prefix("program:")).map(str::to_owned).collect();
     if !programs.is_empty() {
         let f = out.add(Level::Unknown, Basis::Checked, format!("Also needs {} running", programs.join(", ")), "Palm installed the game-side files only. The mod's own program has to be set up by you.");
         f.files = programs;
+        f.fix = Some("program".into());
         f.advice("Follow the mod's README to set the program up, if you trust it.");
     }
     if rec.files.iter().any(|f| f.slot == Some(Slot::Native))
@@ -763,6 +766,7 @@ fn declared(plan: &Plan, env: &Env, out: &mut Report) {
     if !missing.is_empty() {
         let f = out.add(Level::Block, Basis::Author, format!("Needs {}", missing.join(", ")), "The mod says it needs these, and Palm did not find them in this runner.");
         f.mods = missing;
+        f.fix = Some("mods".into());
         f.risk("The mod will not load without them.").advice("Install them first, then this mod.");
     }
     let clash: Vec<String> = plan.needs.conflicts.iter().filter_map(|id| have(id).map(|r| r.info.name.clone())).collect();
