@@ -204,8 +204,8 @@ pub fn vodka_word(info: &ModInfo) -> VodkaWord {
 }
 
 fn vodka_finding(info: &ModInfo, r: Option<&Runner>, out: &mut Report) {
-    if r.is_some_and(|r| !r.is_vodka) {
-        out.add(Level::Unknown, Basis::None, "Your runner is not Vodka", "Palm's test results are for Vodka. Other runners may behave differently.");
+    if let Some(r) = r.filter(|r| !r.is_vodka) {
+        out.add(Level::Unknown, Basis::None, format!("{} is not Vodka", r.name), "Palm's test results are for Vodka. Runners built on it may still behave differently.");
         return;
     }
     let w = vodka_word(info);
@@ -398,7 +398,32 @@ pub fn full(c: &Candidate, env: &Env) -> Report {
                 .advice("Check the mod's page to see whether the program is only an installer.");
         }
     }
+    let stale = old_programs(plan, c.stage, r);
+    if !stale.is_empty() {
+        let f = out.add(Level::Warn, Basis::Checked, "An older helper program stays", "Palm does not install programs, so the copy from an earlier version is left in place and does not match this one.");
+        f.files = stale;
+        f.risk("The mod may call the old program and fail or act differently.")
+            .advice("Copy it from the download yourself after installing, if you trust it.");
+    }
     out.close()
+}
+
+/// Programs Palm leaves out that already sit, different, where this mod's files go.
+fn old_programs(plan: &Plan, stage: &Path, r: &Runner) -> Vec<String> {
+    let mut out = vec![];
+    for (f, _) in plan.skipped.iter().filter(|(f, _)| f.to_ascii_lowercase().ends_with(".exe")) {
+        let parts: Vec<&str> = f.split('/').collect();
+        // The longest tail of its archive path, two parts at least, that exists under the runner.
+        let found = (0..parts.len().saturating_sub(1))
+            .flat_map(|i| [&r.dir, &r.native_dir].map(|root| root.join(parts[i..].join("/"))))
+            .find(|p| p.is_file());
+        if let Some(p) = found
+            && !matches!((fsx::sha256_file(&p), fsx::sha256_file(&stage.join(f))), (Ok(a), Ok(b)) if a == b)
+        {
+            out.push(p.display().to_string());
+        }
+    }
+    out
 }
 
 fn files_overlap(c: &Candidate, r: &Runner, env: &Env, out: &mut Report) {
@@ -750,6 +775,17 @@ mod tests {
     }
     fn works(yes: u32, n: u32, dev: bool) -> ModInfo {
         ModInfo { works: vec![Works { build: "vodka".into(), name: "vodka".into(), yes, n, dev }], ..Default::default() }
+    }
+
+    #[test]
+    fn an_older_helper_program_left_behind_is_named() {
+        let old = |d: &Path| {
+            fs::create_dir_all(d.join("plugins/ES/converter")).unwrap();
+            fs::write(d.join("plugins/ES/converter/esconvert.exe"), "MZ 1.1.2").unwrap();
+        };
+        let files = [("plugins/ES.asi", "MZ"), ("plugins/ES/converter/esconvert.exe", "MZ 1.2.1")];
+        assert!(has(&check(old, &files, None, ModInfo::default()), Level::Warn, "older helper program"));
+        assert!(!has(&check(|_| {}, &files, None, ModInfo::default()), Level::Warn, "older helper program"));
     }
 
     #[test]

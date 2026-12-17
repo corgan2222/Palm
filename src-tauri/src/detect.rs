@@ -100,8 +100,11 @@ pub fn run(local: &Path, roaming: &Path, roots: &[PathBuf]) -> Found {
     found
 }
 
+/// Every drive, plus the user's Desktop, Downloads and Documents, which the drive sweep skips.
 pub fn drives() -> Vec<PathBuf> {
-    ('C'..='Z').map(|c| PathBuf::from(format!("{c}:\\"))).filter(|p| p.is_dir()).collect()
+    let home = env::var_os("USERPROFILE").map(PathBuf::from);
+    let mine = home.iter().flat_map(|h| ["Desktop", "Downloads", "Documents"].map(|d| h.join(d)));
+    ('C'..='Z').map(|c| PathBuf::from(format!("{c}:\\"))).chain(mine).filter(|p| p.is_dir()).collect()
 }
 
 #[cfg(test)]

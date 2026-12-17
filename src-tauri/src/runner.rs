@@ -25,6 +25,10 @@ pub struct Runner {
     pub dir: PathBuf,
     /// True for `vodka*.exe`. Other larp-family runners share the loader but are not Vodka.
     pub is_vodka: bool,
+    /// What to call it: Vodka, Shadder or the exe's own name.
+    pub name: String,
+    /// Shadder's `DataDir`, where its saves live.
+    pub data_dir: Option<PathBuf>,
     pub version: Option<String>,
     /// Where new native mods go: the extra folder when one is set, else `mods` beside the exe.
     pub native_dir: PathBuf,
@@ -99,13 +103,34 @@ pub fn launcher_config(roaming: &Path) -> Option<LauncherConfig> {
 pub fn is_runner_name(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.ends_with(".exe")
-        && (n.starts_with("vodka") || n.starts_with("larp"))
+        && (n.starts_with("vodka") || n.starts_with("larp") || is_shadder(&n))
         && !["launcher", "setup", "update", "install", "crash"].iter().any(|w| n.contains(w))
+}
+
+/// Shadder's engine (`engine\shadder-v10-engine.exe`) is a Vodka-based runner with the same mod folders.
+fn is_shadder(lower: &str) -> bool {
+    lower.starts_with("shadder") && lower.contains("engine")
+}
+
+/// `DataDir` from Shadder's `shadder-*.ini`, one folder above the engine.
+fn shadder_data(dir: &Path) -> Option<PathBuf> {
+    let top = dir.parent()?;
+    let ini = fs::read_dir(top).ok()?.flatten().map(|e| e.path()).find(|p| {
+        let n = p.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+        n.starts_with("shadder") && n.ends_with(".ini")
+    })?;
+    let text = fs::read_to_string(ini).ok()?;
+    let v = text.lines().find_map(|l| l.trim().strip_prefix("DataDir=").map(str::trim))?;
+    Some(PathBuf::from(v)).filter(|p| p.is_absolute())
 }
 
 pub fn validate_exe(exe: &Path) -> Result<PathBuf> {
     ensure!(exe.is_absolute(), "Choose a full path to vodka.exe");
     let name = exe.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    ensure!(
+        !name.to_ascii_lowercase().starts_with("shadder") || is_runner_name(name),
+        "That is Shadder's launcher. Choose engine\\shadder-v10-engine.exe in the same folder instead."
+    );
     ensure!(
         is_runner_name(name),
         "{name} is not a supported runner. Choose vodka.exe itself, not its launcher or the game's own program."
@@ -235,8 +260,11 @@ pub fn inspect(exe: &Path, extra: Option<&Path>, launcher: Option<&LauncherConfi
     };
     let name = exe.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
     let vise = vise(&dir, &mut warnings);
+    let shadder = is_shadder(&name);
     Ok(Runner {
         is_vodka: name.starts_with("vodka"),
+        name: if name.starts_with("vodka") { "Vodka".into() } else if shadder { "Shadder".into() } else { name.trim_end_matches(".exe").into() },
+        data_dir: if shadder { shadder_data(&dir) } else { None },
         version: version(&dir),
         vicehook_native: native_dirs.iter().any(|d| d.join("ViceHook.dll").is_file()),
         native_dir,
@@ -443,6 +471,23 @@ pub mod tests {
         toggle_vise(&r, true).unwrap();
         fs::write(r.dir.join(PROXY), "MZ someone else").unwrap();
         assert!(toggle_vise(&r, false).is_err());
+    }
+
+    #[test]
+    fn shadder_engine_is_a_runner_with_its_own_data_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let top = t.path().join("SHADDER-v10.0-Windows");
+        let eng = top.join("engine");
+        fs::create_dir_all(eng.join("mods")).unwrap();
+        fs::write(top.join("Shadder.exe"), "MZ").unwrap();
+        fs::write(eng.join("shadder-v10-engine.exe"), "MZ").unwrap();
+        let data = t.path().join("data");
+        fs::write(top.join("shadder-v10.ini"), format!("GameExe=C:\\x\\game_scarlett_master.exe\nDataDir={}\n", data.display())).unwrap();
+        assert!(validate_exe(&top.join("Shadder.exe")).unwrap_err().to_string().contains("engine"));
+        let r = inspect(&eng.join("shadder-v10-engine.exe"), None, None).unwrap();
+        assert_eq!((r.name.as_str(), r.is_vodka), ("Shadder", false));
+        assert_eq!(r.data_dir, Some(data));
+        assert_eq!(r.native_dir, eng.join("mods"));
     }
 
     #[test]

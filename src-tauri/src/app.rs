@@ -27,6 +27,7 @@ use crate::{
     runner::{self, FoundMod, Runner},
     saves,
     sets::{self, Sets},
+    transfer,
     sources::{self, ModInfo, SourceInfo, facts::{self, Facts, IMAGE_HOSTS}, forge, gta6mods},
     txn::BackupSet,
 };
@@ -65,6 +66,26 @@ pub struct Settings {
     pub notes: BTreeMap<String, String>,
     /// Time of the last crash report the user dismissed.
     pub seen_crash: u64,
+    /// Other runners set up before, such as Shadder beside Vodka, with their own folders.
+    pub targets: Vec<Target>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Target {
+    pub exe: PathBuf,
+    pub mods_dir: Option<PathBuf>,
+    pub launcher_exe: Option<PathBuf>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TargetInfo {
+    exe: PathBuf,
+    name: String,
+    /// Mods Palm tracks there.
+    mods: usize,
+    current: bool,
 }
 
 impl Default for Settings {
@@ -90,6 +111,7 @@ impl Default for Settings {
             favourites: vec![],
             notes: BTreeMap::new(),
             seen_crash: 0,
+            targets: vec![],
         }
     }
 }
@@ -168,6 +190,31 @@ impl App {
         let s = self.settings();
         let Some(exe) = &s.runner_exe else { return Ok(None) };
         runner::inspect(exe, s.mods_dir.as_deref(), launcher().as_ref()).map(Some)
+    }
+    /// The current runner or one of the others set up before.
+    fn runner_at(&self, exe: &Path) -> Result<Runner> {
+        let s = self.settings();
+        let extra = if s.runner_exe.as_deref().is_some_and(|e| runner::same_path(e, exe)) {
+            s.mods_dir
+        } else {
+            s.targets.iter().find(|t| runner::same_path(&t.exe, exe)).context("Palm does not know that runner. Set it up in Settings first.")?.mods_dir.clone()
+        };
+        runner::inspect(exe, extra.as_deref(), launcher().as_ref())
+    }
+    /// Every runner set up, the current one first.
+    fn targets(&self) -> Vec<TargetInfo> {
+        let s = self.settings();
+        let records = self.library.load().unwrap_or_default();
+        s.runner_exe.iter().chain(s.targets.iter().map(|t| &t.exe)).enumerate().map(|(i, exe)| {
+            let dir = exe.parent().unwrap_or(exe);
+            let r = runner::inspect(exe, None, None).ok();
+            TargetInfo {
+                exe: exe.clone(),
+                name: r.map_or_else(|| exe.file_stem().unwrap_or_default().to_string_lossy().into_owned(), |r| r.name),
+                mods: records.iter().filter(|x| runner::same_path(&x.runner_dir, dir)).count(),
+                current: i == 0,
+            }
+        }).collect()
     }
     /// The runner, ready to be changed.
     fn idle_runner(&self) -> Result<Runner> {
@@ -297,6 +344,7 @@ pub struct Boot {
     game_error: Option<String>,
     sources: Vec<SourceInfo>,
     notice: Option<String>,
+    targets: Vec<TargetInfo>,
 }
 
 fn boot_now(s: &App) -> Boot {
@@ -315,6 +363,7 @@ fn boot_now(s: &App) -> Boot {
         game_error: settings.game_dir.as_deref().and_then(|d| runner::validate_game(d).err()).map(text),
         sources: sources::all().iter().map(|x| x.info()).collect(),
         notice: lock(&s.notice).clone(),
+        targets: s.targets(),
         settings,
     }
 }
@@ -351,6 +400,17 @@ fn save_settings(s: Tauri<App>, settings: Settings) -> Res<Boot> {
         fs::create_dir_all(&new.download_dir).with_context(|| format!("Cannot use {}", new.download_dir.display()))?;
         // Added through `add_link`, which checks them.
         new.links = old.links;
+        // Switching runner keeps the old one, with its own folders, and brings back the new one's.
+        new.targets = old.targets.clone();
+        if new.runner_exe.as_ref() != old.runner_exe.as_ref() {
+            let back = new.runner_exe.as_ref().and_then(|e| new.targets.iter().position(|t| runner::same_path(&t.exe, e)));
+            let back = back.map(|i| new.targets.remove(i)).unwrap_or_default();
+            (new.mods_dir, new.launcher_exe) = (back.mods_dir, back.launcher_exe);
+            if let Some(exe) = old.runner_exe.clone() {
+                new.targets.retain(|t| !runner::same_path(&t.exe, &exe));
+                new.targets.insert(0, Target { exe, mods_dir: old.mods_dir.clone(), launcher_exe: old.launcher_exe.clone() });
+            }
+        }
         s.save_settings(new)
     })()
     .map_err(text)?;
@@ -774,9 +834,12 @@ fn installed(s: Tauri<App>) -> Res<Vec<InstalledMod>> {
     let make = |env: &Env| {
         // Test results move on after install, so use the current listing where there is one.
         let now = lock(&s.catalogue);
+        // Each runner has its own list; without one, everything is shown.
+        let here = |r: &Record| env.runner.is_none_or(|x| runner::same_path(&r.runner_dir, &x.dir));
         Ok(env
             .records
             .iter()
+            .filter(|r| here(r))
             .map(|r| {
                 let mut r = r.clone();
                 if let Some(m) = now.iter().find(|m| m.uid == r.info.uid) {
@@ -935,6 +998,126 @@ async fn adopt(app: AppHandle, path: PathBuf) -> Res<Record> {
     .await
 }
 
+#[tauri::command(async)]
+fn forget_target(s: Tauri<App>, exe: PathBuf) -> Res<Boot> {
+    let mut set = s.settings();
+    set.targets.retain(|t| !runner::same_path(&t.exe, &exe));
+    s.save_settings(set).map_err(text)?;
+    Ok(boot_now(&s))
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Copied {
+    id: String,
+    name: String,
+    /// Set when it replaced a version already there: undo restores that. Otherwise undo uninstalls it.
+    undo_set: Option<String>,
+    error: Option<String>,
+}
+
+impl App {
+    fn two(&self, from: &Path, to: &Path) -> Result<(Runner, Runner)> {
+        let (a, b) = (self.runner_at(from)?, self.runner_at(to)?);
+        ensure!(!runner::same_path(&a.dir, &b.dir), "Choose two different runners");
+        Ok((a, b))
+    }
+}
+
+/// What copying every mod tracked in `from` into `to` would change.
+#[tauri::command(async)]
+fn copy_preview(s: Tauri<App>, from: PathBuf, to: PathBuf) -> Res<Vec<transfer::Item>> {
+    (|| {
+        let (a, b) = s.two(&from, &to)?;
+        let all = s.library.load()?;
+        let mine: Vec<Record> = all.iter().filter(|r| runner::same_path(&r.runner_dir, &a.dir)).cloned().collect();
+        Ok(transfer::preview(&mine, &all, &a, &b))
+    })()
+    .map_err(text)
+}
+
+/// Install these mods from `from` into `to`, one at a time. A mod that fails is reported and the rest go on.
+#[tauri::command]
+async fn copy_mods(app: AppHandle, from: PathBuf, to: PathBuf, ids: Vec<String>) -> Res<Vec<Copied>> {
+    let tell = progress(&app);
+    work(app, "Copying mods", move |s| {
+        let (a, b) = s.two(&from, &to)?;
+        ensure!(!b.running, "{} is running. Close the game first.", b.name);
+        s.keep_saves(&b, "Before copying mods");
+        let mut recs: Vec<Record> =
+            s.library.load()?.into_iter().filter(|r| ids.contains(&r.id) && runner::same_path(&r.runner_dir, &a.dir)).collect();
+        recs.sort_by_key(|r| r.framework.is_none()); // VISE and ViceHook before the mods that use them
+        let mut out = vec![];
+        for rec in recs {
+            let one = || -> Result<(String, Option<String>)> {
+                let mut p = transfer::piece(&rec, &a);
+                ensure!(!p.plan.files.is_empty(), "Nothing in it can be copied");
+                let targets = library::targets(&b, &p.plan, None)?;
+                let off: Vec<PathBuf> = p.off.iter().map(|&i| targets[i].clone()).collect();
+                let dir = s.data.join("copying");
+                let _ = fs::remove_dir_all(&dir);
+                transfer::stage(&p, &dir)?;
+                let all = s.library.load()?;
+                let was = all.iter().any(|o| o.info.uid == rec.info.uid && runner::same_path(&o.runner_dir, &b.dir));
+                library::share_hook(&mut p.plan, &dir, &b, &all, &rec.info.uid)?;
+                let job = Install {
+                    runner: &b,
+                    game: None,
+                    stage: &dir,
+                    plan: &p.plan,
+                    info: &rec.info,
+                    version: rec.version.clone(),
+                    asset: rec.asset.clone(),
+                    report: rec.report.clone().unwrap_or_default(),
+                    game_build: s.game_build(),
+                };
+                let new = s.library.install(job, &tell);
+                let _ = fs::remove_dir_all(&dir);
+                let new = new?;
+                // Parts that are off in the source are off here too.
+                for f in new.files.iter().filter(|f| off.contains(&f.path)) {
+                    if let (Some(slot), Some((at, true))) = (f.slot, f.locate()) {
+                        runner::toggle(&at, slot, false)?;
+                    }
+                }
+                Ok((new.id, was.then_some(new.change)))
+            };
+            let name = rec.info.name.clone();
+            out.push(match one() {
+                Ok((id, undo_set)) => Copied { id, name, undo_set, error: None },
+                Err(e) => Copied { id: rec.id.clone(), name, undo_set: None, error: Some(format!("{e:#}")) },
+            });
+        }
+        let ok = out.iter().filter(|c| c.error.is_none()).count();
+        say(&s.data, &format!("Copied {ok} of {} mods from {} to {}", out.len(), a.dir.display(), b.dir.display()));
+        Ok(out)
+    })
+    .await
+}
+
+/// Take back a copy: uninstall what it added and restore what it updated. Returns what failed.
+#[tauri::command]
+async fn copy_undo(app: AppHandle, to: PathBuf, done: Vec<Copied>) -> Res<Vec<String>> {
+    let tell = progress(&app);
+    work(app, "Undoing the copy", move |s| {
+        let b = s.runner_at(&to)?;
+        ensure!(!b.running, "{} is running. Close the game first.", b.name);
+        let mut failed = vec![];
+        for c in done.iter().rev().filter(|c| c.error.is_none()) {
+            let r = match &c.undo_set {
+                Some(set) => s.library.restore(set, &tell),
+                None => s.library.uninstall(&c.id, false, &tell).map(|_| ()),
+            };
+            if let Err(e) = r {
+                failed.push(format!("{}: {e:#}", c.name));
+            }
+        }
+        say(&s.data, &format!("Undid a copy into {}, {} failed", b.dir.display(), failed.len()));
+        Ok(failed)
+    })
+    .await
+}
+
 /// Start the game through the user's launcher.
 #[tauri::command(async)]
 fn start_game(s: Tauri<App>) -> Res<()> {
@@ -1005,7 +1188,11 @@ fn mod_sets(s: Tauri<App>) -> Res<ModSets> {
         let all: Sets = fsx::read_json(&s.sets_file())?;
         let (r, records) = (s.runner()?, s.library.load()?);
         let is = |x: &sets::Set| r.as_ref().is_some_and(|r| sets::matches(r, &records, x).unwrap_or(false));
-        Ok(ModSets { paused: all.before.is_some(), sets: all.sets.iter().map(|(n, x)| SetInfo { name: n.clone(), active: is(x) }).collect() })
+        let mine = |x: &sets::Set| r.as_ref().is_some_and(|r| sets::belongs(r, x));
+        Ok(ModSets {
+            paused: all.before.as_ref().is_some_and(mine),
+            sets: all.sets.iter().filter(|(_, x)| mine(x)).map(|(n, x)| SetInfo { name: n.clone(), active: is(x) }).collect(),
+        })
     })()
     .map_err(text)
 }
@@ -1033,11 +1220,13 @@ async fn set_action(app: AppHandle, action: String, name: String) -> Res<()> {
                     "back" => all.before.clone().context("All mods are already back")?,
                     _ => Default::default(),
                 };
+                ensure!(sets::belongs(&r, &want), "That set was made for another runner. Switch to it first.");
                 s.keep_saves(&r, "Before switching mods");
                 let present = sets::now(&r, &records)?;
                 if action == "off" {
                     // Written first: if Palm stops halfway, what was on is still known.
                     ensure!(present != Default::default(), "No mod is on that can be switched off");
+                    ensure!(all.before.as_ref().is_none_or(|b| sets::belongs(&r, b)), "Mods on your other runner are still switched off. Turn them back on there first.");
                     all.before = Some(present);
                     fsx::write_json(&s.sets_file(), &all)?;
                     if let Err(e) = sets::apply(&r, &records, &want) {
@@ -1385,7 +1574,7 @@ pub fn run() {
             uninstall, set_enabled, check_updates, mod_files, toggle_file, toggle_vise, adopt, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
-            options_list, options_read, options_write, browser_files
+            options_list, options_read, options_write, browser_files, forget_target, copy_preview, copy_mods, copy_undo
         ])
         .run(tauri::generate_context!())
         .expect("Palm could not start");

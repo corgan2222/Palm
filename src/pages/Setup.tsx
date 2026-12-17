@@ -78,8 +78,8 @@ export function Setup() {
       </div>
       <div className="steps">
         <Pick
-          title="Vodka folder"
-          text="Mods are installed here. Choose vodka.exe itself."
+          title="Runner"
+          text="Mods are installed here. Choose vodka.exe, or Shadder's engine\shadder-v10-engine.exe. You can add the other one later in Settings."
           value={runner}
           searched={!!found}
           found={found?.runners ?? []}

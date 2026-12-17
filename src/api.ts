@@ -47,6 +47,9 @@ export type Runner = {
   exe: string;
   dir: string;
   isVodka: boolean;
+  /** Vodka, Shadder or the exe's own name. */
+  name: string;
+  dataDir: string | null;
   version: string | null;
   nativeDir: string;
   nativeDirs: string[];
@@ -77,7 +80,23 @@ export type Settings = {
   favourites: string[];
   notes: Record<string, string>;
   seenCrash: number;
+  targets: { exe: string; modsDir: string | null; launcherExe: string | null }[];
 };
+/** A runner set up in Palm. The current one comes first. */
+export type RunnerTarget = { exe: string; name: string; mods: number; current: boolean };
+export type CopyItem = {
+  id: string;
+  name: string;
+  version: string | null;
+  there: string | null;
+  add: number;
+  replace: string[];
+  same: number;
+  keep: string[];
+  skipped: [string, string][];
+  blocked: string | null;
+};
+export type Copied = { id: string; name: string; undoSet: string | null; error: string | null };
 /** `direct` starts the game itself; otherwise the launcher only opens. */
 export type Launcher = { path: string; name: string; direct: boolean };
 export type SaveCopy = { id: string; at: string; why: string; by_hand: boolean; size: number };
@@ -97,6 +116,7 @@ export type Boot = {
   gameError: string | null;
   sources: SourceInfo[];
   notice: string | null;
+  targets: RunnerTarget[];
 };
 export type Candidate = { path: string; foundBy: string; version: string | null };
 export type SourceState = { id: string; count: number; fetchedAt: number | null; stale: string | null; error: string | null };
@@ -165,6 +185,10 @@ export const api = {
   boot: () => invoke<Boot>("boot"),
   dismissNotice: () => invoke<void>("dismiss_notice"),
   saveSettings: (settings: Settings) => invoke<Boot>("save_settings", { settings }),
+  forgetTarget: (exe: string) => invoke<Boot>("forget_target", { exe }),
+  copyPreview: (from: string, to: string) => invoke<CopyItem[]>("copy_preview", { from, to }),
+  copyMods: (from: string, to: string, ids: string[]) => invoke<Copied[]>("copy_mods", { from, to, ids }),
+  copyUndo: (to: string, done: Copied[]) => invoke<string[]>("copy_undo", { to, done }),
   findFolders: () => invoke<{ games: Candidate[]; runners: Candidate[] }>("find_folders"),
   catalogue: (fresh: boolean) => invoke<Catalogue>("catalogue", { fresh }),
   releases: (uid: string, fresh = false) => invoke<Release[]>("releases", { uid, fresh }),
@@ -222,7 +246,7 @@ export const api = {
 
 export const pickFolder = (title: string) => open({ directory: true, title }) as Promise<string | null>;
 export const pickRunner = () =>
-  open({ title: "Choose vodka.exe", filters: [{ name: "Vodka", extensions: ["exe"] }] }) as Promise<string | null>;
+  open({ title: "Choose vodka.exe, or Shadder's engine\\shadder-v10-engine.exe", filters: [{ name: "Runner", extensions: ["exe"] }] }) as Promise<string | null>;
 export const pickLauncher = () =>
   open({ title: "Choose the launcher you start the game with", filters: [{ name: "Programs", extensions: ["exe"] }] }) as Promise<string | null>;
 export const MOD_FILES = ["zip", "rar", "7z", "asi", "dll", "luau", "rpf"];

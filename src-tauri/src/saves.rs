@@ -38,7 +38,9 @@ pub fn folders(r: &Runner, cfg: Option<&LauncherConfig>, local: &Path) -> Vec<Pa
     let cfg = cfg.filter(|c| c.runner.as_deref().is_some_and(|p| same_path(p, &r.exe)));
     let env = std::env::var_os("LARP_DATA_DIR").filter(|v| !v.is_empty()).map(PathBuf::from);
     let mut out: Vec<PathBuf> = vec![];
-    for base in [env, cfg.and_then(|c| c.data.clone()), Some(r.dir.join("data")), Some(local.join("larp").join("data"))] {
+    // Shadder names its own data folder; the shared larp one belongs to Vodka.
+    let larp = r.data_dir.is_none().then(|| local.join("larp").join("data"));
+    for base in [r.data_dir.clone(), env, cfg.and_then(|c| c.data.clone()), Some(r.dir.join("data")), larp] {
         let Some(dir) = base.map(|b| b.join(TITLE)).filter(|d| d.is_dir()) else { continue };
         if !out.iter().any(|o| same_path(o, &dir)) {
             out.push(dir);

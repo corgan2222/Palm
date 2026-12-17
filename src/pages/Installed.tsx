@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronDown, Download, ExternalLink, FolderOpen, Package, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, Copy, Download, ExternalLink, FolderOpen, Package, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { api, CATEGORIES, day, pickMod, size, VISE, type Installed, type Loose, type ModSets, type Preview } from "../api";
 import { Art, Button, Category, Empty, Findings, gameMoved, Get, Head, Modal, Switch, Tabs, useStore, verdictText, VodkaTag } from "../ui";
 import { Share } from "./Share";
+import { Transfer } from "./Transfer";
 
 const STATE = { on: "On", off: "Off", partly: "Partly on", fixed: "Always on", damaged: "Files missing" };
 const NEEDS: Record<string, string> = { vise: "VISE", vicehook: "ViceHook", "scripthook-vi": "ScriptHook VI" };
@@ -392,7 +393,7 @@ function ByHand({ list }: { list: Loose[] }) {
   return (
     <section>
       <h2>Added by hand</h2>
-      <p className="soft">Already in your Vodka folder. Manage one to check and uninstall it with Palm.</p>
+      <p className="soft">Already in your {s.boot.runner?.name ?? "Vodka"} folder. Manage one to check and uninstall it with Palm.</p>
       <ul className="mods tight">
         {list.map((f) => (
           <li key={f.path} className={`mod ${f.enabled ? "" : "dim"}`}>
@@ -432,6 +433,7 @@ export function InstalledPage() {
   const [removing, setRemoving] = useState<Installed | null>(null);
   const [busy, setBusy] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [copying, setCopying] = useState(false);
   const [q, setQ] = useState("");
   const [sort, setSort] = useState(kept.sort);
   const [loose, setLoose] = useState<Loose[]>([]);
@@ -474,7 +476,16 @@ export function InstalledPage() {
   };
   return (
     <>
-      <Head title="Installed" text={s.boot.runner?.running ? "Vodka is running. Close the game to change your mods." : undefined}>
+      <Head
+        title="Installed"
+        text={
+          s.boot.runner?.running
+            ? `${s.boot.runner.name} is running. Close the game to change your mods.`
+            : s.boot.targets.length > 1 && s.boot.runner
+              ? `Mods in ${s.boot.runner.name}. Switch runner at the bottom left.`
+              : undefined
+        }
+      >
         {Object.keys(s.jobs).some((k) => k.includes(":\\")) && <small>Installing your file</small>}
         {waiting.length > 1 && (
           <Button
@@ -504,6 +515,11 @@ export function InstalledPage() {
         <Button icon={<Share2 size={16} />} onClick={() => setSharing(true)}>
           Share list
         </Button>
+        {s.boot.targets.length > 1 && (
+          <Button icon={<Copy size={16} />} onClick={() => setCopying(true)}>
+            Copy to {s.boot.targets[1].name}
+          </Button>
+        )}
       </Head>
       <Tabs
         label="Show"
@@ -566,6 +582,7 @@ export function InstalledPage() {
         ))}
       {removing && <Remove mod={removing} onClose={() => setRemoving(null)} />}
       {sharing && <Share onClose={() => setSharing(false)} />}
+      {copying && <Transfer onClose={() => setCopying(false)} />}
     </>
   );
 }

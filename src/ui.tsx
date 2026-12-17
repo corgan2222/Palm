@@ -29,6 +29,8 @@ export type Store = {
   setView: (p: Page, view: string) => void;
   /** Start the game, open the launcher, or ask for one when none is known. */
   playGame: () => void;
+  /** Show and install mods for another runner set up before, such as Shadder. */
+  useRunner: (exe: string) => Promise<void>;
   starting: boolean;
   openMod: (uid: string) => void;
   jobs: Record<string, Job>;

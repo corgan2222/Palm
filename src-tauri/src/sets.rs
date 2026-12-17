@@ -50,6 +50,11 @@ fn all(r: &Runner, records: &[Record]) -> Result<Vec<(FoundMod, PathBuf)>> {
         .collect()
 }
 
+/// A set made with this runner. An empty set (everything off) fits any runner.
+pub fn belongs(r: &Runner, set: &Set) -> bool {
+    set.files.is_empty() || set.files.iter().any(|f| f.starts_with(&r.dir) || r.native_dirs.iter().chain([&r.native_dir]).any(|d| f.starts_with(d)))
+}
+
 pub fn now(r: &Runner, records: &[Record]) -> Result<Set> {
     let files = all(r, records)?.into_iter().filter(|(f, _)| f.enabled).map(|(_, p)| p).collect();
     Ok(Set { files, vise: r.vise.as_ref().is_some_and(|v| v.enabled) })

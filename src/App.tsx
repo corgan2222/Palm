@@ -227,6 +227,9 @@ export function App() {
         },
         openMod: (uid) => setTrail((t) => (t.at(-1) === uid ? t : [...t, uid])),
         playGame: () => void playGame(),
+        useRunner: async (exe) => {
+          if (await attempt(async () => setBoot(await api.saveSettings({ ...boot.settings, runnerExe: exe })))) await reload();
+        },
         starting,
       },
     [views, playGame, starting, boot, catalogue, loading, refreshCatalogue, installed, updates, reload, tick, items, page, jobs, install, toast, attempt],
@@ -319,7 +322,24 @@ export function App() {
             )}
             <div className="status">
               <span className={`dot ${boot.runner ? (boot.runner.running ? "warn" : "ok") : "bad"}`} />
-              {boot.runner ? (boot.runner.running ? "Vodka is running" : `Vodka ${boot.runner.version ?? "ready"}`) : "Vodka not set up"}
+              {boot.targets.length > 1 ? (
+                <select
+                  value={boot.settings.runnerExe ?? ""}
+                  aria-label="Runner whose mods Palm shows"
+                  title="Palm shows and installs mods for this runner"
+                  onChange={(e) => void store.useRunner(e.target.value)}
+                >
+                  {boot.targets.map((t) => (
+                    <option key={t.exe} value={t.exe}>
+                      {t.current && boot.runner?.running ? `${t.name} is running` : `${t.name}${t.current && boot.runner?.version ? ` ${boot.runner.version}` : ""}`}
+                    </option>
+                  ))}
+                </select>
+              ) : boot.runner ? (
+                boot.runner.running ? `${boot.runner.name} is running` : `${boot.runner.name} ${boot.runner.version ?? "ready"}`
+              ) : (
+                "Vodka not set up"
+              )}
             </div>
           </nav>
           <main ref={main} key={mod ?? page}>

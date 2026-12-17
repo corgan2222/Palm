@@ -76,10 +76,28 @@ export function SettingsPage() {
           <p className="soft">
             Palm doesn't include or download GTA VI. Supply your own game files, then set your folders so Palm knows where to install mods.
           </p>
-          <Line name="Vodka folder" text={<span className="path">{set.runnerExe ?? "Not set"}</span>}>
+          <Line
+            name={s.boot.runner ? `Runner: ${s.boot.runner.name}` : "Runner"}
+            text={
+              <>
+                <span className="path">{set.runnerExe ?? "Not set"}</span>. Palm installs mods here. Choosing another one, such as Shadder's
+                engine, keeps this one in the list below.
+              </>
+            }
+          >
             {s.boot.runnerError && <span className="bad-text">{s.boot.runnerError}</span>}
-            <Button onClick={() => void pickRunner().then((p) => (p ? save({ runnerExe: p }) : false))}>Choose vodka.exe</Button>
+            <Button onClick={() => void pickRunner().then((p) => (p ? save({ runnerExe: p }) : false))}>Choose another</Button>
           </Line>
+          {s.boot.targets
+            .filter((t) => !t.current)
+            .map((t) => (
+              <Line key={t.exe} name={`Also set up: ${t.name}`} text={<><span className="path">{t.exe}</span>. {t.mods} {t.mods === 1 ? "mod" : "mods"} tracked there.</>}>
+                <Button kind="quiet" onClick={() => void s.attempt(async () => s.setBoot(await api.forgetTarget(t.exe)), `${t.name} removed from the list. Its mods stay.`)}>
+                  Remove from list
+                </Button>
+                <Button onClick={() => void s.useRunner(t.exe)}>Use {t.name}</Button>
+              </Line>
+            ))}
           <Line
             name="Game folder"
             text={

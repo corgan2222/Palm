@@ -90,9 +90,9 @@ export function Home() {
           {!runner
             ? "Set your Vodka folder to start installing mods."
             : runner.running
-              ? "Vodka is running. Close the game to change your mods."
+              ? `${runner.name} is running. Close the game to change your mods.`
               : s.installed.length
-                ? "Vodka loads your mods the next time you start the game."
+                ? `${runner.name} loads your mods the next time you start the game.`
                 : "Pick a mod and press Install. Palm does the rest."}
         </p>
         <div className="row">

@@ -11,6 +11,7 @@ use crate::{fsx, runner::{self, LauncherConfig, Runner}};
 
 const VODKA: &str = "vodka-launcher.exe";
 const AMERICAS: &str = "AmericasLauncher.exe";
+const SHADDER: &str = "Shadder.exe";
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Launcher {
@@ -39,6 +40,7 @@ pub fn find(chosen: Option<&Path>, r: &Runner, cfg: Option<&LauncherConfig>, loc
             let near = saved.iter().map(PathBuf::as_path).chain(game).flat_map(|d| d.ancestors().take(2));
             near.chain([americas.as_path()]).map(|d| d.join(AMERICAS)).find(|p| p.is_file())
         }
+        None if r.name == "Shadder" => r.dir.parent().map(|d| d.join(SHADDER)).filter(|p| p.is_file()),
         None => Some(r.dir.join(VODKA)).filter(|p| p.is_file()),
     }?;
     let file = path.file_name()?.to_string_lossy().into_owned();

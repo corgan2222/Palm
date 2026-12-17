@@ -1,10 +1,10 @@
 # Palm
 
-A Windows app that finds, checks, installs and removes GTA VI mods for the Vodka runner.
+A Windows app that finds, checks, installs and removes GTA VI mods for the Vodka runner, and for Shadder, which is built on Vodka.
 
 **Palm doesn't include or download GTA VI. Supply your own game files, then set your folders so Palm knows where to install mods.**
 
-- **Vodka folder:** where `vodka.exe` is. Mods are installed here.
+- **Runner:** `vodka.exe`, or Shadder's `engine\shadder-v10-engine.exe`. Mods are installed beside it. You can set up both and switch between them at the bottom left; each has its own list of mods.
 - **Game folder:** tells Palm your game version. Palm changes it only when you agree to let a mod replace the game's own files.
 
 "Find my folders" on the first screen looks for both. You can also pick them yourself and change them in Settings.
@@ -40,6 +40,8 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 **Shortcuts:** drop a mod file anywhere on Palm to install it. `Ctrl K` searches mods, pages and settings, `Ctrl F` searches the page, `Ctrl 1` to `Ctrl 5` switch pages, and `Alt Left` goes back from a mod.
 
 **After a crash**, Home names the installed mods that appear in Vodka's crash report. That is a hint, not proof.
+
+**Copy to Shadder** (or to Vodka) on the Installed page installs the mods Palm tracks in one runner into the other. It first lists, per mod, which files are new, which are already the same, which differ and will be replaced after a backup, and which settings files stay as they are in the other runner. You pick the mods. Files already there that Palm did not put there are taken over when they are identical and replaced, with a backup, when they differ. Parts that are off stay off. "Undo the copy" puts everything back. Saves, logs and runner-only folders such as `shader-replace` and Shadder's `mods-optional` are never copied.
 
 ### What the colours mean
 
@@ -80,6 +82,8 @@ Listings and pictures are stored, so Palm still shows them offline.
 - Mods that unlock GTA+ are refused.
 - A mod that replaces the game's own `.rpf` archives is installed only after you agree. Palm copies the originals first and puts them back on uninstall. It replaces only archives your game already has, and needs free space for the copies. If a game update changed an archive meanwhile, Palm leaves the newer file alone.
 - Many mods don't state a game or loader version. Palm says so instead of guessing.
+- Palm does not install programs (`.exe` files) that come with a mod. When an older copy of such a program from an earlier version is still in place, the install check says so, and you replace it yourself.
+- Shadder has no published test results of its own, so Palm shows Vodka's and says they come from Vodka. Shadder's crash reports are not read yet.
 - Palm compares hotkeys only when mods name them in a settings file. Keys fixed inside a mod's code, and two mods changing the same thing while the game runs, cannot be seen beforehand.
 - After your game changes version, Palm marks mods last used with the old one until you update them or confirm they still work.
 - Warnings read from a mod's description can be wrong, so wording alone never blocks an install.
@@ -93,8 +97,9 @@ Rust and Tauri 2 do all file work. React and TypeScript draw the interface.
 ```
 src-tauri/src/
   app.rs         commands, settings, start-up, log
-  detect.rs      finds Vodka and the game
-  runner.rs      reads a Vodka folder; on/off switches
+  detect.rs      finds Vodka, Shadder and the game
+  runner.rs      reads a Vodka or Shadder folder; on/off switches
+  transfer.rs    copies tracked mods from one runner to the other
   sources/       one file per source; forge.rs reads releases
                  and facts.rs decides which listings are proven
   net.rs         cached, rate-limited requests
