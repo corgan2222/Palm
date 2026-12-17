@@ -90,7 +90,7 @@ export function Home() {
             <img src={logo} alt="" width={20} height={20} />
             {runner ? `Managing ${runner.name}` : "Palm Mod Manager"}
           </span>
-          <h1 title={s.boot.pcName ?? undefined}>Welcome{s.boot.pcName ? `, ${s.boot.pcName}` : ""}</h1>
+          <h1>Welcome{s.boot.userName ? `, ${s.boot.userName}` : ""}</h1>
           <p>
             {!runner
               ? "Set up Vodka or Shadder to start installing mods."

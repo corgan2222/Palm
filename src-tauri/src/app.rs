@@ -366,8 +366,16 @@ pub struct Boot {
     targets: Vec<TargetInfo>,
     /// Palm was updated since the release notes were last shown.
     show_notes: bool,
-    /// This PC's name, for the welcome on Home. Shown only inside the app.
-    pc_name: Option<String>,
+    /// The Windows account name, for the welcome on Home. Shown only inside the app.
+    user_name: Option<String>,
+}
+
+/// The Windows account name with a capital first letter, so "josiah" greets as "Josiah".
+fn user_name() -> Option<String> {
+    let n = std::env::var("USERNAME").ok()?;
+    let mut c = n.trim().chars();
+    let first = c.next()?;
+    Some(first.to_uppercase().chain(c).collect())
 }
 
 fn boot_now(s: &App) -> Boot {
@@ -388,7 +396,7 @@ fn boot_now(s: &App) -> Boot {
         notice: lock(&s.notice).clone(),
         targets: s.targets(),
         show_notes: settings.onboarded && settings.seen_notes != env!("CARGO_PKG_VERSION"),
-        pc_name: std::env::var("COMPUTERNAME").ok().filter(|n| !n.trim().is_empty()),
+        user_name: user_name(),
         settings,
     }
 }
