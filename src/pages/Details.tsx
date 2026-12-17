@@ -3,7 +3,8 @@ import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { ago, api, day, size, SOURCES, thumb, type ModInfo, type Release, type Report } from "../api";
-import { Art, Button, Category, Empty, Fav, Findings, Get, Link, useStore, verdictText, VodkaTag } from "../ui";
+import { byFeatured } from "./Discover";
+import { Art, Button, Category, Empty, Fav, Findings, Get, Link, ModCard, Tabs, useStore, verdictLook, verdictText, VodkaTag } from "../ui";
 
 const RAW: Record<string, (r: string) => string> = {
   github: (r) => `https://raw.githubusercontent.com/${r}/HEAD/`,
@@ -54,6 +55,7 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
   const [tag, setTag] = useState("");
   const [about, setAbout] = useState<string | null>(null);
   const [report, setReport] = useState<Report | null>(null);
+  const [view, setView] = useState("about");
 
   useEffect(() => {
     if (!repo) return setRels([]);
@@ -79,6 +81,10 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
     );
   const rel = rels?.find((r) => r.tag === tag);
   const busy = !!s.jobs[uid];
+  const rest = (s.catalogue?.mods ?? []).filter((m) => m.uid !== uid).sort(byFeatured);
+  const author = mod.author ? rest.filter((m) => m.author === mod.author).slice(0, 3) : [];
+  const alike = ["other", "unsorted"].includes(mod.category) ? [] : rest.filter((m) => m.category === mod.category && !author.includes(m)).slice(0, 3);
+  const watch = report?.findings.filter((f) => f.level === "warn" || f.level === "block").length;
 
   return (
     <div className="details">
@@ -97,16 +103,91 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
             <Fav mod={mod} />
           </div>
           {report && (
-            <p className={`health ${report.verdict}`}>
-              <span className={`dot ${{ green: "ok", yellow: "warn", red: "bad" }[report.verdict]}`} />
+            <p className={`health ${report.verdict} ${verdictLook(report)}`}>
+              <span className={`dot ${verdictLook(report)}`} />
               {verdictText(report)}
             </p>
           )}
         </div>
       </div>
+      <Tabs
+        label="About this mod"
+        value={view}
+        onChange={setView}
+        items={[
+          ["about", "Description"],
+          ["versions", "Versions and files"],
+          ["checks", "Checks", watch],
+        ]}
+      />
       <div className="split">
         <section className="panel">
-          {about === null && repo ? (
+          {view === "versions" ? (
+            relError ? (
+              <p className="bad-text">{relError}</p>
+            ) : !rels ? (
+              <p className="soft">Looking up versions.</p>
+            ) : !rel ? (
+              <p className="soft">{repo ? "No releases." : "Its files are on the mod's own page."}</p>
+            ) : (
+              <>
+                <div className="bar">
+                  <select value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Version">
+                    {rels.map((r) => (
+                      <option key={r.tag} value={r.tag}>
+                        {r.tag}
+                        {r.prerelease ? " (test version)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <small>Released {day(rel.at)}</small>
+                </div>
+                <ul className="assets">
+                  {rel.assets.map((a) => (
+                    <li key={a.name} className={a.unusable ? "off" : ""}>
+                      <div>
+                        <b className="path">{a.name}</b>
+                        <small>{[a.size ? size(a.size) : "", a.unusable ?? ""].filter(Boolean).join(". ")}</small>
+                      </div>
+                      {!a.unusable && (
+                        <Button
+                          disabled={busy || !s.boot.runner}
+                          onClick={() => s.install({ key: uid, name: mod.name, tag: rel.tag, asset: a.name })}
+                        >
+                          Install
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {rel.notes && (
+                  <>
+                    <h2>What changed</h2>
+                    <Text body={rel.notes} mod={mod} />
+                  </>
+                )}
+              </>
+            )
+          ) : view === "checks" ? (
+            <>
+              {report ? <Findings list={report.findings} /> : <p className="soft">Checking.</p>}
+              {mod.works.length > 0 && (
+                <>
+                  <h2>Test results</h2>
+                  <dl className="facts">
+                    {mod.works.map((w) => (
+                      <div key={w.build}>
+                        <dt>{w.name || w.build}</dt>
+                        <dd>
+                          {w.yes} of {w.n} say it works
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </>
+              )}
+            </>
+          ) : about === null && repo ? (
             <p className="soft">Loading the description.</p>
           ) : about ? (
             <Text body={about} mod={mod} />
@@ -129,73 +210,6 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
             {listed && <VodkaTag word={listed.vodka} />}
             {mod.archived && <span className="tag">No longer maintained</span>}
           </div>
-          {mod.works.length > 0 && (
-            <details>
-              <summary>Test results</summary>
-              <dl className="facts">
-                {mod.works.map((w) => (
-                  <div key={w.build}>
-                    <dt>{w.name || w.build}</dt>
-                    <dd>
-                      {w.yes} of {w.n} say it works
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </details>
-          )}
-          {report && (
-            <details>
-              <summary>Checks before download</summary>
-              <Findings list={report.findings} />
-            </details>
-          )}
-          <details>
-            <summary>Versions and files</summary>
-            {relError ? (
-              <p className="bad-text">{relError}</p>
-            ) : !rels ? (
-              <p className="soft">Looking up versions.</p>
-            ) : !rel ? (
-              <p className="soft">No releases.</p>
-            ) : (
-              <>
-                <select value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Version">
-                  {rels.map((r) => (
-                    <option key={r.tag} value={r.tag}>
-                      {r.tag}
-                      {r.prerelease ? " (test version)" : ""}
-                    </option>
-                  ))}
-                </select>
-                <ul className="assets">
-                  {rel.assets.map((a) => (
-                    <li key={a.name} className={a.unusable ? "off" : ""}>
-                      <div>
-                        <b className="path">{a.name}</b>
-                        <small>{[a.size ? size(a.size) : "", a.unusable ?? ""].filter(Boolean).join(". ")}</small>
-                      </div>
-                      {!a.unusable && (
-                        <Button
-                          disabled={busy || !s.boot.runner}
-                          onClick={() => s.install({ key: uid, name: mod.name, tag: rel.tag, asset: a.name })}
-                        >
-                          Install
-                        </Button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-                <small>Released {day(rel.at)}</small>
-                {rel.notes && (
-                  <details>
-                    <summary>What changed</summary>
-                    <Text body={rel.notes} mod={mod} />
-                  </details>
-                )}
-              </>
-            )}
-          </details>
           <div className="row">
             {mod.page && (
               <Button icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(mod.page))}>
@@ -224,6 +238,19 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
           </div>
         </aside>
       </div>
+      {[[`More by ${mod.author}`, author] as const, ["Similar mods", alike] as const].map(
+        ([title, list]) =>
+          list.length > 0 && (
+            <section key={title}>
+              <h2>{title}</h2>
+              <div className="grid">
+                {list.map((m) => (
+                  <ModCard key={m.uid} mod={m} />
+                ))}
+              </div>
+            </section>
+          ),
+      )}
     </div>
   );
 }

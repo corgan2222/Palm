@@ -22,7 +22,14 @@ export type Store = {
   setPalmUpdate: (v: string | null) => void;
   items: Item[];
   page: Page;
-  go: (p: Page) => void;
+  /** Open a page, on one of its tabs when named. */
+  go: (p: Page, view?: string) => void;
+  /** The tab last used on each page. */
+  views: Partial<Record<Page, string>>;
+  setView: (p: Page, view: string) => void;
+  /** Start the game, open the launcher, or ask for one when none is known. */
+  playGame: () => void;
+  starting: boolean;
   openMod: (uid: string) => void;
   jobs: Record<string, Job>;
   install: (t: Target) => void;
@@ -66,6 +73,23 @@ export function Switch({ on, label, onChange, disabled }: { on: boolean; label: 
   );
 }
 
+/** The one tab bar used on every page. A count of zero is not shown. */
+export function Tabs({ label, value, onChange, items }: { label: string; value: string; onChange: (id: string) => void; items: [id: string, name: string, count?: number][] }) {
+  return (
+    <div className="tabs" role="group" aria-label={label}>
+      {items.map(([id, name, count]) => (
+        <button key={id} type="button" aria-pressed={id === value} onClick={() => onChange(id)}>
+          {name}
+          {!!count && <i>{count}</i>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export const playLabel = (b: Boot) =>
+  b.runner?.running ? "Playing" : !b.launcher ? "Choose your launcher" : b.launcher.direct ? "Play" : `Open ${b.launcher.name}`;
+
 const PHASE: Record<Job["phase"], string> = {
   start: "Starting",
   download: "Downloading",
@@ -107,7 +131,7 @@ export function Get({ mod, big }: { mod: Pick<ModInfo, "uid" | "name">; big?: bo
       onClick={() => {
         if (s.boot.runner) return s.install({ key: mod.uid, name: mod.name });
         s.toast("Set your Vodka folder first, so Palm knows where to install mods.", true);
-        s.go("settings");
+        s.go("settings", "folders");
       }}
     >
       <Download size={big ? 18 : 15} />
@@ -180,9 +204,22 @@ const BASIS = {
   none: "No information",
 } as const;
 
-export const verdictText = (r: Report) =>
-  r.verdict === "red" ? "Conflict found" : r.verdict === "yellow" ? "Potential issues" : "No known conflicts";
+/** Finding nothing wrong is not the same as working, so only testers' word turns this green. */
+const proven = (r: Report) => r.findings.some((f) => f.level === "pass" && f.basis === "testers");
 
+export const verdictText = (r: Report) =>
+  r.verdict === "red"
+    ? "Conflict found"
+    : r.verdict === "yellow"
+      ? "Potential issues"
+      : proven(r)
+        ? "Works for testers, no known conflicts"
+        : "No conflicts found, but not proven on Vodka";
+
+export const verdictLook = (r: Report) => (r.verdict === "red" ? "bad" : r.verdict === "yellow" ? "warn" : proven(r) ? "ok" : "unsure");
+
+/** Installed mods that were last known to work with another game version. */
+export const gameMoved = (i: Installed) => i.health.findings.some((f) => f.fix === "seen");
 export function Findings({ list }: { list: Finding[] }) {
   return (
     <ul className="findings">
@@ -232,7 +269,8 @@ export function Modal({ title, onClose, locked, wide, children, foot }: { title:
   useEffect(() => {
     const d = ref.current!;
     if (!d.open) d.showModal();
-    d.focus(); // otherwise the close button starts out highlighted
+    // The field to type in, or the dialog itself; otherwise the close button starts out highlighted.
+    (d.querySelector<HTMLElement>("[data-focus]") ?? d).focus();
     return () => d.close();
   }, []);
   return (
@@ -310,11 +348,15 @@ export function Fav({ mod }: { mod: Pick<ModInfo, "uid" | "name"> }) {
   );
 }
 
+/** First listed within the last week. */
+export const isNew = (m: Listed) => !!m.listed && Date.now() - Date.parse(m.listed) < 7 * 86400_000;
+
 export function ModCard({ mod }: { mod: Listed }) {
   const s = useStore();
   return (
     <article className="card">
       <Art mod={mod} />
+      {isNew(mod) && <span className="new">New</span>}
       <Fav mod={mod} />
       <div className="info">
         <Category id={mod.category} />

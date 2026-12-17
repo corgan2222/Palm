@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link2, RefreshCw, Search, X } from "lucide-react";
 import { ago, api, CATEGORIES, type Listed } from "../api";
-import { Button, Empty, Ghosts, Modal, ModCard, useStore } from "../ui";
+import { Button, Empty, Ghosts, isNew, Modal, ModCard, Tabs, useStore } from "../ui";
 
 const proof = (m: Listed) => ({ works: 6, early: 3, author: 2, none: 1, mixed: 0, broken: -6 })[m.vodka.kind];
 const score = (m: Listed) => (m.image ? 8 : 0) + proof(m) + Math.log2(1 + m.stars + m.likes * 2 + m.vodka.yes);
@@ -9,6 +9,7 @@ export const byFeatured = (a: Listed, b: Listed) => score(b) - score(a);
 
 const SORTS: Record<string, [string, (a: Listed, b: Listed) => number]> = {
   featured: ["Featured", byFeatured],
+  popular: ["Most liked", (a, b) => b.stars + b.likes - (a.stars + a.likes)],
   updated: ["Recently updated", (a, b) => (b.updated ?? "").localeCompare(a.updated ?? "")],
   listed: ["Newest", (a, b) => (b.listed ?? "").localeCompare(a.listed ?? "")],
   name: ["Name", (a, b) => a.name.localeCompare(b.name)],
@@ -16,7 +17,9 @@ const SORTS: Record<string, [string, (a: Listed, b: Listed) => number]> = {
 const group = (c: string) => (c === "unsorted" ? "other" : c);
 
 // Kept while the app runs, so going back from a mod lands on the same list.
-const kept = { q: "", cat: "", sort: "featured", works: false, saved: false };
+const kept = { q: "", cat: "", sort: "featured", works: false, saved: false, fresh: false, hide: false };
+/** Open Discover on one filter alone. */
+export const showOnly = (f: "saved" | "fresh") => Object.assign(kept, { q: "", cat: "", works: false, saved: false, fresh: false, hide: false, [f]: true });
 
 export function Discover() {
   const s = useStore();
@@ -25,28 +28,41 @@ export function Discover() {
   const [sort, setSort] = useState(kept.sort);
   const [works, setWorks] = useState(kept.works);
   const [saved, setSaved] = useState(kept.saved);
+  const [fresh, setFresh] = useState(kept.fresh);
+  const [hide, setHide] = useState(kept.hide);
   const [adding, setAdding] = useState(false);
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
-  Object.assign(kept, { q, cat, sort, works, saved });
+  Object.assign(kept, { q, cat, sort, works, saved, fresh, hide });
 
   const favs = s.boot.settings.favourites;
   const all = useMemo(() => s.catalogue?.mods ?? [], [s.catalogue]);
-  const shown = useMemo(() => {
+  // Every filter except the type, so each type's count says what choosing it would show.
+  const matching = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const here = new Set(s.installed.map((i) => i.record.info.uid));
     return all
-      .filter((m) => !cat || group(m.category) === cat)
       .filter((m) => !works || m.vodka.kind === "works")
       .filter((m) => !saved || favs.includes(m.uid))
+      .filter((m) => !fresh || isNew(m))
+      .filter((m) => !hide || !here.has(m.uid))
       .filter((m) => words.every((w) => `${m.name} ${m.summary} ${m.author}`.toLowerCase().includes(w)))
       .sort(SORTS[sort][1]);
-  }, [all, q, cat, sort, works, saved, favs]);
+  }, [all, q, sort, works, saved, fresh, hide, favs, s.installed]);
+  const shown = matching.filter((m) => !cat || group(m.category) === cat);
   const cats = Object.keys(CATEGORIES).filter((c) => c !== "unsorted" && all.some((m) => group(m.category) === c));
-  const reset = () => {
+  const filters: [name: string, on: boolean, set: (v: boolean) => void, title: string][] = [
+    ["New this week", fresh, setFresh, "First listed in the last seven days"],
+    ["Proven on Vodka", works, setWorks, "At least three testers, three in four say it works"],
+    ["Saved", saved, setSaved, "Mods you marked with the heart"],
+    ["Hide installed", hide, setHide, "Leave out mods you already have"],
+  ];  const reset = () => {
     setQ("");
     setCat("");
     setWorks(false);
     setSaved(false);
+    setFresh(false);
+    setHide(false);
   };
 
   const add = async () => {
@@ -86,18 +102,23 @@ export function Discover() {
           <RefreshCw size={18} className={s.loading ? "spin" : ""} />
         </button>
       </div>
+      <Tabs
+        label="Type of mod"
+        value={cat}
+        onChange={setCat}
+        items={["", ...cats].map((c) => [c, c ? CATEGORIES[c] : "All", c ? matching.filter((m) => group(m.category) === c).length : matching.length])}
+      />
       <div className="chips" role="group" aria-label="Filters">
-        {["", ...cats].map((c) => (
-          <button key={c} type="button" aria-pressed={cat === c} onClick={() => setCat(c)}>
-            {c ? CATEGORIES[c] : "All"}
+        {filters.map(([name, on, set, title]) => (
+          <button key={name} type="button" aria-pressed={on} title={title} onClick={() => set(!on)}>
+            {name}
           </button>
         ))}
-        <button type="button" className="apart" aria-pressed={saved} onClick={() => setSaved(!saved)} title="Mods you marked with the heart">
-          Saved
-        </button>
-        <button type="button" aria-pressed={works} onClick={() => setWorks(!works)} title="At least three testers, three in four say it works">
-          Proven on Vodka
-        </button>
+        {(q || cat || filters.some((f) => f[1])) && (
+          <Button kind="quiet" onClick={reset}>
+            Clear filters
+          </Button>
+        )}
       </div>
       {s.catalogue?.sources
         .filter((x) => x.error || x.stale)
@@ -136,7 +157,7 @@ export function Discover() {
         >
           <label className="field">
             Repository address
-            <input autoFocus value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://github.com/author/mod" />
+            <input data-focus value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://github.com/author/mod" />
           </label>
           <p className="soft">Nobody has reviewed mods you add yourself. Only add ones you trust.</p>
         </Modal>

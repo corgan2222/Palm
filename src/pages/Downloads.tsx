@@ -1,6 +1,6 @@
 import { FolderOpen, Pause, Play, RotateCcw, X } from "lucide-react";
 import { ago, api, size, type Item } from "../api";
-import { Art, Button, Empty, Head, useStore } from "../ui";
+import { Art, Button, Empty, Head, Tabs, useStore } from "../ui";
 
 function left(i: Item) {
   if (!i.speed || !i.size) return "";
@@ -77,43 +77,65 @@ function Row({ i }: { i: Item }) {
 
 export function Downloads() {
   const s = useStore();
-  const now = s.items.filter((i) => i.state !== "done");
-  const done = s.items.filter((i) => i.state === "done");
+  const view = s.views.downloads ?? "all";
+  const parts: [id: string, name: string, list: Item[]][] = [
+    ["active", "In progress", s.items.filter((i) => i.state !== "done" && i.state !== "failed")],
+    ["failed", "Failed", s.items.filter((i) => i.state === "failed")],
+    ["done", "Finished", s.items.filter((i) => i.state === "done")],
+  ];
+  const [active, failed, done] = parts.map((p) => p[2]);
+  const going = active.filter((i) => i.state !== "paused");
+  const paused = active.filter((i) => i.state === "paused");
+  const shown = parts.filter(([id, , list]) => list.length && (view === "all" || view === id));
+  const each = (list: Item[], a: "start" | "pause") => void s.attempt(() => Promise.all(list.map((i) => api.downloadAction(i.id, a))));
   return (
     <>
       <Head title="Downloads">
+        {going.length > 1 && (
+          <Button icon={<Pause size={15} />} onClick={() => each(going, "pause")}>
+            Pause all
+          </Button>
+        )}
+        {paused.length > 1 && (
+          <Button icon={<Play size={15} />} onClick={() => each(paused, "start")}>
+            Resume all
+          </Button>
+        )}
+        {failed.length > 1 && (
+          <Button icon={<RotateCcw size={15} />} onClick={() => each(failed, "start")}>
+            Retry all
+          </Button>
+        )}
+        {done.length > 0 && <Button onClick={() => void s.attempt(() => api.downloadAction("", "clear"))}>Clear finished</Button>}
         <Button icon={<FolderOpen size={16} />} onClick={() => void s.attempt(() => api.reveal(s.boot.settings.downloadDir))}>
           Open folder
         </Button>
-        {done.length > 0 && <Button onClick={() => void s.attempt(() => api.downloadAction("", "clear"))}>Clear finished</Button>}
       </Head>
-      {!s.items.length && (
+      <Tabs
+        label="Show"
+        value={view}
+        onChange={(v) => s.setView("downloads", v)}
+        items={[["all", "All", s.items.length], ...parts.map(([id, name, list]) => [id, name, list.length] as [string, string, number])]}
+      />
+      {!s.items.length ? (
         <Empty title="No downloads" text="Anything Palm downloads shows up here.">
           <Button kind="main" onClick={() => s.go("discover")}>
             Discover mods
           </Button>
         </Empty>
+      ) : (
+        !shown.length && <Empty title="Nothing here" text="No download is in this state." />
       )}
-      {now.length > 0 && (
-        <section>
-          <h2>In progress</h2>
+      {shown.map(([id, name, list]) => (
+        <section key={id}>
+          {view === "all" && <h2>{name}</h2>}
           <ul className="mods">
-            {now.map((i) => (
+            {list.map((i) => (
               <Row key={i.id} i={i} />
             ))}
           </ul>
         </section>
-      )}
-      {done.length > 0 && (
-        <section>
-          <h2>Finished</h2>
-          <ul className="mods">
-            {done.map((i) => (
-              <Row key={i.id} i={i} />
-            ))}
-          </ul>
-        </section>
-      )}
+      ))}
     </>
   );
 }

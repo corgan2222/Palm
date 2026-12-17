@@ -61,6 +61,8 @@ pub struct Settings {
     pub save_copies: bool,
     /// Mods saved for later, by uid.
     pub favourites: Vec<String>,
+    /// The user's own notes on mods, by uid.
+    pub notes: BTreeMap<String, String>,
     /// Time of the last crash report the user dismissed.
     pub seen_crash: u64,
 }
@@ -86,6 +88,7 @@ impl Default for Settings {
             launcher_exe: None,
             save_copies: true,
             favourites: vec![],
+            notes: BTreeMap::new(),
             seen_crash: 0,
         }
     }
@@ -193,7 +196,7 @@ impl App {
     fn with_env<T>(&self, f: impl FnOnce(&Env) -> Result<T>) -> Result<T> {
         let (runner, build, records) = (self.runner()?, self.game_build(), self.library.load()?);
         let found = runner.as_ref().map(runner::scan).unwrap_or_default();
-        f(&Env { runner: runner.as_ref(), game_build: build.as_deref(), records: &records, found: &found })
+        f(&Env::new(runner.as_ref(), build.as_deref(), &records, &found))
     }
     /// Discover promises mods that install, so a release that cannot leaves the list.
     fn take_off_list(&self, uid: &str, version: Option<String>) -> Result<()> {
@@ -731,6 +734,7 @@ async fn install(app: AppHandle, token: String, accepted: bool) -> Res<Record> {
                 version: review.version,
                 asset: review.asset,
                 report: review.report,
+                game_build: s.game_build(),
             },
             &tell,
         )?;
@@ -758,6 +762,12 @@ pub struct InstalledMod {
 
 #[tauri::command(async)]
 fn installed(s: Tauri<App>) -> Res<Vec<InstalledMod>> {
+    // Mods without a noted game version get the present one. Skipped while files are being changed.
+    if let (Some(build), Ok(_one)) = (s.game_build(), s.busy.try_lock())
+        && let Err(e) = s.library.note_build(&build, None)
+    {
+        say(&s.data, &format!("Could not note the game version: {e:#}"));
+    }
     let make = |env: &Env| {
         // Test results move on after install, so use the current listing where there is one.
         let now = lock(&s.catalogue);
@@ -775,8 +785,18 @@ fn installed(s: Tauri<App>) -> Res<Vec<InstalledMod>> {
     };
     // A missing Vodka folder must not hide the list.
     s.with_env(make)
-        .or_else(|_| make(&Env { runner: None, game_build: None, records: &s.library.load()?, found: &[] }))
+        .or_else(|_| make(&Env::new(None, None, &s.library.load()?, &[])))
         .map_err(text)
+}
+
+/// The user says these mods still work after the game changed.
+#[tauri::command]
+async fn still_works(app: AppHandle, ids: Vec<String>) -> Res<()> {
+    work(app, "Noting the game version", move |s| {
+        let build = s.game_build().context("Palm cannot read your game version")?;
+        s.library.note_build(&build, Some(&ids))
+    })
+    .await
 }
 
 #[tauri::command(async)]
@@ -1079,29 +1099,12 @@ fn last_crash(s: Tauri<App>) -> Res<Option<CrashInfo>> {
     .map_err(text)
 }
 
-/// Text files with a mod's options: its own, or ones it made beside itself.
-fn option_files(rec: &Record) -> Vec<PathBuf> {
-    let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-    let stem = |p: &Path| p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
-    let opts = |p: &Path| library::is_settings(p) && !name(p).ends_with(".txt") && name(p) != "mod.json" && name(p) != "vise-bundle.json";
-    let mut out: Vec<PathBuf> = rec.files.iter().filter(|f| !f.game && opts(&f.path) && f.path.is_file()).map(|f| f.path.clone()).collect();
-    for f in rec.files.iter().filter(|f| f.slot.is_some()) {
-        for e in f.path.parent().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten() {
-            let p = e.path();
-            if p.is_file() && opts(&p) && stem(&p) == stem(&f.path) && !out.iter().any(|o| name(o) == name(&p)) {
-                out.push(p);
-            }
-        }
-    }
-    out
-}
-
 const OPTIONS_MOST: u64 = 512 << 10;
 
 impl App {
     fn option_file(&self, id: &str, path: &Path) -> Result<String> {
         let rec = self.library.load()?.into_iter().find(|r| r.id == id).context("This mod is no longer installed")?;
-        ensure!(option_files(&rec).iter().any(|p| p == path), "That is not a settings file of this mod");
+        ensure!(library::option_files(&rec).iter().any(|p| p == path), "That is not a settings file of this mod");
         ensure!(fs::metadata(path)?.len() <= OPTIONS_MOST, "This file is too large to edit in Palm");
         fs::read_to_string(path).context("Palm can only edit plain UTF-8 text")
     }
@@ -1110,7 +1113,7 @@ impl App {
 #[tauri::command(async)]
 fn options_list(s: Tauri<App>, id: String) -> Res<Vec<PathBuf>> {
     let rec = s.library.load().map_err(text)?.into_iter().find(|r| r.id == id);
-    Ok(rec.map(|r| option_files(&r)).unwrap_or_default())
+    Ok(rec.map(|r| library::option_files(&r)).unwrap_or_default())
 }
 
 #[tauri::command(async)]
@@ -1375,7 +1378,7 @@ pub fn run() {
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![
             boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
-            download, list_downloads, download_action, prepare, choose, discard, install, installed, uninstall_preview,
+            download, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
             uninstall, set_enabled, check_updates, mod_files, toggle_file, toggle_vise, adopt, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,

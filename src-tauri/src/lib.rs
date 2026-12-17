@@ -6,6 +6,7 @@ pub mod defender;
 pub mod detect;
 pub mod downloads;
 pub mod fsx;
+pub mod keys;
 pub mod library;
 pub mod net;
 pub mod pe;

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Check, Compass, Download, House, Layers, Minus, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
-import { api, type Boot, type Catalogue, type Installed, type Item, type Updates } from "./api";
+import { Check, Compass, Download, House, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
+import { api, MOD_FILES, pickLauncher, type Boot, type Catalogue, type Installed, type Item, type Updates } from "./api";
 import { useInstaller } from "./install";
 import { play, setSounds } from "./sound";
-import { Ctx, type Page, type Store } from "./ui";
+import { Button, Ctx, playLabel, type Page, type Store } from "./ui";
 import logo from "./logo.svg";
 import { Home } from "./pages/Home";
 import { Discover } from "./pages/Discover";
@@ -15,6 +15,7 @@ import { Downloads } from "./pages/Downloads";
 import { SettingsPage } from "./pages/Settings";
 import { Setup } from "./pages/Setup";
 import { AskDialog } from "./pages/Ask";
+import { Finder } from "./pages/Finder";
 
 const NAV: [Page, string, typeof House][] = [
   ["home", "Home", House],
@@ -51,7 +52,13 @@ export function App() {
   const [updates, setUpdates] = useState<Updates | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [page, setPage] = useState<Page>("home");
-  const [mod, setMod] = useState<string | null>(null);
+  // The mods opened one from another, so Back goes to the one before.
+  const [trail, setTrail] = useState<string[]>([]);
+  const mod = trail.at(-1) ?? null;
+  const [views, setViews] = useState<Store["views"]>({});
+  const [finding, setFinding] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [tick, setTick] = useState(0);
   const [toasts, setToasts] = useState<{ id: number; text: string; bad?: boolean; leaving?: boolean }[]>([]);
   const [palmUpdate, setPalmUpdate] = useState<string | null>(null);
@@ -181,6 +188,23 @@ export function App() {
 
   useEffect(() => void main.current?.scrollTo(0, 0), [page, mod]);
 
+  const playGame = useCallback(async () => {
+    if (!boot) return;
+    const { launcher, settings } = boot;
+    if (!launcher) {
+      const p = await pickLauncher();
+      if (p) await attempt(async () => setBoot(await api.saveSettings({ ...settings, launcherExe: p })), "Launcher set");
+      return;
+    }
+    setStarting(true);
+    const ok = await attempt(api.startGame, launcher.direct ? "Starting the game" : `Opening ${launcher.name}. Press Play there.`);
+    // The launcher needs a moment before anything can be seen of it.
+    setTimeout(() => {
+      setStarting(false);
+      void reload();
+    }, ok ? 6000 : 0);
+  }, [boot, attempt, reload]);
+
   const store = useMemo<Store | null>(
     () =>
       boot && {
@@ -194,14 +218,59 @@ export function App() {
             toast(u.errors.length ? `Could not check: ${u.errors.join("; ")}` : n ? `${n} ${n === 1 ? "update" : "updates"} available` : "No updates found", u.errors.length > 0);
           });
         },
-        go: (p) => {
-          setMod(null);
+        views,
+        setView: (p, v) => setViews((all) => ({ ...all, [p]: v })),
+        go: (p, v) => {
+          setTrail([]);
           setPage(p);
+          if (v) setViews((all) => ({ ...all, [p]: v }));
         },
-        openMod: setMod,
+        openMod: (uid) => setTrail((t) => (t.at(-1) === uid ? t : [...t, uid])),
+        playGame: () => void playGame(),
+        starting,
       },
-    [boot, catalogue, loading, refreshCatalogue, installed, updates, reload, tick, items, page, jobs, install, toast, attempt],
+    [views, playGame, starting, boot, catalogue, loading, refreshCatalogue, installed, updates, reload, tick, items, page, jobs, install, toast, attempt],
   );
+
+  // Read through a ref, so the listeners below are set up once.
+  const now = useRef(store);
+  now.current = store;
+  useEffect(() => {
+    const ready = () => now.current?.boot.settings.onboarded && !document.querySelector("dialog[open]");
+    const key = (e: KeyboardEvent) => {
+      if (e.altKey && e.key === "ArrowLeft") return ready() && setTrail((t) => t.slice(0, -1));
+      if (!e.ctrlKey || e.altKey || e.shiftKey) return;
+      const k = e.key.toLowerCase();
+      const to = NAV[Number(k) - 1];
+      if (k !== "k" && k !== "f" && !to) return;
+      e.preventDefault();
+      if (!ready()) return;
+      const box = document.querySelector<HTMLInputElement>("main .search input");
+      if (to) now.current!.go(to[0]);
+      else if (k === "f" && box) box.select();
+      else setFinding(true);
+    };
+    document.addEventListener("keydown", key);
+    const off = getCurrentWindow().onDragDropEvent(({ payload: p }) => {
+      if (p.type === "over") return;
+      setDragging(p.type === "enter" && !!ready());
+      const s = now.current;
+      if (p.type !== "drop" || !s || !ready()) return;
+      const name = (f: string) => f.replace(/^.*[\\/]/, "");
+      const good = p.paths.filter((f) => MOD_FILES.includes(f.split(".").at(-1)!.toLowerCase()));
+      if (!good.length) return s.toast(`Drop a mod file: ${MOD_FILES.join(", ")}`, true);
+      if (!s.boot.runner) {
+        s.toast("Set your Vodka folder first, so Palm knows where to install mods.", true);
+        return s.go("settings", "folders");
+      }
+      s.go("installed", "all");
+      good.forEach((f) => s.install({ key: f, name: name(f), from: { file: f } }));
+    });
+    return () => {
+      document.removeEventListener("keydown", key);
+      void off.then((f) => f());
+    };
+  }, []);
 
   if (fatal) return <div className="fatal">Palm could not start: {fatal}</div>;
   if (!store || !boot) return <Titlebar />;
@@ -231,11 +300,22 @@ export function App() {
                 {!!count[id] && <i aria-label={`${count[id]} waiting`}>{count[id]}</i>}
               </button>
             ))}
+            <button type="button" onClick={() => setFinding(true)}>
+              <Search size={19} />
+              <span>Search</span>
+              <kbd>Ctrl K</kbd>
+            </button>
+            <div className="push" />
             {palmUpdate && !updating && (
               <button type="button" className="fresh" onClick={() => void updatePalm()}>
                 <Download size={19} />
                 <span>Update to {palmUpdate}</span>
               </button>
+            )}
+            {boot.runner && (page !== "home" || mod) && (
+              <Button kind="main" icon={<Play size={15} fill="currentColor" />} busy={starting} disabled={boot.runner.running} onClick={store.playGame}>
+                <span>{playLabel(boot)}</span>
+              </Button>
             )}
             <div className="status">
               <span className={`dot ${boot.runner ? (boot.runner.running ? "warn" : "ok") : "bad"}`} />
@@ -244,7 +324,7 @@ export function App() {
           </nav>
           <main ref={main} key={mod ?? page}>
             {mod ? (
-              <Details uid={mod} onBack={() => setMod(null)} />
+              <Details uid={mod} onBack={() => setTrail((t) => t.slice(0, -1))} />
             ) : page === "home" ? (
               <Home />
             ) : page === "discover" ? (
@@ -260,6 +340,14 @@ export function App() {
         </div>
       )}
       {ask && <AskDialog key={ask.review?.token ?? ask.uid} ask={ask} />}
+      {finding && <Finder onClose={() => setFinding(false)} />}
+      {dragging && (
+        <div className="drop" role="status">
+          <Download size={40} />
+          <b>Drop to install</b>
+          <small>Palm checks the file first.</small>
+        </div>
+      )}
       {updating && (
         <div className="updating" role="status">
           <img src={logo} alt="" width={84} height={84} />

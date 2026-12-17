@@ -37,6 +37,10 @@ pub struct Record {
     pub framework: Option<String>,
     pub manifest_id: Option<String>,
     pub needs: Vec<String>,
+    /// Game versions the author names, with where that was read.
+    pub builds: Option<(Vec<String>, String)>,
+    /// The game version it was last known to be used with.
+    pub seen_build: Option<String>,
     /// Was already in the folder; Palm only started keeping track of it.
     pub adopted: bool,
     pub report: Option<Report>,
@@ -138,6 +142,23 @@ pub fn is_settings(p: &Path) -> bool {
     p.extension().is_some_and(|e| ["ini", "toml", "json", "cfg", "conf", "txt", "xml", "yaml", "yml"].iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
+/// Text files with a mod's options: its own, or ones it made beside itself.
+pub fn option_files(rec: &Record) -> Vec<PathBuf> {
+    let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    let stem = |p: &Path| p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+    let opts = |p: &Path| is_settings(p) && !name(p).ends_with(".txt") && name(p) != "mod.json" && name(p) != "vise-bundle.json";
+    let mut out: Vec<PathBuf> = rec.files.iter().filter(|f| !f.game && opts(&f.path) && f.path.is_file()).map(|f| f.path.clone()).collect();
+    for f in rec.files.iter().filter(|f| f.slot.is_some()) {
+        for e in f.path.parent().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_file() && opts(&p) && stem(&p) == stem(&f.path) && !out.iter().any(|o| name(o) == name(&p)) {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
 fn new_id() -> String {
     use std::sync::atomic::{AtomicU32, Ordering};
     static N: AtomicU32 = AtomicU32::new(0);
@@ -200,6 +221,7 @@ pub struct Install<'a> {
     pub version: Option<String>,
     pub asset: String,
     pub report: Report,
+    pub game_build: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -329,6 +351,8 @@ impl Library {
             framework: job.plan.framework.clone(),
             manifest_id: job.plan.manifest_id.clone(),
             needs: need_names(job.plan),
+            builds: job.plan.needs.builds.clone(),
+            seen_build: job.game_build,
             adopted: false,
             report: Some(job.report),
         };
@@ -472,12 +496,27 @@ impl Library {
             framework: None,
             manifest_id: None,
             needs: if found.slot == Slot::Native { vec![] } else { vec!["vise".into()] },
+            builds: None,
+            seen_build: None,
             adopted: true,
             report: None,
         };
         records.push(rec.clone());
         self.save(&records)?;
         Ok(rec)
+    }
+
+    /// Note the game version mods are used with: for these mods, or for all that have none yet.
+    pub fn note_build(&self, build: &str, ids: Option<&[String]>) -> Result<()> {
+        let mut records = self.load()?;
+        let mut changed = false;
+        for r in &mut records {
+            if ids.map_or(r.seen_build.is_none(), |ids| ids.contains(&r.id)) {
+                r.seen_build = Some(build.into());
+                changed = true;
+            }
+        }
+        if changed { self.save(&records) } else { Ok(()) }
     }
 
     /// Undo an update or an uninstall from its backup set.
@@ -615,7 +654,7 @@ mod tests {
             share_hook(&mut plan, &stage, &r, &self.lib.load()?, uid)?;
             let info = ModInfo { uid: uid.into(), name: uid.into(), ..Default::default() };
             self.lib.install(
-                Install { runner: &r, game: Some(&game), stage: &stage, plan: &plan, info: &info, version: None, asset: "a.zip".into(), report: Report::default() },
+                Install { runner: &r, game: Some(&game), stage: &stage, plan: &plan, info: &info, version: None, asset: "a.zip".into(), report: Report::default(), game_build: Some("1.0.2.1".into()) },
                 &|_, _, _| {},
             )
         }

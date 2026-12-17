@@ -1,13 +1,17 @@
 //! Compatibility report. Every finding says how Palm knows it, and "nothing found" is
 //! never turned into "works": unknowns are listed beside the checks that passed.
 
-use std::path::{Path, PathBuf};
+use std::{
+    cell::OnceCell,
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    fsx,
-    library::Record,
+    fsx, keys,
+    library::{self, Record, State},
     plan::{Plan, Root, cmp_version},
     policy,
     runner::{FoundMod, Runner, Slot},
@@ -49,7 +53,7 @@ pub struct Finding {
     pub files: Vec<String>,
     pub mods: Vec<String>,
     pub basis: Basis,
-    /// `vise` when installing VISE would settle it.
+    /// `vise` when installing VISE would settle it, `seen` when the user can confirm it works.
     pub fix: Option<String>,
 }
 
@@ -71,6 +75,7 @@ pub struct Report {
 const NOT_INSTALLABLE: &str = "Palm cannot install this download";
 const FOR_VIPER: &str = "Made for VIper";
 const WRONG_SYSTEM: &str = "Built for the wrong system";
+const GAME_MOVED: &str = "Your game version changed";
 const REPLACES_GAME: &str = "Replaces game files";
 
 impl Report {
@@ -125,11 +130,39 @@ pub enum Integrity {
     Local,
 }
 
+/// Hotkeys per installed mod, by record id.
+type Keys = HashMap<String, Vec<String>>;
+
 pub struct Env<'a> {
     pub runner: Option<&'a Runner>,
     pub game_build: Option<&'a str>,
     pub records: &'a [Record],
     pub found: &'a [FoundMod],
+    keys: OnceCell<Keys>,
+}
+
+impl<'a> Env<'a> {
+    pub fn new(runner: Option<&'a Runner>, game_build: Option<&'a str>, records: &'a [Record], found: &'a [FoundMod]) -> Self {
+        Self { runner, game_build, records, found, keys: OnceCell::new() }
+    }
+    /// Other mods that are switched on in this Vodka folder. Ones that are off cannot clash.
+    fn active(&self, uid: &str) -> impl Iterator<Item = &'a Record> {
+        let (records, runner, uid) = (self.records, self.runner, uid.to_string());
+        records
+            .iter()
+            .filter(move |r| r.info.uid != uid && r.state() != State::Off && runner.is_none_or(|x| crate::runner::same_path(&x.dir, &r.runner_dir)))
+    }
+    /// Read once, and only when a check needs them.
+    fn keys(&self) -> &Keys {
+        self.keys.get_or_init(|| self.records.iter().map(|r| (r.id.clone(), read_keys(&library::option_files(r)))).collect())
+    }
+}
+
+fn read_keys(files: &[PathBuf]) -> Vec<String> {
+    let mut all: Vec<String> = files.iter().flat_map(|p| keys::read_file(p)).collect();
+    all.sort();
+    all.dedup();
+    all
 }
 
 /// What testers and the author say about Vodka. Shown on cards and inside reports.
@@ -233,9 +266,8 @@ fn rivals(info: &ModInfo, env: &Env, out: &mut Report) {
         return;
     }
     let others: Vec<String> = env
-        .records
-        .iter()
-        .filter(|r| r.info.category == "menus" && r.info.uid != info.uid)
+        .active(&info.uid)
+        .filter(|r| r.info.category == "menus")
         .map(|r| r.info.name.clone())
         .collect();
     if !others.is_empty() {
@@ -244,6 +276,27 @@ fn rivals(info: &ModInfo, env: &Env, out: &mut Report) {
         f.risk("Keys may open both menus, and one can undo the other's settings.")
             .advice("Switch the other menu off first, or give them different keys.");
     }
+}
+
+/// The same hotkey in two mods' settings files.
+fn hotkeys(mine: &[String], info: &ModInfo, env: &Env, out: &mut Report) {
+    let (mut mods, mut shared, mut pairs) = (vec![], vec![], vec![]);
+    for r in env.active(&info.uid) {
+        let same: Vec<&String> = env.keys().get(&r.id).into_iter().flatten().filter(|k| mine.contains(k)).collect();
+        if !same.is_empty() {
+            pairs.push(format!("{}: {}", r.info.name, same.iter().map(|k| k.as_str()).collect::<Vec<_>>().join(", ")));
+            mods.push(r.info.name.clone());
+            shared.extend(same);
+        }
+    }
+    if mods.is_empty() {
+        return;
+    }
+    // A shared letter often means nothing, so on its own it is only mentioned.
+    let level = if shared.iter().all(|k| keys::is_plain(k)) { Level::Unknown } else { Level::Warn };
+    let f = out.add(level, Basis::Checked, "Uses the same keys as another mod", format!("Their settings files name the same keys. {}.", pairs.join("; ")));
+    f.mods = mods;
+    f.risk("One key press may set off both mods.").advice("Change the key in one of them: Installed, open the mod, Mod settings.");
 }
 
 pub struct Candidate<'a> {
@@ -315,6 +368,15 @@ pub fn full(c: &Candidate, env: &Env) -> Report {
     declared(plan, env, &mut out);
     vodka_finding(c.info, Some(r), &mut out);
     rivals(c.info, env, &mut out);
+    // An update keeps the settings already there, so those are the ones that count.
+    let settings: Vec<PathBuf> = plan
+        .files
+        .iter()
+        .zip(c.targets)
+        .filter(|(_, to)| library::is_settings(to))
+        .map(|(f, to)| if to.is_file() && (f.keep_existing || env.records.iter().any(|r| r.info.uid == c.info.uid && r.owns(to))) { to.clone() } else { c.stage.join(&f.src) })
+        .collect();
+    hotkeys(&read_keys(&settings), c.info, env, &mut out);
 
     if plan.files.iter().any(|f| f.slot == Some(Slot::Native))
         && let Some(why) = &r.native_disabled
@@ -565,6 +627,24 @@ fn builds(plan: &Plan, env: &Env, out: &mut Report) {
     }
 }
 
+/// A game update can break a mod that worked before.
+fn game_moved(rec: &Record, env: &Env, out: &mut Report) {
+    let Some(have) = env.game_build else { return };
+    let named = rec.builds.as_ref();
+    if named.is_some_and(|(want, _)| want.iter().any(|w| w == have)) {
+        return;
+    }
+    let Some(seen) = rec.seen_build.as_deref().filter(|s| *s != have) else { return };
+    let detail = match named {
+        Some((want, from)) => format!("It was here with game version {seen}, and yours is now {have}. {from} names {}.", want.join(", ")),
+        None => format!("It was here with game version {seen}, and yours is now {have}. The mod does not say which versions it supports."),
+    };
+    out.add(Level::Warn, Basis::Checked, GAME_MOVED, detail)
+        .risk("Mods that hook the game's code often crash after a game update.")
+        .advice("Check for an update. If it still works for you, press It still works.")
+        .fix = Some("seen".into());
+}
+
 /// Is an installed mod still in order? Looks at the disk only, never the network.
 pub fn health(rec: &Record, env: &Env) -> Report {
     let mut out = Report::default();
@@ -611,7 +691,11 @@ pub fn health(rec: &Record, env: &Env) -> Report {
         f.files = clash;
         f.advice("Switch the copy you do not want off on the Installed page.");
     }
-    rivals(&rec.info, env, &mut out);
+    if rec.state() != State::Off {
+        rivals(&rec.info, env, &mut out);
+        hotkeys(env.keys().get(&rec.id).map_or(&[], Vec::as_slice), &rec.info, env, &mut out);
+    }
+    game_moved(rec, env, &mut out);
     vodka_finding(&rec.info, Some(r), &mut out);
     out.close()
 }
@@ -658,7 +742,7 @@ mod tests {
         let found = runner::scan(&r);
         full(
             &Candidate { info: &info, plan: &plan, stage: &stage, targets: &targets, integrity: Integrity::Verified },
-            &Env { runner: Some(&r), game_build: build, records: &[], found: &found },
+            &Env::new(Some(&r), build, &[], &found),
         )
     }
     fn has(r: &Report, level: Level, title: &str) -> bool {
@@ -716,6 +800,65 @@ mod tests {
         assert_ne!(check(|_| {}, &files, Some("1.0.2.1"), ModInfo::default()).verdict, Verdict::Red);
         let r = check(|d| fs::write(d.join("xinput1_4.dll"), "MZ other").unwrap(), &files, None, ModInfo::default());
         assert!(has(&r, Level::Block, "Another loader"));
+    }
+
+    /// Two installed mods, each one library with a settings file, in a real folder.
+    fn two(dir: &Path, r: &Runner, a: &str, b: &str) -> Vec<Record> {
+        [("one", a), ("two", b)]
+            .map(|(n, ini)| {
+                let path = dir.join(format!("mods/{n}.asi"));
+                fs::write(&path, n).unwrap();
+                fs::write(path.with_extension("ini"), ini).unwrap();
+                serde_json::from_value(serde_json::json!({
+                    "id": n, "change": n, "info": ModInfo { uid: n.into(), name: n.into(), category: "menus".into(), ..Default::default() },
+                    "version": null, "asset": "", "runnerDir": r.dir, "installedAt": "", "updatedAt": "",
+                    "files": [{ "path": path, "sha256": "", "slot": "native", "backup": null }],
+                    "dirs": [], "framework": null, "manifestId": null, "needs": [], "adopted": false, "report": null
+                }))
+                .unwrap()
+            })
+            .into()
+    }
+
+    #[test]
+    fn a_mod_that_is_off_clashes_with_nothing() {
+        let (_t, exe) = fixture();
+        let dir = exe.parent().unwrap();
+        let r = runner::inspect(&exe, None, None).unwrap();
+        let recs = two(dir, &r, "MenuKey=F5", "toggle_key = 0x74");
+        let look = || health(&recs[0], &Env::new(Some(&r), None, &recs, &[]));
+        let on = look();
+        assert!(has(&on, Level::Warn, "already have a mod menu") && has(&on, Level::Warn, "same keys"), "{:#?}", on.findings);
+        assert!(on.findings.iter().any(|f| f.detail.contains("two: F5")));
+        fs::rename(dir.join("mods/two.asi"), dir.join("mods/two.asi.disabled")).unwrap();
+        assert_eq!(look().verdict, Verdict::Green, "{:#?}", look().findings);
+    }
+
+    #[test]
+    fn a_shared_letter_is_mentioned_but_does_not_stop_anyone() {
+        let (_t, exe) = fixture();
+        let r = runner::inspect(&exe, None, None).unwrap();
+        let recs = two(exe.parent().unwrap(), &r, "UseKey=E", "UseKey=E");
+        let h = health(&recs[0], &Env::new(Some(&r), None, &recs, &[]));
+        assert!(has(&h, Level::Unknown, "same keys"), "{:#?}", h.findings);
+    }
+
+    #[test]
+    fn a_game_update_is_noticed_until_the_user_confirms() {
+        let (_t, exe) = fixture();
+        let r = runner::inspect(&exe, None, None).unwrap();
+        let mut rec = two(exe.parent().unwrap(), &r, "", "").remove(0);
+        let moved = |rec: &Record, build| has(&health(rec, &Env::new(Some(&r), build, &[], &[])), Level::Warn, GAME_MOVED);
+        assert!(!moved(&rec, Some("1.0.3.0")), "older records name no version");
+        rec.seen_build = Some("1.0.2.1".into());
+        assert!(!moved(&rec, Some("1.0.2.1")) && !moved(&rec, None));
+        assert!(moved(&rec, Some("1.0.3.0")));
+        rec.builds = Some((vec!["1.0.3.0".into()], "mod.json".into()));
+        assert!(!moved(&rec, Some("1.0.3.0")), "its author names the new version");
+        rec.builds = Some((vec!["1.0.2.1".into()], "mod.json".into()));
+        assert!(moved(&rec, Some("1.0.3.0")));
+        rec.seen_build = Some("1.0.3.0".into());
+        assert!(!moved(&rec, Some("1.0.3.0")), "confirmed");
     }
 
     #[test]

@@ -75,6 +75,7 @@ export type Settings = {
   launcherExe: string | null;
   saveCopies: boolean;
   favourites: string[];
+  notes: Record<string, string>;
   seenCrash: number;
 };
 /** `direct` starts the game itself; otherwise the launcher only opens. */
@@ -184,6 +185,8 @@ export const api = {
   discard: (token: string) => invoke<void>("discard", { token }),
   install: (token: string, accepted: boolean) => invoke<Rec>("install", { token, accepted }),
   installed: () => invoke<Installed[]>("installed"),
+  /** These mods still work after the game changed version. */
+  stillWorks: (ids: string[]) => invoke<void>("still_works", { ids }),
   uninstallPreview: (id: string) => invoke<Preview>("uninstall_preview", { id }),
   uninstall: (id: string, removeChanged: boolean) => invoke<string[]>("uninstall", { id, removeChanged }),
   setEnabled: (id: string, on: boolean) => invoke<void>("set_enabled", { id, on }),
@@ -222,10 +225,11 @@ export const pickRunner = () =>
   open({ title: "Choose vodka.exe", filters: [{ name: "Vodka", extensions: ["exe"] }] }) as Promise<string | null>;
 export const pickLauncher = () =>
   open({ title: "Choose the launcher you start the game with", filters: [{ name: "Programs", extensions: ["exe"] }] }) as Promise<string | null>;
+export const MOD_FILES = ["zip", "rar", "7z", "asi", "dll", "luau", "rpf"];
 export const pickMod = () =>
   open({
     title: "Choose a mod file",
-    filters: [{ name: "Mods", extensions: ["zip", "rar", "7z", "asi", "dll", "luau", "rpf"] }],
+    filters: [{ name: "Mods", extensions: MOD_FILES }],
   }) as Promise<string | null>;
 
 /** Pictures load through the app, which caches them and checks they are pictures. */

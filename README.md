@@ -21,10 +21,10 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 
 | Page | What you can do |
 | --- | --- |
-| Home | Start the game, see recently installed mods and anything that needs attention |
-| Discover | Search, filter and sort GTA VI mods, save favourites, and install one with a click |
-| Installed | Switch mods on or off one by one or all at once, save mod sets, update one or all, edit a mod's settings file, uninstall, install from a file, manage mods you added by hand |
-| Downloads | Progress, pause, resume, cancel, retry |
+| Home | Start the game, switch mod sets, see updates, new mods and anything that needs attention |
+| Discover | Browse by type, search, filter and sort GTA VI mods, save favourites, and install one with a click |
+| Installed | Switch mods on or off one by one or all at once, save mod sets, update one or all, edit a mod's settings file, add your own notes, share your mod list, uninstall, install from a file, manage mods you added by hand |
+| Downloads | Progress, pause, resume, cancel, retry, one by one or all at once |
 | Settings | Folders, sources, launcher, colours, sounds, game save copies, backups and undo, log |
 
 **Install** downloads the best file for Vodka, verifies it, checks it against your setup and puts the files in place. Palm asks you something only when there is a conflict, a missing dependency such as VISE, several versions to choose from, or a mod its author shares in a way that must be done by hand.
@@ -35,11 +35,16 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 
 **Mods that must be downloaded by hand:** after you open the mod's page from Palm, it watches your Downloads folder while that window is open. It installs the file by itself when the file clearly belongs to that mod, and otherwise asks first.
 
+**Share a mod list** as plain text with names, versions and links. Someone else pastes it into their Palm, which installs the newest version of each listed mod that is in Discover, with the usual checks.
+
+**Shortcuts:** drop a mod file anywhere on Palm to install it. `Ctrl K` searches mods, pages and settings, `Ctrl F` searches the page, `Ctrl 1` to `Ctrl 5` switch pages, and `Alt Left` goes back from a mod.
+
 **After a crash**, Home names the installed mods that appear in Vodka's crash report. That is a hint, not proof.
 
 ### What the colours mean
 
-- **Green, "No known conflicts":** nothing Palm can check is wrong. This is not proof that the mod works.
+- **Green, "Works for testers, no known conflicts":** nothing Palm can check is wrong, and PortWatch testers got it running on Vodka.
+- **Grey, "No conflicts found, but not proven on Vodka":** nothing Palm can check is wrong, but too few people have reported that it works.
 - **Yellow, "Potential issues":** Palm stops and asks before installing.
 - **Red, "Conflict found":** Palm will not install until it is solved.
 
@@ -75,6 +80,8 @@ Listings and pictures are stored, so Palm still shows them offline.
 - Mods that unlock GTA+ are refused.
 - A mod that replaces the game's own `.rpf` archives is installed only after you agree. Palm copies the originals first and puts them back on uninstall. It replaces only archives your game already has, and needs free space for the copies. If a game update changed an archive meanwhile, Palm leaves the newer file alone.
 - Many mods don't state a game or loader version. Palm says so instead of guessing.
+- Palm compares hotkeys only when mods name them in a settings file. Keys fixed inside a mod's code, and two mods changing the same thing while the game runs, cannot be seen beforehand.
+- After your game changes version, Palm marks mods last used with the old one until you update them or confirm they still work.
 - Warnings read from a mod's description can be wrong, so wording alone never blocks an install.
 - GitHub allows 60 anonymous requests an hour. After that, Palm shows stored data and says when it can ask again.
 - Palm asks Microsoft Defender to check every download before opening it, and refuses what Defender flags. A clean result is no proof of safety. Mods run as programs with your account's access, so install only from authors you trust.
@@ -96,6 +103,7 @@ src-tauri/src/
   archive.rs     safe unpacking
   plan.rs        decides which file goes where
   compat.rs      builds the report
+  keys.rs        reads hotkeys from settings files
   policy.rs      what Palm declines to list or install
   library.rs     install, update, uninstall, switch, undo, records
   txn.rs         journal, backups, crash recovery
