@@ -131,6 +131,8 @@ export type Boot = {
   notice: string | null;
   targets: RunnerTarget[];
   showNotes: boolean;
+  /** This PC's name, for the welcome on Home. */
+  pcName: string | null;
 };
 export type Candidate = { path: string; foundBy: string; version: string | null };
 export type SourceState = { id: string; count: number; fetchedAt: number | null; stale: string | null; error: string | null };

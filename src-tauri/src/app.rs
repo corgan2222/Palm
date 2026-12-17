@@ -366,6 +366,8 @@ pub struct Boot {
     targets: Vec<TargetInfo>,
     /// Palm was updated since the release notes were last shown.
     show_notes: bool,
+    /// This PC's name, for the welcome on Home. Shown only inside the app.
+    pc_name: Option<String>,
 }
 
 fn boot_now(s: &App) -> Boot {
@@ -386,6 +388,7 @@ fn boot_now(s: &App) -> Boot {
         notice: lock(&s.notice).clone(),
         targets: s.targets(),
         show_notes: settings.onboarded && settings.seen_notes != env!("CARGO_PKG_VERSION"),
+        pc_name: std::env::var("COMPUTERNAME").ok().filter(|n| !n.trim().is_empty()),
         settings,
     }
 }

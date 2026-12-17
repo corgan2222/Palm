@@ -697,50 +697,6 @@ ul {
   list-style: none;
   padding: 0;
 }
-.recent {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 12px;
-}
-.recent li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px;
-  padding-right: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  background: var(--panel);
-  transition: background 0.2s;
-}
-.recent li:hover {
-  background: var(--raised);
-}
-.recent button:not(.get) {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: left;
-}
-.recent button > span {
-  min-width: 0;
-}
-.recent b,
-.recent small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.recent .art {
-  width: 84px;
-  border-radius: 9px;
-}
 .facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -965,8 +921,7 @@ main > .tools + .chips {
 .art > span small {
   color: #8b80a6;
 }
-.line .art small,
-.recent .art small {
+.line .art small {
   display: none;
 }
 
@@ -1823,15 +1778,15 @@ body {
 
 /* Home */
 .home > * + * {
-  margin-top: 24px;
+  margin-top: 18px;
 }
 .hero {
   position: relative;
   overflow: hidden;
-  min-height: 248px;
+  min-height: 172px;
   display: flex;
   align-items: center;
-  padding: 34px 38px;
+  padding: 20px 26px;
   border-radius: 22px;
   border-color: var(--line-hi);
 }
@@ -1851,9 +1806,9 @@ body {
 .scene .sun {
   position: absolute;
   right: 9%;
-  bottom: 38px;
-  width: 180px;
-  height: 180px;
+  bottom: 30px;
+  width: 150px;
+  height: 150px;
   border-radius: 50%;
   background: linear-gradient(var(--accent-2) 36%, var(--accent) 36%);
   mask: linear-gradient(#000 36%, #0000 36% 40%, #000 40% 50%, #0000 50% 54%, #000 54% 62%, #0000 62% 67%, #000 67% 76%, #0000 76%);
@@ -1865,24 +1820,25 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 70px;
+  height: 56px;
   background: repeating-linear-gradient(180deg, color-mix(in srgb, var(--accent) 26%, transparent) 0 2px, transparent 2px 9px),
     linear-gradient(180deg, rgb(20 10 34 / 0.5), rgb(13 11 21 / 0.85));
   mask: linear-gradient(90deg, transparent, #000 45%);
 }
 .scene .palm {
   position: absolute;
-  right: calc(9% + 104px);
-  bottom: 58px;
-  width: 150px;
+  right: calc(9% + 86px);
+  bottom: 50px;
+  width: 124px;
   color: #120b1d;
   opacity: 0.95;
 }
 /* The text sits on a frosted strip so it stays readable over the scene. */
 .hero-text {
   position: relative;
-  max-width: 520px;
-  padding: 22px 26px 24px;
+  max-width: 560px;
+  min-width: 0;
+  padding: 14px 20px 16px;
   margin: -6px 0 -6px -14px;
   border: 1px solid rgb(255 255 255 / 0.1);
   border-radius: 16px;
@@ -1891,10 +1847,11 @@ body {
   box-shadow: var(--hi);
 }
 .hero h1 {
-  font-size: 34px;
+  font-size: 32px;
+  overflow-wrap: anywhere;
 }
 .hero p {
-  margin: 4px 0 16px;
+  margin: 2px 0 12px;
   color: #ddd0e8;
 }
 .eyebrow {
@@ -1913,109 +1870,6 @@ body {
 }
 .hero .btn:not(.main) {
   background: rgb(255 255 255 / 0.1);
-}
-.quick {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-.quick button {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-  padding: 14px 16px;
-  border-radius: var(--r);
-  color: var(--soft);
-  text-align: left;
-}
-.quick button:hover {
-  translate: 0 -2px;
-  border-color: var(--line-hi);
-  color: var(--text);
-}
-.quick button:active {
-  translate: 0;
-}
-.quick button > svg {
-  flex: none;
-  padding: 8px;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
-}
-.quick span {
-  flex: 1;
-  min-width: 0;
-}
-.quick b,
-.quick small {
-  display: block;
-  overflow-wrap: anywhere;
-}
-.quick b {
-  color: var(--text);
-  font-weight: 600;
-}
-.quick i {
-  flex: none;
-  min-width: 22px;
-  padding: 0 7px;
-  border-radius: 11px;
-  background: var(--accent);
-  color: var(--ink);
-  font: 600 12px/22px Barlow;
-  font-style: normal;
-  text-align: center;
-}
-/* One wide spotlight and two posters beside it, all one height; the pictures fill the cards. */
-.showcase {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
-  gap: 18px;
-}
-.showcase .card {
-  display: flex;
-  flex-direction: column;
-}
-.showcase .card .art {
-  flex: 1;
-  min-height: 200px;
-}
-.showcase .card:not(:first-child) .art {
-  aspect-ratio: auto;
-}
-.showcase .card .art img {
-  position: absolute;
-  inset: 0;
-}
-.showcase .card:first-child h3 {
-  font-size: 24px;
-}.recent {
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-}
-.recent li {
-  border-color: var(--line);
-  background: var(--sheen), var(--panel);
-  box-shadow: var(--hi);
-}
-.recent li:hover {
-  border-color: var(--line-hi);
-  background: var(--sheen), var(--panel);
-}
-.recent .art {
-  width: 76px;
-}
-.recent .get {
-  min-width: 0;
-  height: 32px;
-  padding: 0 12px;
-  font-size: 13px;
-}
-.recent .get.busy {
-  min-width: 120px;
 }
 
 /* Runners */
@@ -2111,27 +1965,12 @@ body {
 }
 
 @media (max-width: 1160px) {
-  .quick {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .showcase {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-  .showcase .card:first-child {
-    grid-column: 1 / -1;
-  }
-  .showcase .card:first-child .art {
-    aspect-ratio: 21 / 9;
-  }
-  .showcase .card:not(:first-child) .art {
-    aspect-ratio: 16 / 9;
-  }
   .scene .palm,
   .scene .sun {
     right: 3%;
   }
   .scene .palm {
-    right: calc(3% + 96px);
+    right: calc(3% + 80px);
   }
 }
 @media (max-width: 900px) {
@@ -2141,5 +1980,156 @@ body {
   }
   .pathbox .row {
     flex-wrap: wrap;
+  }
+}
+/* Home controls: everything useful at a glance, without scrolling. */
+.controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-areas:
+    "runner mods updates"
+    "settings settings go";
+  gap: 14px;
+}
+.controls > .panel {
+  min-width: 0;
+  margin: 0;
+  padding: 16px 18px;
+}
+.controls > .panel > * + * {
+  margin-top: 12px;
+}
+.controls h2 {
+  font-size: 19px;
+}
+.controls h2 small {
+  margin-left: 6px;
+  font: 500 14px Barlow;
+}
+.ctl-runner {
+  grid-area: runner;
+}
+.ctl-mods {
+  grid-area: mods;
+}
+.ctl-updates {
+  grid-area: updates;
+}
+.ctl-settings {
+  grid-area: settings;
+}
+.ctl-go {
+  grid-area: go;
+}
+.ctl-mods .sets > b {
+  display: none;
+}
+.ctl-updates .lit {
+  color: var(--accent);
+  font-weight: 600;
+}
+/* Runner switch: one button per runner set up, the one in use lit. */
+.seg {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 8px;
+}
+.seg button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  text-align: left;
+  transition: border-color var(--fast), background var(--fast), scale var(--fast) var(--ease);
+}
+.seg button:not(:disabled):hover {
+  border-color: var(--line-hi);
+  background: rgb(255 255 255 / 0.11);
+}
+.seg button:not(:disabled):active {
+  scale: 0.97;
+}
+.seg button[aria-pressed="true"] {
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.seg span:last-child {
+  min-width: 0;
+}
+.seg b,
+.seg small {
+  display: block;
+  line-height: 1.25;
+}
+.seg small {
+  color: var(--soft);
+}
+.toggles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 24px;
+}
+.toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 38px;
+  cursor: pointer;
+}
+.toggle .chips button {
+  padding: 3px 10px;
+  font-size: 13px;
+}
+.go {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 8px;
+}
+.go button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--soft);
+  font-weight: 500;
+  white-space: nowrap;
+  text-align: left;
+  transition: background var(--fast), color var(--fast), translate var(--fast) var(--ease);
+}
+.go button:not(:disabled):hover {
+  background: var(--raised);
+  color: var(--text);
+  translate: 2px 0;
+}
+.go button svg {
+  flex: none;
+  color: var(--accent);
+}
+.go i {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--ink);
+  font: 600 12px/20px Barlow;
+  font-style: normal;
+  text-align: center;
+}
+@media (max-width: 1160px) {
+  .controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "runner mods"
+      "updates go"
+      "settings settings";
   }
 }

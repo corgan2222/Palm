@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Compass, Cpu, Download, Layers, Play } from "lucide-react";
-import { ago, api, type Crash } from "../api";
-import { Art, Button, Empty, gameMoved, Get, Ghosts, isNew, ModCard, playLabel, useStore } from "../ui";
+import { ArrowRight, Compass, Download, FolderOpen, Layers, Play, RefreshCw } from "lucide-react";
+import { ago, api, type Crash, type Settings } from "../api";
+import { Button, gameMoved, playLabel, Switch, useStore } from "../ui";
 import logo from "../logo.svg";
-import { byFeatured, showOnly } from "./Discover";
+import { Sets } from "./Installed";
+import { COLOURS } from "./Settings";
 /** Vodka's own crash report, read for names of mods. Being named is a hint, not proof. */
 function CrashNote() {
   const s = useStore();
@@ -49,34 +50,23 @@ function CrashNote() {
 
 export function Home() {
   const s = useStore();
-  const { runner, notice } = s.boot;
+  const { runner, notice, settings, targets } = s.boot;
+  const [switching, setSwitching] = useState("");
   const on = s.installed.filter((i) => i.state === "on" || i.state === "fixed").length;
-  const recent = [...s.installed].sort((a, b) => b.record.updatedAt.localeCompare(a.record.updatedAt)).slice(0, 4);
-  const updates = s.installed.filter((i) => s.updates?.updates[i.record.id]);
+  const updates = s.installed.filter((i) => s.updates?.updates[i.record.id] && !s.jobs[i.record.info.uid]);
   const trouble = s.installed.filter((i) => i.state !== "off" && i.health.verdict === "red");
-  const other = (s.catalogue?.mods ?? []).filter((m) => !s.installed.some((i) => i.record.info.uid === m.uid));
-  const featured = other.filter((m) => m.image).sort(byFeatured).slice(0, 3);
-  const fresh = other
-    .filter((m) => isNew(m) && !featured.includes(m))
-    .sort((a, b) => Number(!!b.image) - Number(!!a.image) || b.listed!.localeCompare(a.listed!))
-    .slice(0, 4);
-  const moved = s.installed.filter(gameMoved);
   const careful = s.installed.filter((i) => i.state !== "off" && i.health.verdict !== "green").length;
-  const saved = s.boot.settings.favourites.length;
+  const moved = s.installed.filter(gameMoved);
   const working = s.items.filter((i) => i.state === "active" || i.state === "queued").length;
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-  const quick: [icon: typeof Compass, name: string, text: string, go: () => void, badge?: number][] = [
-    [Compass, "Discover", [s.catalogue ? plural(s.catalogue.mods.length, "mod", "mods") : "Browse mods", saved && `${saved} saved`].filter(Boolean).join(" · "), () => s.go("discover")],
-    [
-      Layers,
-      "Your mods",
-      s.installed.length ? [`${on} of ${s.installed.length} on`, careful && `${careful} to check`].filter(Boolean).join(" · ") : "None yet",
-      () => s.go("installed", careful ? "attention" : "all"),
-      updates.length,
-    ],
-    [Download, "Downloads", working ? `${working} in progress` : "Nothing running", () => s.go("downloads")],
-    [Cpu, "Runners", runner ? `${runner.name}${runner.version ? ` ${runner.version}` : ""}` : "Not set up", () => s.go("runners")],
-  ];
+  const save = (p: Partial<Settings>) => void s.attempt(async () => s.setBoot(await api.saveSettings({ ...settings, ...p })));
+  const swap = async (exe: string, name: string) => {
+    setSwitching(exe);
+    await s.useRunner(exe);
+    s.toast(`Palm now manages ${name}`);
+    setSwitching("");
+  };
+  const busy = !!switching || !!runner?.running;
 
   return (
     <div className="home">
@@ -97,18 +87,18 @@ export function Home() {
         </div>
         <div className="hero-text">
           <span className="eyebrow">
-            <img src={logo} alt="" width={22} height={22} />
+            <img src={logo} alt="" width={20} height={20} />
             {runner ? `Managing ${runner.name}` : "Palm Mod Manager"}
           </span>
-          <h1>{!s.installed.length ? "Welcome to Palm" : `${plural(on, "mod", "mods")} ready`}</h1>
+          <h1 title={s.boot.pcName ?? undefined}>Welcome{s.boot.pcName ? `, ${s.boot.pcName}` : ""}</h1>
           <p>
             {!runner
               ? "Set up Vodka or Shadder to start installing mods."
               : runner.running
                 ? `${runner.name} is running. Close the game to change your mods.`
                 : s.installed.length
-                  ? `${runner.name} loads them the next time you start the game.`
-                  : "Pick a mod and press Install. Palm does the rest."}
+                  ? `${plural(on, "mod", "mods")} on, ready for the next time you play.`
+                  : "Pick a mod in Discover and press Install."}
           </p>
           <div className="row">
             {runner && !runner.custom && (
@@ -122,19 +112,6 @@ export function Home() {
           </div>
         </div>
       </section>
-
-      <div className="quick" role="group" aria-label="Quick access">
-        {quick.map(([Icon, name, text, go, badge]) => (
-          <button key={name} type="button" className="glass" onClick={go}>
-            <Icon size={20} aria-hidden />
-            <span>
-              <b>{name}</b>
-              <small>{text}</small>
-            </span>
-            {!!badge && <i aria-label={`${badge} ${badge === 1 ? "update" : "updates"} ready`}>{badge}</i>}
-          </button>
-        ))}
-      </div>
 
       {notice && (
         <div className="note">
@@ -167,75 +144,131 @@ export function Home() {
         </div>
       )}
 
-      <section>
-        <div className="bar">
-          <h2>Featured</h2>
-          <Button kind="quiet" onClick={() => s.go("discover")}>
-            Browse all <ArrowRight size={15} />
-          </Button>
-        </div>
-        {featured.length ? (
-          <div className="showcase">
-            {featured.map((m) => (
-              <ModCard key={m.uid} mod={m} />
-            ))}
-          </div>
-        ) : s.loading || !s.catalogue ? (
-          <Ghosts n={3} />
-        ) : (
-          <Empty title="Nothing to show" text="The mod sources could not be read. Check your connection, then refresh Discover." />
-        )}
-      </section>
-
-      {recent.length > 0 && (
-        <section>
+      <div className="controls">
+        <section className="panel ctl-runner" aria-labelledby="ctl-runner">
           <div className="bar">
-            <h2>Recently installed</h2>
-            <Button kind="quiet" onClick={() => s.go("installed")}>
-              Your mods <ArrowRight size={15} />
+            <h2 id="ctl-runner">Runner</h2>
+            <Button kind="quiet" onClick={() => s.go("runners")}>
+              Manage <ArrowRight size={15} />
             </Button>
           </div>
-          <ul className="recent">
-            {recent.map((i) => (
-              <li key={i.record.id} className="glass">
-                <button type="button" onClick={() => (i.record.info.repo ? s.openMod(i.record.info.uid) : s.go("installed"))}>
-                  <Art mod={i.record.info} />
+          {targets.length ? (
+            <div className="seg" role="group" aria-label="Runner Palm manages">
+              {targets.map((t) => (
+                <button
+                  key={t.exe}
+                  type="button"
+                  aria-pressed={t.current}
+                  disabled={busy || t.current || !!t.error}
+                  title={t.error ?? t.exe}
+                  onClick={() => void swap(t.exe, t.name)}
+                >
+                  <span className={`dot ${t.error ? "bad" : t.running ? "warn" : t.current ? "ok" : ""}`} />
                   <span>
-                    <b title={i.record.info.name}>{i.record.info.name}</b>
-                    <small>
-                      {i.record.version && <span className="num">v{i.record.version.replace(/^v/, "")} · </span>}
-                      {ago(i.record.updatedAt)}
-                    </small>
+                    <b>{t.name}</b>
+                    <small className="num">{switching === t.exe ? "Switching…" : plural(t.mods, "mod", "mods")}</small>
                   </span>
                 </button>
-                {(s.updates?.updates[i.record.id] || s.jobs[i.record.info.uid]) && <Get mod={i.record.info} />}
-              </li>
-            ))}
-          </ul>
+              ))}
+            </div>
+          ) : (
+            <Button kind="main" onClick={() => s.go("runners")}>
+              Set up a runner
+            </Button>
+          )}
         </section>
-      )}
 
-      {fresh.length > 0 && (
-        <section>
+        <section className="panel ctl-mods" aria-labelledby="ctl-mods">
           <div className="bar">
-            <h2>New this week</h2>
-            <Button
-              kind="quiet"
-              onClick={() => {
-                showOnly("fresh");
-                s.go("discover");
-              }}
-            >
-              All new mods <ArrowRight size={15} />
+            <h2 id="ctl-mods">
+              Mods <small className="num">{s.installed.length ? `${on} of ${s.installed.length} on` : "none yet"}</small>
+            </h2>
+            <Button kind="quiet" onClick={() => s.go("installed", careful ? "attention" : "all")}>
+              {careful ? `${careful} to check` : "Your mods"} <ArrowRight size={15} />
             </Button>
           </div>
-          <div className="grid">
-            {fresh.map((m) => (
-              <ModCard key={m.uid} mod={m} />
-            ))}
+          {runner ? <Sets brief /> : <p className="soft">Set up a runner first.</p>}
+        </section>
+
+        <section className="panel ctl-updates" aria-labelledby="ctl-updates">
+          <div className="bar">
+            <h2 id="ctl-updates">Updates</h2>
+          </div>
+          <p className={updates.length ? "lit" : "soft"}>
+            {updates.length ? `${plural(updates.length, "update", "updates")} ready` : s.updates ? "Your mods are up to date" : "Not checked yet"}
+          </p>
+          <div className="row">
+            {updates.length > 0 && (
+              <Button
+                kind="main"
+                icon={<Download size={15} />}
+                disabled={runner?.running}
+                onClick={() => updates.forEach((m) => s.install({ key: m.record.info.uid, name: m.record.info.name }))}
+              >
+                {updates.length > 1 ? `Update all (${updates.length})` : "Update"}
+              </Button>
+            )}
+            <Button icon={<RefreshCw size={15} />} disabled={!s.installed.length} onClick={() => void s.checkUpdates()}>
+              Check now
+            </Button>
           </div>
         </section>
-      )}
+
+        <section className="panel ctl-settings" aria-labelledby="ctl-settings">
+          <div className="bar">
+            <h2 id="ctl-settings">Quick settings</h2>
+            <Button kind="quiet" onClick={() => s.go("settings")}>
+              All settings <ArrowRight size={15} />
+            </Button>
+          </div>
+          <div className="toggles">
+            {(
+              [
+                ["sounds", "Interface sounds"],
+                ["reduceMotion", "Reduce motion"],
+                ["refreshOnStart", "Check for updates at start"],
+              ] as const
+            ).map(([k, name]) => (
+              <label key={k} className="toggle">
+                <span>{name}</span>
+                <Switch on={settings[k]} label={name} onChange={(v) => save({ [k]: v })} />
+              </label>
+            ))}
+            <div className="toggle">
+              <span>Colours</span>
+              <div className="chips" role="group" aria-label="Colours">
+                {COLOURS.map(([id, name]) => (
+                  <button key={id} type="button" className="swatch" data-accent={id} aria-pressed={settings.accent === id} onClick={() => save({ accent: id })}>
+                    {name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="panel ctl-go" aria-labelledby="ctl-go">
+          <div className="bar">
+            <h2 id="ctl-go">Go to</h2>
+          </div>
+          <div className="go">
+            <button type="button" onClick={() => s.go("discover")}>
+              <Compass size={18} aria-hidden /> Discover
+            </button>
+            <button type="button" onClick={() => s.go("installed")}>
+              <Layers size={18} aria-hidden /> Your mods
+              {updates.length > 0 && <i aria-label={`${updates.length} updates ready`}>{updates.length}</i>}
+            </button>
+            <button type="button" onClick={() => s.go("downloads")}>
+              <Download size={18} aria-hidden /> Downloads
+              {working > 0 && <i aria-label={`${working} in progress`}>{working}</i>}
+            </button>
+            <button type="button" disabled={!runner} onClick={() => runner && void s.attempt(() => api.reveal(runner.nativeDir))}>
+              <FolderOpen size={18} aria-hidden /> Mods folder
+            </button>
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

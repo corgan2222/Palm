@@ -169,7 +169,7 @@ export function Sets({ brief }: { brief?: boolean }) {
     setBusy(false);
     return ok;
   };
-  if (!all || !s.boot.runner || (brief && !all.sets.length && !all.paused)) return null;
+  if (!all || !s.boot.runner) return null;
   const stop = busy || s.boot.runner.running;
   const free = (name ?? "").trim();
   const save = () => void run("save", free, `${free} saved`).then((ok) => ok && setName(null));

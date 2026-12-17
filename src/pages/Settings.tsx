@@ -23,7 +23,7 @@ export const SETTINGS: [id: string, name: string][] = [
   ["backups", "Backups"],
   ["about", "About Palm"],
 ];
-const COLOURS = [
+export const COLOURS = [
   ["sunset", "Sunset"],
   ["ocean", "Ocean"],
   ["orchid", "Orchid"],
