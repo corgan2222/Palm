@@ -31,7 +31,8 @@ const COLOURS = [
 const KEYS = [
   ["Ctrl K", "Search for a mod, page or setting"],
   ["Ctrl F", "Search on this page"],
-  ["Ctrl 1 to 6", "Go to a page"],
+  ["Ctrl 1 to 5", "Go to a page"],
+  ["Ctrl I", "Your mods"],
   ["Alt Left", "Back from a mod"],
 ];
 
@@ -223,7 +224,7 @@ export function SettingsPage() {
             <select value={set.startPage} onChange={(e) => void save({ startPage: e.target.value })} aria-label="Start page">
               <option value="home">Home</option>
               <option value="discover">Discover</option>
-              <option value="installed">Installed</option>
+              <option value="installed">Your mods</option>
             </select>
           </Line>
           {toggle("refreshOnStart", "Check installed mods for updates at start")}

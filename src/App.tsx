@@ -22,7 +22,6 @@ import { Runners } from "./pages/Runners";
 const NAV: [Page, string, typeof House][] = [
   ["home", "Home", House],
   ["discover", "Discover", Compass],
-  ["installed", "Installed", Layers],
   ["downloads", "Downloads", Download],
   ["runners", "Runners", Cpu],
   ["settings", "Settings", Gear],
@@ -140,7 +139,7 @@ export function App() {
         await api.installed().then(setInstalled, () => {});
         setBoot(b);
         if (b.showNotes) setNotes("update");
-        if (NAV.some(([id]) => id === b.settings.startPage)) setPage(b.settings.startPage as Page);
+        if (b.settings.startPage === "installed" || NAV.some(([id]) => id === b.settings.startPage)) setPage(b.settings.startPage as Page);
         void refreshCatalogue(false).then(() => {
           if (b.settings.refreshOnStart && b.settings.onboarded) void api.checkUpdates().then(setUpdates, () => {});
         });
@@ -249,7 +248,7 @@ export function App() {
       if (e.altKey && e.key === "ArrowLeft") return ready() && setTrail((t) => t.slice(0, -1));
       if (!e.ctrlKey || e.altKey || e.shiftKey) return;
       const k = e.key.toLowerCase();
-      const to = NAV[Number(k) - 1];
+      const to = k === "i" ? (["installed"] as const) : NAV[Number(k) - 1];
       if (k !== "k" && k !== "f" && !to) return;
       e.preventDefault();
       if (!ready()) return;
@@ -284,7 +283,7 @@ export function App() {
   if (!store || !boot) return <Titlebar />;
 
   const active = items.filter((i) => i.state === "active" || i.state === "queued").length;
-  const count: Partial<Record<Page, number>> = { downloads: active, installed: Object.keys(updates?.updates ?? {}).length };
+  const count: Partial<Record<Page, number>> = { downloads: active, installed: installed.filter((m) => updates?.updates[m.record.id]).length };
 
   return (
     <Ctx.Provider value={store}>
@@ -296,7 +295,10 @@ export function App() {
           <nav aria-label="Main">
             <div className="brand">
               <img src={logo} alt="" width={34} height={34} />
-              <b>Palm</b>
+              <div>
+                <b>Palm</b>
+                <small aria-live="polite">{boot.runner ? `Managing ${boot.runner.name}` : "No runner set"}</small>
+              </div>
             </div>
             {NAV.map(([id, name, Icon]) => (
               <button key={id} type="button" aria-current={page === id ? "page" : undefined} onClick={() => {
@@ -325,6 +327,22 @@ export function App() {
                 <span>{playLabel(boot)}</span>
               </Button>
             )}
+            <button
+              type="button"
+              className="mine-btn"
+              aria-current={page === "installed" && !mod ? "page" : undefined}
+              title="Your installed mods: switch on or off, update, uninstall (Ctrl I)"
+              onClick={() => {
+                if (page !== "installed" || mod) play("nav");
+                store.go("installed");
+              }}
+            >
+              <Layers size={17} />
+              <span>
+                Your mods <small>{installed.length}</small>
+              </span>
+              {!!count.installed && <i aria-label={`${count.installed} updates waiting`}>{count.installed}</i>}
+            </button>
             <button type="button" className="notes-btn" onClick={() => setNotes("asked")}>
               <ScrollText size={17} />
               <span>Release notes</span>

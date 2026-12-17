@@ -477,7 +477,7 @@ export function InstalledPage() {
   return (
     <>
       <Head
-        title="Installed"
+        title="Your mods"
         text={
           s.boot.runner?.running
             ? `${s.boot.runner.name} is running. Close the game to change your mods.`

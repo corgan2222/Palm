@@ -180,7 +180,20 @@ nav {
   padding: 6px 8px 18px;
 }
 .brand b {
-  font: 700 27px "Barlow Condensed";
+  display: block;
+  font: 700 27px/1 "Barlow Condensed";
+}
+.brand small {
+  display: block;
+  white-space: nowrap;
+  margin-top: 3px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 nav > button {
   display: flex;
@@ -1705,6 +1718,22 @@ dialog.glass details {
 .notes summary {
   cursor: pointer;
   font-weight: 600;
+}
+nav > .mine-btn {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+nav > .mine-btn span {
+  white-space: nowrap;
+}
+nav > .mine-btn small {
+  margin-left: 4px;
+  color: var(--soft);
+  font-weight: 400;
+}
+nav > .mine-btn[aria-current] svg {
+  color: var(--accent);
 }
 nav > .notes-btn {
   font-size: 13.5px;

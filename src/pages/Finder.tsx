@@ -20,7 +20,7 @@ export function Finder({ onClose }: { onClose: () => void }) {
   const all: Hit[] = [
     { name: "Home", kind: "Page", go: () => s.go("home") },
     { name: "Discover", kind: "Page", go: () => s.go("discover") },
-    { name: "Installed", kind: "Page", go: () => s.go("installed") },
+    { name: "Your mods (Installed)", kind: "Page", go: () => s.go("installed") },
     { name: "Downloads", kind: "Page", go: () => s.go("downloads") },
     ...SETTINGS.map(([id, name]) => ({ name, kind: "Settings", go: () => s.go("settings", id) })),
     { name: "Check for updates", kind: "Action", go: () => void s.checkUpdates() },
