@@ -85,7 +85,7 @@ function Card({ kind, file, hint, t, onCopy }: { kind: string; file: RegExp; hin
             )}
             {s.boot.targets.length > 1 && (
               <Button icon={<Copy size={15} />} disabled={busyAny} onClick={onCopy}>
-                {t.current ? "Copy mods to the other" : `Copy mods to ${kind}`}
+                {t.current ? `Copy mods to ${s.boot.targets.find((o) => !o.current)?.name ?? "the other"}` : `Copy mods to ${kind}`}
               </Button>
             )}
             <Button disabled={busyAny} onClick={() => void pickRunner().then(add)}>
