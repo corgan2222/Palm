@@ -114,6 +114,15 @@ pub struct Item {
     pub blocked: Option<String>,
 }
 
+/// The version `to` already has of this mod, when it is newer than the one being copied.
+pub fn newer_there(rec: &Record, all: &[Record], to: &Runner) -> Option<String> {
+    let have = crate::plan::first_version(rec.version.as_deref()?)?;
+    all.iter()
+        .filter(|o| o.info.uid == rec.info.uid && same_path(&o.runner_dir, &to.dir))
+        .filter_map(|o| o.version.clone())
+        .find(|v| crate::plan::first_version(v).is_some_and(|t| crate::plan::cmp_version(&t, &have).is_gt()))
+}
+
 /// What copying each of `records` from `from` to `to` would change, without changing anything.
 pub fn preview(records: &[Record], all: &[Record], from: &Runner, to: &Runner) -> Vec<Item> {
     records
@@ -129,6 +138,10 @@ pub fn preview(records: &[Record], all: &[Record], from: &Runner, to: &Runner) -
                 skipped: p.skipped.clone(),
                 ..Default::default()
             };
+            if let Some(v) = newer_there(rec, all, to) {
+                it.blocked = Some(format!("{} already has a newer version ({v}). Copying would undo that update.", to.name));
+                return it;
+            }
             if p.plan.files.is_empty() {
                 it.blocked = Some("Nothing in it can be copied.".into());
                 return it;
@@ -206,6 +219,15 @@ mod tests {
         assert_eq!(fs::read_to_string(b.dir.join("mods/es.ini")).unwrap(), "price=9");
         assert_eq!(fs::read_to_string(b.dir.join("mods/es/data.json")).unwrap(), "{}");
         assert_eq!(p.off.len(), 1, "the source copy is switched off");
+
+        // An older copy in the source never replaces a newer one there.
+        let all = lib.load().unwrap();
+        let mut older = all.iter().find(|r| same_path(&r.runner_dir, &a.dir)).unwrap().clone();
+        older.version = Some("1.1".into());
+        assert_eq!(newer_there(&older, &all, &b).as_deref(), Some("1.2"));
+        assert!(preview(&[older.clone()], &all, &a, &b)[0].blocked.as_deref().is_some_and(|w| w.contains("newer version")));
+        older.version = Some("1.2".into());
+        assert!(newer_there(&older, &all, &b).is_none(), "the same version may be copied again");
 
         lib.uninstall(&copied.id, false, &|_, _, _| {}).unwrap();
         let after: Vec<_> = fsx::walk(&b.dir).unwrap().into_iter().map(|f| (f.clone(), fs::read(b.dir.join(&f)).unwrap())).collect();

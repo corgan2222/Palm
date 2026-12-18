@@ -212,10 +212,18 @@ export function App() {
     }, ok ? 6000 : 0);
   }, [boot, attempt, reload]);
 
+  // An update found earlier no longer counts once the mod is at that version, however it got there.
+  const live = useMemo(() => {
+    if (!updates) return null;
+    const bare = (v: string | null) => (v ?? "").replace(/^v/i, "");
+    const left = Object.entries(updates.updates).filter(([id, u]) => !installed.some((i) => i.record.id === id && bare(i.record.version) === bare(u.tag)));
+    return { ...updates, updates: Object.fromEntries(left) };
+  }, [updates, installed]);
+
   const store = useMemo<Store | null>(
     () =>
       boot && {
-        boot, setBoot, setPalmUpdate, catalogue, loading, refreshCatalogue, installed, updates, reload, tick, items, page, jobs, toast, attempt,
+        boot, setBoot, setPalmUpdate, catalogue, loading, refreshCatalogue, installed, updates: live, reload, tick, items, page, jobs, toast, attempt,
         install: (t) => void install(t),
         checkUpdates: async () => {
           await attempt(async () => {
@@ -239,7 +247,7 @@ export function App() {
         },
         starting,
       },
-    [views, playGame, starting, boot, catalogue, loading, refreshCatalogue, installed, updates, reload, tick, items, page, jobs, install, toast, attempt],
+    [views, playGame, starting, boot, catalogue, loading, refreshCatalogue, installed, live, reload, tick, items, page, jobs, install, toast, attempt],
   );
 
   // Read through a ref, so the listeners below are set up once.
@@ -286,7 +294,7 @@ export function App() {
   if (!store || !boot) return <Titlebar />;
 
   const active = items.filter((i) => i.state === "active" || i.state === "queued").length;
-  const count: Partial<Record<Page, number>> = { downloads: active, installed: installed.filter((m) => updates?.updates[m.record.id]).length };
+  const count: Partial<Record<Page, number>> = { downloads: active, installed: installed.filter((m) => live?.updates[m.record.id]).length };
 
   return (
     <Ctx.Provider value={store}>

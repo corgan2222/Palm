@@ -1141,6 +1141,10 @@ async fn copy_mods(app: AppHandle, from: PathBuf, to: PathBuf, ids: Vec<String>)
         let mut out = vec![];
         for rec in recs {
             let one = || -> Result<(String, Option<String>)> {
+                // Never undo an update made in the other runner.
+                if let Some(v) = transfer::newer_there(&rec, &s.library.load()?, &b) {
+                    bail!("{} already has a newer version ({v})", b.name);
+                }
                 let mut p = transfer::piece(&rec, &a);
                 ensure!(!p.plan.files.is_empty(), "Nothing in it can be copied");
                 let targets = library::targets(&b, &p.plan, None)?;
