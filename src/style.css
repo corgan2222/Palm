@@ -1872,29 +1872,95 @@ body {
   background: rgb(255 255 255 / 0.1);
 }
 
-/* Runners */
-.panel.runner header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px 24px;
+/* Runners: one compact card each. */
+.runners {
+  display: grid;
+  gap: 12px;
 }
-.panel.runner header > div:first-child {
-  flex: 1 1 320px;
+.panel.runner {
+  padding: 14px 16px;
+}
+.panel.runner > * + * {
+  margin-top: 10px;
+}
+.runner-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.runner-top h2 {
+  font-size: 19px;
+}
+.runner-top .state {
+  margin-left: auto;
+}
+.paths {
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+.paths > div {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) 30px;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line);
+}
+.paths dt {
+  color: var(--soft);
+  font-size: 13px;
+}
+.paths dd {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.paths .icon {
+  width: 28px;
+  height: 28px;
+}
+.problems {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--yellow) 35%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--yellow) 7%, transparent);
+  font-size: 14px;
+}
+.problems li {
+  display: flex;
+  gap: 8px;
+}
+.problems svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--yellow);
+}
+.grow {
+  flex: 1;
   min-width: 0;
 }
-.panel.runner header h2 {
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.save-list {
+  display: grid;
+}
+.save-list li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  font-size: 24px;
-}
-.panel.runner header h2 .tag {
-  font-family: Barlow, sans-serif;
-}
-.runner-state {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}.runner-state {
   display: grid;
   justify-items: end;
   gap: 2px;

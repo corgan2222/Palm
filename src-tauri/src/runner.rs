@@ -204,6 +204,12 @@ fn vise(dir: &Path, warnings: &mut Vec<String>) -> Option<Vise> {
         }
     }
     let plugin = |n: &str| dir.join(&plugins).join(n).is_file();
+    // Without the profile for its build VISE loads, matches nothing and runs no plugin or script.
+    if let Some(b) = bundle["target_build"].as_str()
+        && !dir.join("profiles").join(format!("{b}.json")).is_file()
+    {
+        warnings.push(format!("VISE is missing profiles\\{b}.json, so VISE and its mods will not load. Update or reinstall VISE."));
+    }
     Some(Vise {
         version: bundle["version"].as_str().map(str::to_owned),
         target_build: bundle["target_build"].as_str().map(str::to_owned),
@@ -458,6 +464,8 @@ pub mod tests {
         fs::write(dir.join("plugins/vise-luau.asi"), "MZ").unwrap();
         fs::write(dir.join("plugins/vise-vfs.asi"), "MZ").unwrap();
         fs::write(dir.join("vise-bundle.json"), r#"{"version":"0.6.2","target_build":"1.0.2.1"}"#).unwrap();
+        fs::create_dir_all(dir.join("profiles")).unwrap();
+        fs::write(dir.join("profiles/1.0.2.1.json"), "{}").unwrap();
         let exe = dir.join("vodka.exe");
         (t, exe)
     }

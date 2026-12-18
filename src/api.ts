@@ -98,6 +98,7 @@ export type RunnerTarget = {
   modsDir: string | null;
   saves: string | null;
   error: string | null;
+  warnings: string[];
 };
 export type CopyItem = {
   id: string;

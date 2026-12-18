@@ -99,6 +99,8 @@ pub struct TargetInfo {
     saves: Option<PathBuf>,
     /// Why it cannot be used right now, such as a moved folder.
     error: Option<String>,
+    /// Problems Palm found in its folder that stop mods loading.
+    warnings: Vec<String>,
 }
 
 impl Default for Settings {
@@ -237,6 +239,7 @@ impl App {
                 running: ok.is_some_and(|r| r.running),
                 mods_dir: ok.map(|r| r.native_dir.clone()),
                 saves: ok.and_then(|r| self.titles(r).into_iter().next()).map(|t| t.join("saves")).filter(|p| p.is_dir()),
+                warnings: ok.map(|r| r.warnings.clone()).unwrap_or_default(),
                 error: r.err().map(text),
             }
         }).collect()

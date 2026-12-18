@@ -74,7 +74,8 @@ pub fn piece(rec: &Record, from: &Runner) -> Piece {
             p.off.push(p.plan.files.len());
         }
         let size = std::fs::metadata(&at).map(|m| m.len()).unwrap_or(0);
-        let keep = is_option(root, &rel);
+        // VISE's game profiles are part of VISE, not settings: it loads nothing without them.
+        let keep = is_option(root, &rel) && !(rec.framework.as_deref() == Some("vise") && rel.to_ascii_lowercase().starts_with("profiles/"));
         p.plan.files.push(PlannedFile { src: p.from.len().to_string(), root, rel, size, slot: f.slot, keep_existing: keep });
         p.from.push(at);
     }
@@ -233,6 +234,29 @@ mod tests {
         let after: Vec<_> = fsx::walk(&b.dir).unwrap().into_iter().map(|f| (f.clone(), fs::read(b.dir.join(&f)).unwrap())).collect();
         assert_eq!(after, before);
         assert_eq!(lib.load().unwrap().len(), 1, "the source mod stays");
+    }
+
+    #[test]
+    fn vise_profiles_travel_as_part_of_vise_but_its_ini_stays_the_users() {
+        let (t, exe) = fixture();
+        let a = runner::inspect(&exe, None, None).unwrap();
+        let lib = Library::new(&t.path().join("data"));
+        let stage = t.path().join("stage");
+        for f in ["profiles/9.9.json", "vise.ini"] {
+            fs::create_dir_all(stage.join(f).parent().unwrap()).unwrap();
+            fs::write(stage.join(f), "{}").unwrap();
+        }
+        let mut plan = Plan { framework: Some("vise".into()), ..Default::default() };
+        for f in ["profiles/9.9.json", "vise.ini"] {
+            plan.files.push(PlannedFile { src: f.into(), root: Root::Runner, rel: f.into(), size: 2, slot: None, keep_existing: false });
+        }
+        let info = ModInfo { uid: "vise".into(), name: "VISE".into(), ..Default::default() };
+        let job = Install { runner: &a, game: None, stage: &stage, plan: &plan, info: &info, version: Some("0.8.0".into()), asset: "v.zip".into(), report: Report::default(), game_build: None };
+        let rec = lib.install(job, &|_, _, _| {}).map_err(|e| format!("{e:#}")).unwrap();
+        let p = piece(&rec, &a);
+        let kept = |rel: &str| p.plan.files.iter().find(|f| f.rel.eq_ignore_ascii_case(rel)).map(|f| f.keep_existing);
+        assert_eq!(kept("profiles/9.9.json"), Some(false), "a copy must bring the profile, or VISE loads nothing");
+        assert_eq!(kept("vise.ini"), Some(true));
     }
 
     #[test]

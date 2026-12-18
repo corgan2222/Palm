@@ -1,44 +1,66 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Copy, FolderOpen, FolderSearch, Search } from "lucide-react";
+import { ArrowRight, Copy, FolderOpen, FolderSearch, Search, TriangleAlert } from "lucide-react";
 import { ago, api, pickFolder, pickRunner, type RunnerSaves, type RunnerTarget } from "../api";
 import { Button, Head, Modal, Tabs, useStore } from "../ui";
 import { Transfer } from "./Transfer";
 
 /** The runners Palm officially supports, and how to recognise each one's exe. */
-const KINDS: [name: string, file: RegExp, hint: string, about: string][] = [
-  ["Vodka", /[\\/]vodka[^\\/]*\.exe$/i, "Choose vodka.exe itself, not its launcher.", "The runner most mods are built and tested for."],
-  ["Shadder", /[\\/]shadder[^\\/]*engine[^\\/]*\.exe$/i, "Choose engine\\shadder-v10-engine.exe inside the Shadder folder, not Shadder.exe.", "Built on Vodka, with its own mod and save folders."],
+const KINDS: [name: string, file: RegExp, hint: string][] = [
+  ["Vodka", /[\\/]vodka[^\\/]*\.exe$/i, "Choose vodka.exe itself, not its launcher."],
+  ["Shadder", /[\\/]shadder[^\\/]*engine[^\\/]*\.exe$/i, "Choose the engine exe inside Shadder's engine folder, not Shadder.exe."],
 ];
 /** The name the app gives a custom mod folder. */
 const CUSTOM = "Custom folder";
 
-function Folder({ name, path }: { name: string; path: string | null }) {
+/** Folders as one compact list: label, path, and a button to open it. */
+function Paths({ rows }: { rows: [label: string, path: string | null][] }) {
   const s = useStore();
   return (
-    <div className="set">
-      <div>
-        <b>{name}</b>
-        <small className="path">{path ?? "Not found yet"}</small>
-      </div>
-      {path && (
-        <div className="row">
-          <Button kind="quiet" icon={<FolderOpen size={15} />} onClick={() => void s.attempt(() => api.reveal(path))}>
-            Open
-          </Button>
+    <dl className="paths">
+      {rows.map(([label, path]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd className="path" title={path ?? undefined}>
+            {path ?? "Not found yet"}
+          </dd>
+          {path ? (
+            <button className="icon" aria-label={`Open ${label.toLowerCase()}`} title="Open" onClick={() => void s.attempt(() => api.reveal(path))}>
+              <FolderOpen size={15} />
+            </button>
+          ) : (
+            <span />
+          )}
         </div>
-      )}
-    </div>
+      ))}
+    </dl>
+  );
+}
+
+/** Things wrong with a runner, each on its own line. */
+function Problems({ t }: { t: RunnerTarget }) {
+  const list = [t.error, ...t.warnings].filter(Boolean) as string[];
+  if (!list.length) return null;
+  return (
+    <ul className="problems" role="alert">
+      {list.map((w) => (
+        <li key={w}>
+          <TriangleAlert size={15} aria-hidden />
+          {w}
+        </li>
+      ))}
+    </ul>
   );
 }
 
 function status(t: RunnerTarget | undefined) {
   if (!t) return ["", "Not set up"];
   if (t.error) return ["bad", "Needs attention"];
+  if (t.warnings.length) return ["warn", "Mods may not load"];
   if (t.running) return ["warn", "Running"];
-  return ["ok", t.current ? "In use" : "Ready to switch to"];
+  return ["ok", t.current ? "In use" : "Ready"];
 }
 
-function Card({ kind, file, hint, about, t, onCopy }: { kind: string; file: RegExp; hint: string; about: string; t?: RunnerTarget; onCopy: () => void }) {
+function Card({ kind, file, hint, t, onCopy }: { kind: string; file: RegExp; hint: string; t?: RunnerTarget; onCopy: () => void }) {
   const s = useStore();
   const [busy, setBusy] = useState("");
   const busyAny = !!busy || !!s.boot.runner?.running;
@@ -68,58 +90,56 @@ function Card({ kind, file, hint, about, t, onCopy }: { kind: string; file: RegE
     setBusy("");
   };
   const other = s.boot.targets.find((o) => !o.current)?.name;
+  const facts = t && [t.version && `v${t.version.replace(/^v/, "")}`, `${t.mods} ${t.mods === 1 ? "mod" : "mods"}`].filter(Boolean).join(" · ");
   return (
     <section className={`panel runner ${t?.current ? "current" : ""}`}>
-      <header>
-        <div>
-          <h2>
-            {kind} <span className="tag">Official</span>
-          </h2>
-          <p className="soft">{about}</p>
-        </div>
-        <div className="runner-state">
-          <span className={`state ${look}`}>
-            <span className={`dot ${look}`} />
-            {word}
-          </span>
-          {t && (
-            <small className="soft num">
-              {[t.version && `v${t.version.replace(/^v/, "")}`, `${t.mods} ${t.mods === 1 ? "mod" : "mods"}`].filter(Boolean).join(" · ")}
-            </small>
-          )}
-        </div>
-      </header>
+      <div className="runner-top">
+        <h2>{kind}</h2>
+        {facts && <span className="soft num">{facts}</span>}
+        <span className={`state ${look}`}>
+          <span className={`dot ${look}`} />
+          {word}
+        </span>
+      </div>
       {t ? (
         <>
-          {t.error && <p className="bad-text">{t.error}</p>}
-          <Folder name="Program" path={t.exe} />
-          <Folder name="Runner folder" path={t.dir} />
-          <Folder name="Mods folder" path={t.modsDir} />
-          <Folder name="Saves" path={t.saves} />
+          <Problems t={t} />
+          <Paths
+            rows={[
+              ["Program", t.exe],
+              ["Mods", t.modsDir],
+              ["Saves", t.saves],
+            ]}
+          />
           <div className="row">
             {!t.current && (
               <Button kind="main" busy={busy === "use"} disabled={busyAny || !!t.error} onClick={() => void use()}>
                 Use {kind}
               </Button>
             )}
-            {s.boot.targets.length > 1 && (
+            {t.current && other && (
               <Button icon={<Copy size={15} />} disabled={busyAny} onClick={onCopy}>
-                Copy mods to {t.current ? (other ?? "the other") : kind}
+                Copy mods to {other}
               </Button>
             )}
-            <Button disabled={busyAny} onClick={() => void pickRunner().then(add)}>
+            {t.dir && (
+              <Button kind="quiet" icon={<FolderOpen size={15} />} onClick={() => void s.attempt(() => api.reveal(t.dir!))}>
+                Folder
+              </Button>
+            )}
+            <Button kind="quiet" disabled={busyAny} onClick={() => void pickRunner().then(add)}>
               Change
             </Button>
             {!t.current && (
               <Button kind="quiet" disabled={busyAny} onClick={() => void s.attempt(async () => s.setBoot(await api.forgetTarget(t.exe)), `${kind} removed from the list. Its files and mods stay.`)}>
-                Remove from list
+                Remove
               </Button>
             )}
           </div>
         </>
       ) : (
         <div className="row">
-          <p className="soft">{hint}</p>
+          <p className="soft grow">{hint}</p>
           <Button icon={<Search size={15} />} busy={busy === "find"} disabled={busyAny} onClick={() => void find()}>
             Find it
           </Button>
@@ -161,25 +181,18 @@ function Custom() {
     s.toast("Palm now installs to your custom folder");
     setBusy("");
   };
+  const look = t ? (t.error ? "bad" : "ok") : "";
   return (
     <section className={`panel runner custom ${t?.current ? "current" : ""}`}>
-      <header>
-        <div>
-          <h2>
-            Custom Runner <span className="tag plain">Set by you</span>
-          </h2>
-          <p className="soft">
-            Install mods into any folder you choose, for a runner Palm does not officially support. Palm checks the folder exists and that it can write to it.
-          </p>
-        </div>
-        <div className="runner-state">
-          <span className={`state ${t ? (t.error ? "bad" : "ok") : ""}`}>
-            <span className={`dot ${t ? (t.error ? "bad" : "ok") : ""}`} />
-            {!t ? "Not set" : t.error ? "Needs attention" : t.current ? "In use" : "Saved"}
-          </span>
-          {t && <small className="soft num">{`${t.mods} ${t.mods === 1 ? "mod" : "mods"}`}</small>}
-        </div>
-      </header>
+      <div className="runner-top">
+        <h2>Custom folder</h2>
+        {t && <span className="soft num">{`${t.mods} ${t.mods === 1 ? "mod" : "mods"}`}</span>}
+        <span className={`state ${look}`}>
+          <span className={`dot ${look}`} />
+          {!t ? "Not set" : t.error ? "Needs attention" : t.current ? "In use" : "Saved"}
+        </span>
+      </div>
+      <p className="soft">For a runner Palm does not support. Palm copies mod files here, backs up what they replace, and can uninstall them. It cannot start the game, read saves or check mods here.</p>
       <form
         className="pathbox"
         onSubmit={(e) => {
@@ -187,7 +200,9 @@ function Custom() {
           void save(path);
         }}
       >
-        <label htmlFor="custom-path">Mod folder</label>
+        <label htmlFor="custom-path" className="sr-only">
+          Mod folder
+        </label>
         <div className="row">
           <input
             id="custom-path"
@@ -214,27 +229,19 @@ function Custom() {
       </form>
       {t && (
         <>
-          {t.error && <p className="bad-text">{t.error}</p>}
-          <Folder name="Current folder" path={t.exe} />
-          <div className="row">
-            {!t.current && (
+          <Problems t={t} />
+          {!t.current && (
+            <div className="row">
               <Button kind="main" busy={busy === "use"} disabled={locked || !!t.error} onClick={() => void use()}>
                 Install mods here
               </Button>
-            )}
-            {!t.current && (
               <Button kind="quiet" disabled={locked} onClick={() => void s.attempt(async () => s.setBoot(await api.forgetTarget(t.exe)), "Custom folder removed from the list. Its files stay.")}>
-                Remove from list
+                Remove
               </Button>
-            )}
-          </div>
+            </div>
+          )}
         </>
       )}
-      <ul className="limits soft">
-        <li>Palm copies mod files here, backs up what they replace, and can uninstall them.</li>
-        <li>Palm cannot start the game from here, read saves, or say whether a mod works. That depends on the program that reads this folder.</li>
-        <li>Turning a mod off renames its files. Some loaders may still pick them up.</li>
-      </ul>
     </section>
   );
 }
@@ -261,45 +268,31 @@ function Saves() {
   };
   const running = s.boot.targets.some((t) => t.running);
   if (!list) return <section className="panel"><p className="soft">Looking for saves…</p></section>;
-  if (list.length < 2)
-    return (
-      <section className="panel">
-        <h2>Saves</h2>
-        <p className="soft">Set up both Vodka and Shadder to move saves between them.</p>
-      </section>
-    );
+  if (list.length < 2) return <section className="panel"><p className="soft">Set up both Vodka and Shadder to move saves between them.</p></section>;
   return (
     <>
-      <section className="panel saves-intro">
-        <p>
-          Import a runner's saves into another to keep playing the same game there. The saves already in the other runner are copied to your save backups first
-          (Settings, Game saves), so you can go back.
-        </p>
+      <section className="panel">
+        <p className="soft">Import saves to keep playing the same game in another runner. The saves already there are backed up first (Settings, Game saves).</p>
+        <ul className="save-list">
+          {list.map((r) => (
+            <li key={r.exe}>
+              <span className={`dot ${r.saves ? "ok" : ""}`} />
+              <b>{r.name}</b>
+              <span className="soft num grow">
+                {r.saves ? `${r.saves.slots ? `${r.saves.slots} ${r.saves.slots === 1 ? "slot" : "slots"}` : "Saves found"}${r.saves.last ? ` · saved ${ago(r.saves.last)}` : ""}` : "No saves yet"}
+              </span>
+              {r.saves &&
+                list
+                  .filter((o) => o.exe !== r.exe)
+                  .map((o) => (
+                    <Button key={o.exe} icon={<ArrowRight size={15} />} disabled={running} onClick={() => check(r, o)}>
+                      Import into {o.name}
+                    </Button>
+                  ))}
+            </li>
+          ))}
+        </ul>
       </section>
-      {list.map((r) => (
-        <section key={r.exe} className="panel runner">
-          <div className="bar">
-            <h2>{r.name}</h2>
-            <span className={`state ${r.saves ? "ok" : ""}`}>{r.saves ? "Has saves" : "No saves yet"}</span>
-          </div>
-          <p className="soft num">
-            {r.saves
-              ? `${r.saves.slots ? `${r.saves.slots} save ${r.saves.slots === 1 ? "slot" : "slots"}` : "Saves found"}${r.saves.last ? `, last saved ${ago(r.saves.last)}` : ""}`
-              : `${r.name} has no saves yet. Import some, or play and save once.`}
-          </p>
-          {r.saves && (
-            <div className="row">
-              {list
-                .filter((o) => o.exe !== r.exe)
-                .map((o) => (
-                  <Button key={o.exe} icon={<ArrowRight size={15} />} disabled={running} onClick={() => check(r, o)}>
-                    Import into {o.name}
-                  </Button>
-                ))}
-            </div>
-          )}
-        </section>
-      ))}
       {ask && (
         <Modal
           title={`Import ${ask.from.name} saves into ${ask.to.name}?`}
@@ -367,31 +360,22 @@ export function Runners() {
   const [copying, setCopying] = useState(false);
   return (
     <>
-      <Head
-        title="Runners"
-        text={
-          s.boot.runner?.running
-            ? `${s.boot.runner.name} is running. Close the game to switch.`
-            : "Palm installs mods to the runner in use. Each one keeps its own mods, so switching changes nothing on disk."
-        }
-      />
+      <Head title="Runners" text={s.boot.runner?.running ? `${s.boot.runner.name} is running. Close the game to switch.` : "Each runner keeps its own mods. Switching changes nothing on disk."} />
       <Tabs
         label="Runner type"
         value={tab}
         onChange={setTab}
         items={[
-          ["official", "Official runners", 2],
-          ["custom", "Custom Runner"],
+          ["official", "Official", 2],
+          ["custom", "Custom"],
           ["saves", "Saves"],
         ]}
       />
-      <div className="page-swap" key={tab}>
+      <div className="page-swap runners" key={tab}>
         {tab === "saves" ? (
           <Saves />
         ) : tab === "official" ? (
-          KINDS.map(([kind, file, hint, about]) => (
-            <Card key={kind} kind={kind} file={file} hint={hint} about={about} t={s.boot.targets.find((t) => t.name === kind)} onCopy={() => setCopying(true)} />
-          ))
+          KINDS.map(([kind, file, hint]) => <Card key={kind} kind={kind} file={file} hint={hint} t={s.boot.targets.find((t) => t.name === kind)} onCopy={() => setCopying(true)} />)
         ) : (
           <Custom />
         )}
