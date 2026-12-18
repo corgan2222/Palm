@@ -109,6 +109,18 @@ pub fn is_runner_name(name: &str) -> bool {
         && !["launcher", "setup", "update", "install", "crash"].iter().any(|w| n.contains(w))
 }
 
+/// "Vodka" or "Shadder" from the exe's own name, even when the file is gone.
+pub fn kind(exe: &Path) -> Option<&'static str> {
+    let n = exe.file_name()?.to_str()?.to_ascii_lowercase();
+    if n.starts_with("vodka") {
+        Some("Vodka")
+    } else if is_shadder(&n) {
+        Some("Shadder")
+    } else {
+        None
+    }
+}
+
 /// Shadder's engine (`engine\shadder-v10-engine.exe`) is a Vodka-based runner with the same mod folders.
 fn is_shadder(lower: &str) -> bool {
     lower.starts_with("shadder") && lower.contains("engine")

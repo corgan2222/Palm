@@ -360,7 +360,7 @@ export function App() {
                   onChange={(e) => void store.useRunner(e.target.value)}
                 >
                   {boot.targets.map((t) => (
-                    <option key={t.exe} value={t.exe}>
+                    <option key={t.exe} value={t.exe} disabled={!!t.error}>
                       {t.current && boot.runner?.running ? `${t.name} is running` : `${t.name}${t.current && boot.runner?.version ? ` ${boot.runner.version}` : ""}`}
                     </option>
                   ))}

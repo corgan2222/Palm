@@ -226,7 +226,10 @@ impl App {
             let dir = ok.map_or_else(|| exe.parent().unwrap_or(exe), |r| r.dir.as_path());
             TargetInfo {
                 exe: exe.clone(),
-                name: ok.map_or_else(|| exe.file_stem().unwrap_or_default().to_string_lossy().into_owned(), |r| r.name.clone()),
+                name: ok.map_or_else(
+                    || runner::kind(exe).map_or_else(|| exe.file_stem().unwrap_or_default().to_string_lossy().into_owned(), |k| format!("{k} (not found)")),
+                    |r| r.name.clone(),
+                ),
                 mods: records.iter().filter(|x| runner::same_path(&x.runner_dir, dir)).count(),
                 current: i == 0,
                 dir: ok.map(|r| r.dir.clone()),
@@ -406,7 +409,20 @@ fn boot_now(s: &App) -> Boot {
 
 #[tauri::command(async)]
 fn boot(s: Tauri<App>) -> Boot {
+    let mut set = s.settings();
+    let n = set.targets.len();
+    let all: Vec<PathBuf> = set.runner_exe.iter().cloned().chain(set.targets.iter().map(|o| o.exe.clone())).collect();
+    set.targets.retain(|t| !gone_twin(&t.exe, all.iter()));
+    if set.targets.len() != n {
+        let _ = s.save_settings(set);
+    }
     boot_now(&s)
+}
+
+/// A runner whose exe is gone while another of its kind works, like Shadder v10 after v11 was set up.
+fn gone_twin<'a>(exe: &Path, all: impl Iterator<Item = &'a PathBuf>) -> bool {
+    let kind = runner::kind(exe);
+    !exe.is_file() && kind.is_some() && all.filter(|o| o.is_file()).any(|o| runner::kind(o) == kind)
 }
 
 #[tauri::command(async)]
@@ -1063,7 +1079,8 @@ fn add_target(s: Tauri<App>, exe: PathBuf) -> Res<Boot> {
                 (set.runner_exe, set.mods_dir, set.launcher_exe) = (Some(exe), None, None);
             }
         } else {
-            set.targets.retain(|t| runner::inspect(&t.exe, None, None).map_or(true, |o| o.name != r.name));
+            // By name, so an old copy that is gone (Shadder v10 after updating to v11) is replaced too.
+            set.targets.retain(|t| runner::kind(&t.exe) != Some(r.name.as_str()));
             set.targets.push(Target { exe, ..Default::default() });
         }
         s.save_settings(set)
@@ -1662,6 +1679,18 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gone_runner_is_dropped_only_when_a_working_one_of_its_kind_is_set_up() {
+        let t = tempfile::tempdir().unwrap();
+        let new = t.path().join("shadder-v11-engine.exe");
+        fs::write(&new, "MZ").unwrap();
+        let old = t.path().join("gone").join("shadder-v10-engine.exe");
+        let vodka = t.path().join("vodka.exe");
+        assert!(gone_twin(&old, [&new].into_iter()));
+        assert!(!gone_twin(&old, [&vodka].into_iter()));
+        assert!(!gone_twin(&new, [&new].into_iter()));
+    }
 
     #[test]
     fn newer_means_a_higher_number() {
