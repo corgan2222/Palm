@@ -60,7 +60,7 @@ function status(t: RunnerTarget | undefined) {
   return ["ok", t.current ? "In use" : "Ready"];
 }
 
-function Card({ kind, file, hint, t, onCopy }: { kind: string; file: RegExp; hint: string; t?: RunnerTarget; onCopy: () => void }) {
+function Card({ kind, file, hint, t, onCopy }: { kind: string; file: RegExp; hint: string; t?: RunnerTarget; onCopy: (to: string) => void }) {
   const s = useStore();
   const [busy, setBusy] = useState("");
   const busyAny = !!busy || !!s.boot.runner?.running;
@@ -89,7 +89,8 @@ function Card({ kind, file, hint, t, onCopy }: { kind: string; file: RegExp; hin
     s.toast(`Palm now installs to ${kind}`);
     setBusy("");
   };
-  const other = s.boot.targets.find((o) => !o.current)?.name;
+  // The other official runner, to copy this one's mods into.
+  const other = t && s.boot.targets.find((o) => o.exe !== t.exe && o.name !== CUSTOM && !o.error);
   const facts = t && [t.version && `v${t.version.replace(/^v/, "")}`, `${t.mods} ${t.mods === 1 ? "mod" : "mods"}`].filter(Boolean).join(" · ");
   return (
     <section className={`panel runner ${t?.current ? "current" : ""}`}>
@@ -117,9 +118,9 @@ function Card({ kind, file, hint, t, onCopy }: { kind: string; file: RegExp; hin
                 Use {kind}
               </Button>
             )}
-            {t.current && other && (
-              <Button icon={<Copy size={15} />} disabled={busyAny} onClick={onCopy}>
-                Copy mods to {other}
+            {other && (
+              <Button icon={<Copy size={15} />} disabled={busyAny} onClick={() => onCopy(other.exe)}>
+                Copy mods to {other.name}
               </Button>
             )}
             {t.dir && (
@@ -357,7 +358,7 @@ function Saves() {
 export function Runners() {
   const s = useStore();
   const [tab, setTab] = useState(s.boot.runner?.name === CUSTOM ? "custom" : "official");
-  const [copying, setCopying] = useState(false);
+  const [copying, setCopying] = useState<{ from: string; to: string } | null>(null);
   return (
     <>
       <Head title="Runners" text={s.boot.runner?.running ? `${s.boot.runner.name} is running. Close the game to switch.` : "Each runner keeps its own mods. Switching changes nothing on disk."} />
@@ -375,12 +376,12 @@ export function Runners() {
         {tab === "saves" ? (
           <Saves />
         ) : tab === "official" ? (
-          KINDS.map(([kind, file, hint]) => <Card key={kind} kind={kind} file={file} hint={hint} t={s.boot.targets.find((t) => t.name === kind)} onCopy={() => setCopying(true)} />)
+          KINDS.map(([kind, file, hint]) => <Card key={kind} kind={kind} file={file} hint={hint} t={s.boot.targets.find((t) => t.name === kind)} onCopy={(to) => setCopying({ from: s.boot.targets.find((t) => t.name === kind)!.exe, to })} />)
         ) : (
           <Custom />
         )}
       </div>
-      {copying && <Transfer onClose={() => setCopying(false)} />}
+      {copying && <Transfer start={copying} onClose={() => setCopying(null)} />}
     </>
   );
 }
