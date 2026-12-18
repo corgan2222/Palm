@@ -79,6 +79,23 @@ pub fn piece(rec: &Record, from: &Runner) -> Piece {
         p.plan.files.push(PlannedFile { src: p.from.len().to_string(), root, rel, size, slot: f.slot, keep_existing: keep });
         p.from.push(at);
     }
+    // Settings the mod wrote for itself, which its download never had: the user's choices.
+    for at in library::option_files(rec).into_iter().filter(|o| !rec.files.iter().any(|f| same_path(&f.path, o))) {
+        if let Some((root, rel)) = place(&at, from).filter(|(_, r)| !never(r)) {
+            let size = std::fs::metadata(&at).map(|m| m.len()).unwrap_or(0);
+            p.plan.files.push(PlannedFile { src: p.from.len().to_string(), root, rel, size, slot: None, keep_existing: true });
+            p.from.push(at);
+        }
+    }
+    // Programs the mod's own setup put in its folder. Palm never copies or runs programs.
+    for f in rec.files.iter().filter(|f| f.slot.is_some()) {
+        let own = f.path.parent().map(|d| d.join(f.path.file_stem().unwrap_or_default()));
+        for e in own.and_then(|d| fsx::walk(&d).ok().map(|w| (d, w))).into_iter().flat_map(|(d, w)| w.into_iter().map(move |r| d.join(r))) {
+            if e.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")) && !rec.files.iter().any(|r| same_path(&r.path, &e)) {
+                p.skipped.push((e.display().to_string(), "A program the mod's setup added. Palm does not copy programs: run the mod's setup again there.".into()));
+            }
+        }
+    }
     p.plan.framework = rec.framework.clone();
     p.plan.manifest_id = rec.manifest_id.clone();
     p.plan.needs.builds = rec.builds.clone();
@@ -212,13 +229,18 @@ mod tests {
         let it = &preview(&all, &all, &a, &b)[0];
         assert_eq!((it.add, it.same, it.replace.len(), it.keep.len()), (1, 0, 1, 1), "{it:?}");
 
+        // Settings the mod wrote for itself in its own folder travel too.
+        fs::write(a.dir.join("mods/es/es.toml"), "look=0").unwrap();
+        fs::write(a.dir.join("mods/es/tool.exe"), "MZ").unwrap();
         let p = piece(&all[0], &a);
+        assert!(p.skipped.iter().any(|(f, _)| f.ends_with("tool.exe")), "a program left behind is named");
         let dir = t.path().join("copy");
         super::stage(&p, &dir).unwrap();
         let copied = lib.install(job(&b, &dir, &p.plan), &|_, _, _| {}).unwrap();
         assert_eq!(fs::read_to_string(b.dir.join("mods/es.asi")).unwrap(), "MZ new");
         assert_eq!(fs::read_to_string(b.dir.join("mods/es.ini")).unwrap(), "price=9");
         assert_eq!(fs::read_to_string(b.dir.join("mods/es/data.json")).unwrap(), "{}");
+        assert_eq!(fs::read_to_string(b.dir.join("mods/es/es.toml")).unwrap(), "look=0");
         assert_eq!(p.off.len(), 1, "the source copy is switched off");
 
         // An older copy in the source never replaces a newer one there.

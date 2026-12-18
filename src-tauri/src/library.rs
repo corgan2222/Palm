@@ -149,7 +149,9 @@ pub fn option_files(rec: &Record) -> Vec<PathBuf> {
     let opts = |p: &Path| is_settings(p) && !name(p).ends_with(".txt") && name(p) != "mod.json" && name(p) != "vise-bundle.json";
     let mut out: Vec<PathBuf> = rec.files.iter().filter(|f| !f.game && opts(&f.path) && f.path.is_file()).map(|f| f.path.clone()).collect();
     for f in rec.files.iter().filter(|f| f.slot.is_some()) {
-        for e in f.path.parent().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten() {
+        // Beside it, or in its own folder: plugins\ExtendedShops.asi writes plugins\ExtendedShops\ExtendedShops.ini.
+        let dirs = f.path.parent().map(|d| [d.to_path_buf(), d.join(f.path.file_stem().unwrap_or_default())]);
+        for e in dirs.into_iter().flatten().filter_map(|d| fs::read_dir(d).ok()).flatten().flatten() {
             let p = e.path();
             if p.is_file() && opts(&p) && stem(&p) == stem(&f.path) && !out.iter().any(|o| name(o) == name(&p)) {
                 out.push(p);
