@@ -17,11 +17,11 @@ function sum(i: CopyItem) {
 }
 
 /** Copy the mods Palm tracks in one runner into another, such as Vodka into Shadder. */
-export function Transfer({ onClose }: { onClose: () => void }) {
+export function Transfer({ onClose, start }: { onClose: () => void; start?: { from: string; to: string } }) {
   const s = useStore();
   const targets = s.boot.targets;
-  const [from, setFrom] = useState(targets[0]?.exe ?? "");
-  const [to, setTo] = useState(targets[1]?.exe ?? "");
+  const [from, setFrom] = useState(start?.from ?? targets[0]?.exe ?? "");
+  const [to, setTo] = useState(start?.to ?? targets[1]?.exe ?? "");
   const [items, setItems] = useState<CopyItem[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);

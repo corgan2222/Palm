@@ -1254,6 +1254,76 @@ async fn save_forget(app: AppHandle, id: String) -> Res<()> {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunnerSaves {
+    exe: PathBuf,
+    name: String,
+    saves: Option<saves::Summary>,
+}
+
+impl App {
+    /// Where a runner keeps its saves, even before the game has saved there once.
+    fn save_home(&self, r: &Runner) -> Option<PathBuf> {
+        if r.custom {
+            return None;
+        }
+        self.titles(r).into_iter().next().or_else(|| Some(r.data_dir.clone().unwrap_or_else(|| local().join("larp").join("data")).join(saves::TITLE)))
+    }
+}
+
+/// Saves in every runner set up, except a custom folder.
+#[tauri::command(async)]
+fn runner_saves(s: Tauri<App>) -> Vec<RunnerSaves> {
+    s.targets()
+        .into_iter()
+        .filter_map(|t| {
+            let r = s.runner_at(&t.exe).ok().filter(|r| !r.custom)?;
+            let saves = s.save_home(&r).and_then(|d| saves::summary(&d));
+            Some(RunnerSaves { exe: t.exe, name: t.name, saves })
+        })
+        .collect()
+}
+
+#[derive(Serialize)]
+pub struct ModName {
+    id: String,
+    name: String,
+}
+
+/// Mods on in `from` that `to` does not have: a save made with them may need them.
+#[tauri::command(async)]
+fn saves_missing_mods(s: Tauri<App>, from: PathBuf, to: PathBuf) -> Res<Vec<ModName>> {
+    (|| {
+        let (a, b) = s.two(&from, &to)?;
+        let all = s.library.load()?;
+        let has = |uid: &str| all.iter().any(|o| o.info.uid == uid && runner::same_path(&o.runner_dir, &b.dir));
+        Ok(all
+            .iter()
+            .filter(|r| runner::same_path(&r.runner_dir, &a.dir) && r.state() != library::State::Off && !has(&r.info.uid))
+            .map(|r| ModName { id: r.id.clone(), name: r.info.name.clone() })
+            .collect())
+    })()
+    .map_err(text)
+}
+
+/// Replace `to`'s saves with a copy of `from`'s, after copying `to`'s saves to Palm's backups.
+#[tauri::command]
+async fn import_saves(app: AppHandle, from: PathBuf, to: PathBuf) -> Res<()> {
+    work(app, "Importing saves", move |s| {
+        let (a, b) = s.two(&from, &to)?;
+        ensure!(!a.running && !b.running, "Close the game first.");
+        let src = s.save_home(&a).context("This runner has no saves")?;
+        let dst = s.save_home(&b).context("A custom folder has no saves")?;
+        saves::keep(&s.save_store(), &s.titles(&b), &format!("Before importing saves from {}", a.name), true)?;
+        fs::create_dir_all(&dst)?;
+        saves::import(&src, &dst)?;
+        say(&s.data, &format!("Imported saves from {} into {}", a.name, b.name));
+        Ok(())
+    })
+    .await
+}
+
+#[derive(Serialize)]
 pub struct SetInfo {
     name: String,
     /// What is on right now is exactly this set.
@@ -1670,7 +1740,7 @@ pub fn run() {
             uninstall, set_enabled, check_updates, mod_files, toggle_file, toggle_vise, adopt, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
-            options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, forget_target, copy_preview, copy_mods, copy_undo
+            options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves
         ])
         .run(tauri::generate_context!())
         .expect("Palm could not start");

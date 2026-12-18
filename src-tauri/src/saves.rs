@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{fsx, runner::{LauncherConfig, Runner, same_path}};
 
-const TITLE: &str = "7952987A";
+pub const TITLE: &str = "7952987A";
 /// Automatic copies kept. Copies made by hand stay until deleted.
 const KEEP: usize = 20;
 const MOST: u64 = 1 << 30;
@@ -171,6 +171,55 @@ pub fn restore(store: &Path, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// A runner's saves at a glance.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Summary {
+    /// Save slots (`SARC*` folders).
+    pub slots: usize,
+    /// When the game last wrote a save.
+    pub last: Option<String>,
+}
+
+pub fn summary(title: &Path) -> Option<Summary> {
+    let dir = title.join("saves");
+    let files = fsx::walk(&dir).ok().filter(|f| !f.is_empty())?;
+    let slots = files
+        .iter()
+        .filter_map(|f| f.split('/').find(|p| p.starts_with("SARC")))
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
+    let last = files.iter().filter_map(|f| fs::metadata(dir.join(f)).and_then(|m| m.modified()).ok()).max();
+    Some(Summary { slots, last: last.map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339()) })
+}
+
+/// Replace the saves in `to` with a copy of those in `from`. The caller copies `to`'s saves first.
+pub fn import(from: &Path, to: &Path) -> Result<()> {
+    let src = from.join("saves");
+    ensure!(fsx::walk(&src).is_ok_and(|f| !f.is_empty()), "There are no saves to import");
+    let (dst, new, old) = (to.join("saves"), to.join("saves.palm-new"), to.join("saves.palm-old"));
+    ensure!(!old.exists(), "{} is left over from an earlier change. Move it away first.", old.display());
+    let _ = fs::remove_dir_all(&new);
+    let copied = || -> Result<()> {
+        copy_dir(&src, &new)?;
+        ensure!(read(&src)?.0 == read(&new)?.0, "The game was saving at that moment. Try again.");
+        Ok(())
+    };
+    copied().inspect_err(|_| {
+        let _ = fs::remove_dir_all(&new);
+    })?;
+    if dst.exists() {
+        fsx::rename_new(&dst, &old)?;
+    }
+    if let Err(e) = fsx::rename_new(&new, &dst) {
+        let _ = fsx::rename_new(&old, &dst);
+        let _ = fs::remove_dir_all(&new);
+        return Err(e.context("Your saves were left as they were"));
+    }
+    let _ = fs::remove_dir_all(&old);
+    Ok(())
+}
+
 fn i_dir(id: &str, i: usize) -> PathBuf {
     Path::new(id).join(i.to_string())
 }
@@ -221,6 +270,24 @@ mod tests {
         fs::create_dir_all(d.join("saves/a/blobs")).unwrap();
         fs::write(d.join("saves/a/manifest"), "one").unwrap();
         d
+    }
+
+    #[test]
+    fn importing_replaces_the_saves_and_leaves_nothing_beside_them() {
+        let t = tempfile::tempdir().unwrap();
+        let a = title(&t.path().join("a"));
+        let b = t.path().join("b").join(TITLE);
+        fs::create_dir_all(b.join("saves/old")).unwrap();
+        fs::write(b.join("saves/old/x"), "old").unwrap();
+        import(&a, &b).unwrap();
+        assert_eq!(fs::read_to_string(b.join("saves/a/manifest")).unwrap(), "one");
+        assert!(!b.join("saves/old").exists());
+        assert_eq!(fs::read_dir(&b).unwrap().count(), 1);
+        assert!(summary(&b).is_some_and(|s| s.slots == 0 && s.last.is_some()));
+        let empty = t.path().join("c").join(TITLE);
+        fs::create_dir_all(&empty).unwrap();
+        assert!(import(&empty, &b).is_err());
+        assert_eq!(fs::read_to_string(b.join("saves/a/manifest")).unwrap(), "one", "untouched after a failed import");
     }
 
     #[test]

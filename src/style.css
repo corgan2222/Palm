@@ -2195,3 +2195,9 @@ body {
 .deps li small {
   color: var(--soft);
 }
+.note.stack {
+  display: block;
+}
+.note.stack > p + p {
+  margin-top: 8px;
+}

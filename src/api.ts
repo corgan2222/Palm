@@ -111,6 +111,8 @@ export type CopyItem = {
   skipped: [string, string][];
   blocked: string | null;
 };
+/** A runner's saves: how many slots, and when the game last saved. */
+export type RunnerSaves = { exe: string; name: string; saves: { slots: number; last: string | null } | null };
 export type Copied = { id: string; name: string; undoSet: string | null; error: string | null };
 /** `direct` starts the game itself; otherwise the launcher only opens. */
 export type Launcher = { path: string; name: string; direct: boolean };
@@ -209,6 +211,9 @@ export const api = {
   notesSeen: () => invoke<void>("notes_seen"),
   copyPreview: (from: string, to: string) => invoke<CopyItem[]>("copy_preview", { from, to }),
   copyMods: (from: string, to: string, ids: string[]) => invoke<Copied[]>("copy_mods", { from, to, ids }),
+  runnerSaves: () => invoke<RunnerSaves[]>("runner_saves"),
+  savesMissingMods: (from: string, to: string) => invoke<{ id: string; name: string }[]>("saves_missing_mods", { from, to }),
+  importSaves: (from: string, to: string) => invoke<void>("import_saves", { from, to }),
   copyUndo: (to: string, done: Copied[]) => invoke<string[]>("copy_undo", { to, done }),
   findFolders: () => invoke<{ games: Candidate[]; runners: Candidate[] }>("find_folders"),
   catalogue: (fresh: boolean) => invoke<Catalogue>("catalogue", { fresh }),

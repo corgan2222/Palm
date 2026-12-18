@@ -1,7 +1,7 @@
-import { useState } from "react";
-import { Copy, FolderOpen, FolderSearch, Search } from "lucide-react";
-import { api, pickFolder, pickRunner, type RunnerTarget } from "../api";
-import { Button, Head, Tabs, useStore } from "../ui";
+import { useEffect, useState } from "react";
+import { ArrowRight, Copy, FolderOpen, FolderSearch, Search } from "lucide-react";
+import { ago, api, pickFolder, pickRunner, type RunnerSaves, type RunnerTarget } from "../api";
+import { Button, Head, Modal, Tabs, useStore } from "../ui";
 import { Transfer } from "./Transfer";
 
 /** The runners Palm officially supports, and how to recognise each one's exe. */
@@ -239,6 +239,127 @@ function Custom() {
   );
 }
 
+/** Each runner's saves, and importing one runner's saves into another, with a warning about mods. */
+function Saves() {
+  const s = useStore();
+  const [list, setList] = useState<RunnerSaves[] | null>(null);
+  const [ask, setAsk] = useState<{ from: RunnerSaves; to: RunnerSaves; mods: { id: string; name: string }[] } | null>(null);
+  const [copy, setCopy] = useState<{ from: RunnerSaves; to: RunnerSaves } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => void api.runnerSaves().then(setList, () => setList([])), [s.tick]);
+  const check = (from: RunnerSaves, to: RunnerSaves) =>
+    void s.attempt(async () => setAsk({ from, to, mods: await api.savesMissingMods(from.exe, to.exe) }));
+  const run = async () => {
+    if (!ask) return;
+    setBusy(true);
+    const ok = await s.attempt(() => api.importSaves(ask.from.exe, ask.to.exe), `${ask.from.name} saves are now in ${ask.to.name}`);
+    setBusy(false);
+    if (ok) {
+      setAsk(null);
+      setList(await api.runnerSaves().catch(() => list));
+    }
+  };
+  const running = s.boot.targets.some((t) => t.running);
+  if (!list) return <section className="panel"><p className="soft">Looking for saves…</p></section>;
+  if (list.length < 2)
+    return (
+      <section className="panel">
+        <h2>Saves</h2>
+        <p className="soft">Set up both Vodka and Shadder to move saves between them.</p>
+      </section>
+    );
+  return (
+    <>
+      <section className="panel saves-intro">
+        <p>
+          Import a runner's saves into another to keep playing the same game there. The saves already in the other runner are copied to your save backups first
+          (Settings, Game saves), so you can go back.
+        </p>
+      </section>
+      {list.map((r) => (
+        <section key={r.exe} className="panel runner">
+          <div className="bar">
+            <h2>{r.name}</h2>
+            <span className={`state ${r.saves ? "ok" : ""}`}>{r.saves ? "Has saves" : "No saves yet"}</span>
+          </div>
+          <p className="soft num">
+            {r.saves
+              ? `${r.saves.slots ? `${r.saves.slots} save ${r.saves.slots === 1 ? "slot" : "slots"}` : "Saves found"}${r.saves.last ? `, last saved ${ago(r.saves.last)}` : ""}`
+              : `${r.name} has no saves yet. Import some, or play and save once.`}
+          </p>
+          {r.saves && (
+            <div className="row">
+              {list
+                .filter((o) => o.exe !== r.exe)
+                .map((o) => (
+                  <Button key={o.exe} icon={<ArrowRight size={15} />} disabled={running} onClick={() => check(r, o)}>
+                    Import into {o.name}
+                  </Button>
+                ))}
+            </div>
+          )}
+        </section>
+      ))}
+      {ask && (
+        <Modal
+          title={`Import ${ask.from.name} saves into ${ask.to.name}?`}
+          onClose={() => !busy && setAsk(null)}
+          locked={busy}
+          foot={
+            <>
+              <Button onClick={() => setAsk(null)} disabled={busy}>
+                Cancel
+              </Button>
+              {ask.mods.length > 0 && (
+                <Button
+                  kind="main"
+                  disabled={busy}
+                  onClick={() => {
+                    setCopy({ from: ask.from, to: ask.to });
+                    setAsk(null);
+                  }}
+                >
+                  Copy the mods to {ask.to.name}
+                </Button>
+              )}
+              <Button kind={ask.mods.length ? "danger" : "main"} busy={busy} onClick={() => void run()}>
+                {ask.mods.length ? "Import anyway" : "Import saves"}
+              </Button>
+            </>
+          }
+        >
+          <p>
+            {ask.to.saves
+              ? `${ask.to.name}'s own saves are replaced. Palm copies them to your save backups first, so you can restore them from Settings, Game saves.`
+              : `${ask.to.name} has no saves yet, so nothing is replaced.`}
+          </p>
+          {ask.mods.length > 0 && (
+            <div className="note stack">
+              <p>
+                <b>
+                  {ask.from.name} has {ask.mods.length} {ask.mods.length === 1 ? "mod" : "mods"} on that {ask.to.name} does not have.
+                </b>{" "}
+                A save made with mods may rely on them, so some things might not work in {ask.to.name}. Copying the mods over first is recommended.
+              </p>
+              <p className="soft">{ask.mods.map((m) => m.name).join(", ")}</p>
+            </div>
+          )}
+        </Modal>
+      )}
+      {copy && (
+        <Transfer
+          start={{ from: copy.from.exe, to: copy.to.exe }}
+          onClose={() => {
+            const back = copy;
+            setCopy(null);
+            check(back.from, back.to); // comes back to the import, with the mods that are still missing
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 /** Switch between the official runners or a custom folder, and see and open their folders. */
 export function Runners() {
   const s = useStore();
@@ -261,10 +382,13 @@ export function Runners() {
         items={[
           ["official", "Official runners", 2],
           ["custom", "Custom Runner"],
+          ["saves", "Saves"],
         ]}
       />
       <div className="page-swap" key={tab}>
-        {tab === "official" ? (
+        {tab === "saves" ? (
+          <Saves />
+        ) : tab === "official" ? (
           KINDS.map(([kind, file, hint, about]) => (
             <Card key={kind} kind={kind} file={file} hint={hint} about={about} t={s.boot.targets.find((t) => t.name === kind)} onCopy={() => setCopying(true)} />
           ))
