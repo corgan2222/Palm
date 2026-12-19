@@ -35,6 +35,8 @@ export type Store = {
   useRunner: (exe: string) => Promise<void>;
   starting: boolean;
   openMod: (uid: string) => void;
+  /** Show another mod in place of the one open, keeping the way back to the list. */
+  stepMod: (uid: string) => void;
   jobs: Record<string, Job>;
   install: (t: Target) => void;
   toast: (text: string, bad?: boolean) => void;
@@ -45,6 +47,9 @@ export type Store = {
 };
 
 export const Ctx = createContext<Store>(null!);
+
+/** The mods the browse view shows right now, in order, so a mod opened from it can step to its neighbours. */
+export const shownList = { uids: [] as string[] };
 export const useStore = () => useContext(Ctx);
 
 export function Button({

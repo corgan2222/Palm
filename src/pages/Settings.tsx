@@ -38,6 +38,7 @@ const KEYS = [
   [en("Ctrl 1 to 5"), en("Go to a page")],
   [en("Ctrl I"), en("Your mods")],
   [en("Alt Left"), en("Back from a mod")],
+  [en("Left, Right"), en("Previous or next mod of the list you came from")],
 ];
 
 type Ask = { title: string; text: string; go: string; run: () => Promise<unknown> };

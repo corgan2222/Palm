@@ -6,6 +6,12 @@ export const de: Record<string, string> = {
   "{n} downloads on {source}": "{n} Downloads auf {source}",
   "Source: {name}": "Quelle: {name}",
   "All sources": "Alle Quellen",
+  // Previous and next mod
+  "{n} of {total}": "{n} von {total}",
+  "Previous mod: {name}": "Vorheriger Mod: {name}",
+  "Next mod: {name}": "Nächster Mod: {name}",
+  "Left, Right": "Links, Rechts",
+  "Previous or next mod of the list you came from": "Vorheriger oder nächster Mod der Liste, aus der du kommst",
   // Own lists
   "Your lists": "Deine Listen",
   "Add {name} to a list": "{name} auf eine Liste setzen",

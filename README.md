@@ -57,7 +57,7 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 
 **Share a mod list** as plain text with names, versions and links. Someone else pastes it into their Palm, which installs the newest version of each listed mod that is in Discover, with the usual checks.
 
-**Shortcuts:** drop a mod file anywhere on Palm to install it. `Ctrl K` searches mods, pages and settings, `Ctrl F` searches the page, `Ctrl 1` to `Ctrl 5` switch pages, `Ctrl I` opens your mods, and `Alt Left` goes back from a mod.
+**Shortcuts:** drop a mod file anywhere on Palm to install it. `Ctrl K` searches mods, pages and settings, `Ctrl F` searches the page, `Ctrl 1` to `Ctrl 5` switch pages, `Ctrl I` opens your mods, `Alt Left` goes back from a mod, and `Left` and `Right` step to the previous or next mod of the list you opened it from, as filtered and sorted there.
 
 **After a crash**, Home names the installed mods that appear in Vodka's crash report. That is a hint, not proof.
 

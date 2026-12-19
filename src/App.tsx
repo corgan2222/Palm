@@ -6,7 +6,7 @@ import { api, MOD_FILES, pickLauncher, versionText, type Boot, type Catalogue, t
 import { useInstaller, type Failed } from "./install";
 import { en, resolve, setLang, t, tn, tr } from "./i18n";
 import { play, setSounds } from "./sound";
-import { Button, Ctx, playLabel, type Page, type Store } from "./ui";
+import { Button, Ctx, playLabel, shownList, type Page, type Store } from "./ui";
 import logo from "./logo.svg";
 import { Home } from "./pages/Home";
 import { Discover } from "./pages/Discover";
@@ -66,6 +66,8 @@ export function App() {
   // The mods opened one from another, so Back goes to the one before.
   const [trail, setTrail] = useState<string[]>([]);
   const mod = trail.at(-1) ?? null;
+  // For each opened mod, the list it was opened from, so the arrows step through that list.
+  const near = useRef<(string[] | null)[]>([]);
   const [views, setViews] = useState<Store["views"]>({});
   const [finding, setFinding] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -262,6 +264,7 @@ export function App() {
         setView: (p, v) => setViews((all) => ({ ...all, [p]: v })),
         go: (p, v) => {
           scrolled.current = {}; // a page opened from the menu starts at the top
+          near.current = [];
           setTrail([]);
           setPage(p);
           if (v) setViews((all) => ({ ...all, [p]: v }));
@@ -270,7 +273,12 @@ export function App() {
           if (uid === mod) return;
           scrolled.current[mod ?? page] = main.current?.scrollTop ?? 0;
           delete scrolled.current[uid]; // and so does a mod
+          near.current = [...near.current.slice(0, trail.length), !mod && shownList.uids.includes(uid) ? [...shownList.uids] : null];
           setTrail((t) => [...t, uid]);
+        },
+        stepMod: (uid) => {
+          delete scrolled.current[uid];
+          setTrail((t) => [...t.slice(0, -1), uid]);
         },
         playGame: () => void playGame(),
         useRunner: async (exe) => {
@@ -278,7 +286,7 @@ export function App() {
         },
         starting,
       },
-    [views, playGame, starting, boot, catalogue, loading, refreshCatalogue, installed, live, reload, tick, items, page, mod, jobs, install, toast, attempt],
+    [views, playGame, starting, boot, catalogue, loading, refreshCatalogue, installed, live, reload, tick, items, page, mod, trail, jobs, install, toast, attempt],
   );
 
   // Read through a ref, so the listeners below are set up once.
@@ -415,7 +423,7 @@ export function App() {
           </nav>
           <main ref={main} key={mod ?? page}>
             {mod ? (
-              <Details uid={mod} onBack={() => setTrail((t) => t.slice(0, -1))} />
+              <Details uid={mod} near={near.current[trail.length - 1] ?? null} onBack={() => setTrail((t) => t.slice(0, -1))} />
             ) : page === "home" ? (
               <Home />
             ) : page === "discover" ? (
