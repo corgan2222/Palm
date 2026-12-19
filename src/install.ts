@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, VISE, type From, type Item, type Review } from "./api";
 import { play } from "./sound";
+import { t, tr } from "./i18n";
 
 export type Job = { phase: "start" | "download" | "verify" | "ask" | "install" | "done"; pct: number };
 export type Target = { key: string; name: string; tag?: string; asset?: string; from?: From };
@@ -34,7 +35,7 @@ export function useInstaller(onInstalled: (name: string) => Promise<void>, fail:
         }
         waiting.current.delete(id);
         if (!i) w.no(new Cancelled());
-        else if (i.state === "failed") w.no(new Error(i.error ?? "The download failed"));
+        else if (i.state === "failed") w.no(new Error(i.error ?? t("The download failed")));
         else w.ok();
       }
     },
@@ -119,7 +120,7 @@ export function useInstaller(onInstalled: (name: string) => Promise<void>, fail:
       } catch (e) {
         if (!(e instanceof Cancelled)) {
           play("warn");
-          fail(`${t.name}: ${e instanceof Error ? e.message : String(e)}`);
+          fail(`${t.name}: ${tr(e instanceof Error ? e.message : String(e))}`);
         }
         return false;
       } finally {

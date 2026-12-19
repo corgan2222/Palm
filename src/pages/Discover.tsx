@@ -2,17 +2,18 @@ import { useMemo, useState } from "react";
 import { Link2, RefreshCw, Search, X } from "lucide-react";
 import { ago, api, CATEGORIES, type Listed } from "../api";
 import { Button, Empty, Ghosts, isNew, Modal, ModCard, Tabs, useStore } from "../ui";
+import { en, t, tr } from "../i18n";
 
 const proof = (m: Listed) => ({ works: 6, early: 3, author: 2, none: 1, mixed: 0, broken: -6 })[m.vodka.kind];
 const score = (m: Listed) => (m.image ? 8 : 0) + proof(m) + Math.log2(1 + m.stars + m.likes * 2 + m.vodka.yes);
 export const byFeatured = (a: Listed, b: Listed) => score(b) - score(a);
 
 const SORTS: Record<string, [string, (a: Listed, b: Listed) => number]> = {
-  featured: ["Featured", byFeatured],
-  popular: ["Most liked", (a, b) => b.stars + b.likes - (a.stars + a.likes)],
-  updated: ["Recently updated", (a, b) => (b.updated ?? "").localeCompare(a.updated ?? "")],
-  listed: ["Newest", (a, b) => (b.listed ?? "").localeCompare(a.listed ?? "")],
-  name: ["Name", (a, b) => a.name.localeCompare(b.name)],
+  featured: [en("Featured"), byFeatured],
+  popular: [en("Most liked"), (a, b) => b.stars + b.likes - (a.stars + a.likes)],
+  updated: [en("Recently updated"), (a, b) => (b.updated ?? "").localeCompare(a.updated ?? "")],
+  listed: [en("Newest"), (a, b) => (b.listed ?? "").localeCompare(a.listed ?? "")],
+  name: [en("Name"), (a, b) => a.name.localeCompare(b.name)],
 };
 const group = (c: string) => (c === "unsorted" ? "other" : c);
 
@@ -52,10 +53,10 @@ export function Discover() {
   const shown = matching.filter((m) => !cat || group(m.category) === cat);
   const cats = Object.keys(CATEGORIES).filter((c) => c !== "unsorted" && all.some((m) => group(m.category) === c));
   const filters: [name: string, on: boolean, set: (v: boolean) => void, title: string][] = [
-    ["New this week", fresh, setFresh, "First listed in the last seven days"],
-    ["Proven on Vodka", works, setWorks, "At least three testers, three in four say it works"],
-    ["Saved", saved, setSaved, "Mods you marked with the heart"],
-    ["Hide installed", hide, setHide, "Leave out mods you already have"],
+    [t("New this week"), fresh, setFresh, t("First listed in the last seven days")],
+    [t("Proven on Vodka"), works, setWorks, t("At least three testers, three in four say it works")],
+    [t("Saved"), saved, setSaved, t("Mods you marked with the heart")],
+    [t("Hide installed"), hide, setHide, t("Leave out mods you already have")],
   ];  const reset = () => {
     setQ("");
     setCat("");
@@ -81,34 +82,34 @@ export function Discover() {
       <div className="tools">
         <label className="search">
           <Search size={19} aria-hidden />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${all.length || ""} GTA VI mods`} aria-label="Search mods" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={all.length ? t("Search {n} GTA VI mods", { n: all.length }) : t("Search GTA VI mods")} aria-label={t("Search mods")} />
           {q && (
-            <button type="button" className="icon" aria-label="Clear search" onClick={() => setQ("")}>
+            <button type="button" className="icon" aria-label={t("Clear search")} onClick={() => setQ("")}>
               <X size={16} />
             </button>
           )}
         </label>
-        <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort by">
+        <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t("Sort by")}>
           {Object.entries(SORTS).map(([id, [name]]) => (
             <option key={id} value={id}>
-              {name}
+              {t(name)}
             </option>
           ))}
         </select>
-        <button type="button" className="icon box" aria-label="Add a mod by link" title="Add a mod by link" onClick={() => setAdding(true)}>
+        <button type="button" className="icon box" aria-label={t("Add a mod by link")} title={t("Add a mod by link")} onClick={() => setAdding(true)}>
           <Link2 size={18} />
         </button>
-        <button type="button" className="icon box" aria-label="Refresh" title="Refresh" disabled={s.loading} onClick={() => void s.refreshCatalogue(true)}>
+        <button type="button" className="icon box" aria-label={t("Refresh")} title={t("Refresh")} disabled={s.loading} onClick={() => void s.refreshCatalogue(true)}>
           <RefreshCw size={18} className={s.loading ? "spin" : ""} />
         </button>
       </div>
       <Tabs
-        label="Type of mod"
+        label={t("Type of mod")}
         value={cat}
         onChange={setCat}
-        items={["", ...cats].map((c) => [c, c ? CATEGORIES[c] : "All", c ? matching.filter((m) => group(m.category) === c).length : matching.length])}
+        items={["", ...cats].map((c) => [c, c ? t(CATEGORIES[c]) : t("All"), c ? matching.filter((m) => group(m.category) === c).length : matching.length])}
       />
-      <div className="chips" role="group" aria-label="Filters">
+      <div className="chips" role="group" aria-label={t("Filters")}>
         {filters.map(([name, on, set, title]) => (
           <button key={name} type="button" aria-pressed={on} title={title} onClick={() => set(!on)}>
             {name}
@@ -116,7 +117,7 @@ export function Discover() {
         ))}
         {(q || cat || filters.some((f) => f[1])) && (
           <Button kind="quiet" onClick={reset}>
-            Clear filters
+            {t("Clear filters")}
           </Button>
         )}
       </div>
@@ -125,8 +126,9 @@ export function Discover() {
         .map((x) => (
           <div key={x.id} className="note">
             <p>
-              {s.boot.sources.find((i) => i.id === x.id)?.name}{" "}
-              {x.error ? `could not be read: ${x.error}` : `cannot be reached. Showing the list from ${ago(x.fetchedAt)}.`}
+              {x.error
+                ? t("{source} could not be read: {why}", { source: s.boot.sources.find((i) => i.id === x.id)?.name ?? x.id, why: tr(x.error) })
+                : t("{source} cannot be reached. Showing the list from {when}.", { source: s.boot.sources.find((i) => i.id === x.id)?.name ?? x.id, when: ago(x.fetchedAt) })}
             </p>
           </div>
         ))}
@@ -139,27 +141,27 @@ export function Discover() {
       ) : s.loading || !s.catalogue ? (
         <Ghosts n={9} />
       ) : all.length ? (
-        <Empty title="No mods match" text={saved && !favs.length ? "Press the heart on a mod to save it for later." : "Try fewer words or another category."}>
-          <Button onClick={reset}>Show all mods</Button>
+        <Empty title={t("No mods match")} text={saved && !favs.length ? t("Press the heart on a mod to save it for later.") : t("Try fewer words or another category.")}>
+          <Button onClick={reset}>{t("Show all mods")}</Button>
         </Empty>
       ) : (
-        <Empty title="No mods to show" text="No source could be read. Check your connection and refresh." />
+        <Empty title={t("No mods to show")} text={t("No source could be read. Check your connection and refresh.")} />
       )}
       {adding && (
         <Modal
-          title="Add a mod from GitHub"
+          title={t("Add a mod from GitHub")}
           onClose={() => setAdding(false)}
           foot={
             <Button kind="main" busy={busy} disabled={!link.trim()} onClick={add}>
-              Add mod
+              {t("Add mod")}
             </Button>
           }
         >
           <label className="field">
-            Repository address
+            {t("Repository address")}
             <input data-focus value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://github.com/author/mod" />
           </label>
-          <p className="soft">Nobody has reviewed mods you add yourself. Only add ones you trust.</p>
+          <p className="soft">{t("Nobody has reviewed mods you add yourself. Only add ones you trust.")}</p>
         </Modal>
       )}
     </>

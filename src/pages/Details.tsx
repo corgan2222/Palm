@@ -4,6 +4,7 @@ import gfm from "remark-gfm";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { ago, api, day, size, SOURCES, thumb, type ModInfo, type Release, type Report } from "../api";
 import { byFeatured } from "./Discover";
+import { t, tr } from "../i18n";
 import { Art, Button, Category, Empty, Fav, Findings, Get, Link, ModCard, Tabs, useStore, verdictLook, verdictText, VodkaTag } from "../ui";
 
 const RAW: Record<string, (r: string) => string> = {
@@ -74,14 +75,14 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
     api
       .readme(uid)
       .then(setAbout)
-      .catch((e) => setAbout(`Could not load the description: ${e}`));
+      .catch((e) => setAbout(t("Could not load the description: {why}", { why: tr(String(e)) })));
   }, [uid, repo, byHand, told]);
   useEffect(() => void api.precheck(uid).then(setReport, () => {}), [uid, s.tick]);
 
   if (!mod)
     return (
-      <Empty title="Mod not found" text="It may have been removed from its source, or the list is still loading.">
-        <Button onClick={onBack}>Back</Button>
+      <Empty title={t("Mod not found")} text={t("It may have been removed from its source, or the list is still loading.")}>
+        <Button onClick={onBack}>{t("Back")}</Button>
       </Empty>
     );
   const rel = rels?.find((r) => r.tag === tag);
@@ -94,15 +95,15 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
   return (
     <div className="details">
       <Button kind="quiet" icon={<ArrowLeft size={16} />} onClick={onBack}>
-        Back
+        {t("Back")}
       </Button>
       <div className="lead">
         <Art mod={mod} big />
         <div>
           <Category id={mod.category} />
           <h1>{mod.name}</h1>
-          <p className="soft">by {mod.author || "unknown"}</p>
-          <p>{mod.summary || (told && !repo ? "" : "The author has not written a summary.")}</p>
+          <p className="soft">{t("by {author}", { author: mod.author || t("unknown") })}</p>
+          <p>{mod.summary || (told && !repo ? "" : t("The author has not written a summary."))}</p>
           <div className="row">
             <Get mod={mod} big />
             <Fav mod={mod} />
@@ -116,50 +117,50 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
         </div>
       </div>
       <Tabs
-        label="About this mod"
+        label={t("About this mod")}
         value={view}
         onChange={setView}
         items={[
-          ["about", "Description"],
-          ["versions", "Versions and files"],
-          ["checks", "Checks", watch],
+          ["about", t("Description")],
+          ["versions", t("Versions and files")],
+          ["checks", t("Checks"), watch],
         ]}
       />
       <div className="split">
         <section className="panel">
           {view === "versions" ? (
             relError ? (
-              <p className="bad-text">{relError}</p>
+              <p className="bad-text">{tr(relError)}</p>
             ) : !rels ? (
-              <p className="soft">Looking up versions.</p>
+              <p className="soft">{t("Looking up versions.")}</p>
             ) : !rel ? (
-              <p className="soft">{repo ? "No releases." : byHand ? "The mod's page lists no versions. Its files are there." : "Its files are on the mod's own page."}</p>
+              <p className="soft">{repo ? t("No releases.") : byHand ? t("The mod's page lists no versions. Its files are there.") : t("Its files are on the mod's own page.")}</p>
             ) : (
               <>
                 <div className="bar">
-                  <select value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Version">
+                  <select value={tag} onChange={(e) => setTag(e.target.value)} aria-label={t("Version")}>
                     {rels.map((r) => (
                       <option key={r.tag} value={r.tag}>
                         {r.tag}
-                        {r.prerelease ? " (test version)" : ""}
+                        {r.prerelease ? ` ${t("(test version)")}` : ""}
                       </option>
                     ))}
                   </select>
-                  <small>Released {day(rel.at)}</small>
+                  <small>{t("Released {date}", { date: day(rel.at) })}</small>
                 </div>
                 <ul className="assets">
                   {rel.assets.map((a) => (
                     <li key={a.name} className={a.unusable ? "off" : ""}>
                       <div>
                         <b className="path">{a.name}</b>
-                        <small>{[a.size ? size(a.size) : "", a.unusable ?? ""].filter(Boolean).join(". ")}</small>
+                        <small>{[a.size ? size(a.size) : "", tr(a.unusable)].filter(Boolean).join(". ")}</small>
                       </div>
                       {!a.unusable && (
                         <Button
                           disabled={busy || !s.boot.runner}
                           onClick={() => s.install({ key: uid, name: mod.name, tag: rel.tag, asset: a.name })}
                         >
-                          Install
+                          {t("Install")}
                         </Button>
                       )}
                     </li>
@@ -168,12 +169,12 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
                 {byHand && (
                   <div className="row">
                     {rel === rels[0] ? (
-                      <p className="soft">This is the newest version.</p>
+                      <p className="soft">{t("This is the newest version.")}</p>
                     ) : (
                       <>
-                        <p className="soft">An older version. GTA6-Mods.io links only to the newest file, so you can read about this one but not install it.</p>
+                        <p className="soft">{t("An older version. GTA6-Mods.io links only to the newest file, so you can read about this one but not install it.")}</p>
                         <Button icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(`${mod.page}#changelog`))}>
-                          See it on the page
+                          {t("See it on the page")}
                         </Button>
                       </>
                     )}
@@ -181,7 +182,7 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
                 )}
                 {rel.notes && (
                   <>
-                    <h2>What changed</h2>
+                    <h2>{t("What changed")}</h2>
                     <Text body={rel.notes} mod={mod} />
                   </>
                 )}
@@ -189,16 +190,16 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
             )
           ) : view === "checks" ? (
             <>
-              {report ? <Findings list={report.findings} /> : <p className="soft">Checking.</p>}
+              {report ? <Findings list={report.findings} /> : <p className="soft">{t("Checking.")}</p>}
               {mod.works.length > 0 && (
                 <>
-                  <h2>Test results</h2>
+                  <h2>{t("Test results")}</h2>
                   <dl className="facts">
                     {mod.works.map((w) => (
                       <div key={w.build}>
                         <dt>{w.name || w.build}</dt>
                         <dd>
-                          {w.yes} of {w.n} say it works
+                          {t("{yes} of {n} say it works", { yes: w.yes, n: w.n })}
                         </dd>
                       </div>
                     ))}
@@ -207,37 +208,37 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
               )}
             </>
           ) : about === null && told ? (
-            <p className="soft">Loading the description.</p>
+            <p className="soft">{t("Loading the description.")}</p>
           ) : about ? (
             <Text body={about} mod={mod} />
           ) : (
-            <p className="soft">{told ? "The author has not written a description." : "The full description is on the mod's page."}</p>
+            <p className="soft">{told ? t("The author has not written a description.") : t("The full description is on the mod's page.")}</p>
           )}
         </section>
         <aside className="panel">
           <dl className="facts">
-            <dt>Version</dt>
-            <dd>{here?.record.version ? `${here.record.version} installed` : (rel?.tag ?? mod.version ?? "unknown")}</dd>
-            <dt>Updated</dt>
+            <dt>{t("Version")}</dt>
+            <dd>{here?.record.version ? t("{version} installed", { version: here.record.version }) : (rel?.tag ?? mod.version ?? t("unknown"))}</dd>
+            <dt>{t("Updated")}</dt>
             <dd>{ago(mod.updated)}</dd>
-            <dt>Licence</dt>
-            <dd>{mod.licence ?? "not stated"}</dd>
-            <dt>Listed by</dt>
-            <dd>{SOURCES[mod.source] ?? mod.source}</dd>
+            <dt>{t("Licence")}</dt>
+            <dd>{mod.licence ?? t("not stated")}</dd>
+            <dt>{t("Listed by")}</dt>
+            <dd>{t(SOURCES[mod.source] ?? mod.source)}</dd>
           </dl>
           <div className="row">
             {listed && <VodkaTag word={listed.vodka} />}
-            {mod.archived && <span className="tag">No longer maintained</span>}
+            {mod.archived && <span className="tag">{t("No longer maintained")}</span>}
           </div>
           <div className="row">
             {mod.page && (
               <Button icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(mod.page))}>
-                Original page
+                {t("Original page")}
               </Button>
             )}
             {mod.repoUrl && mod.repoUrl !== mod.page && (
               <Button icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(mod.repoUrl))}>
-                Repository
+                {t("Repository")}
               </Button>
             )}
             {mod.source === "link" && (
@@ -251,13 +252,13 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
                   })
                 }
               >
-                Remove my link
+                {t("Remove my link")}
               </Button>
             )}
           </div>
         </aside>
       </div>
-      {[[`More by ${mod.author}`, author] as const, ["Similar mods", alike] as const].map(
+      {[[t("More by {author}", { author: mod.author }), author] as const, [t("Similar mods"), alike] as const].map(
         ([title, list]) =>
           list.length > 0 && (
             <section key={title}>

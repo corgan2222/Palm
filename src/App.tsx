@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Check, Compass, Cpu, Download, House, ScrollText, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
 import { api, MOD_FILES, pickLauncher, type Boot, type Catalogue, type Installed, type Item, type Updates } from "./api";
 import { useInstaller } from "./install";
+import { en, resolve, setLang, t, tn, tr } from "./i18n";
 import { play, setSounds } from "./sound";
 import { Button, Ctx, playLabel, type Page, type Store } from "./ui";
 import logo from "./logo.svg";
@@ -21,11 +22,11 @@ import { Legal } from "./pages/Legal";
 import { Runners } from "./pages/Runners";
 
 const NAV: [Page, string, typeof House][] = [
-  ["home", "Home", House],
-  ["discover", "Discover", Compass],
-  ["downloads", "Downloads", Download],
-  ["runners", "Runners", Cpu],
-  ["settings", "Settings", Gear],
+  ["home", en("Home"), House],
+  ["discover", en("Discover"), Compass],
+  ["downloads", en("Downloads"), Download],
+  ["runners", en("Runners"), Cpu],
+  ["settings", en("Settings"), Gear],
 ];
 
 function Titlebar() {
@@ -33,13 +34,13 @@ function Titlebar() {
   return (
     <div className="titlebar" data-tauri-drag-region>
       <span data-tauri-drag-region>Palm</span>
-      <button type="button" aria-label="Minimise" onClick={() => void w.minimize()}>
+      <button type="button" aria-label={t("Minimise")} onClick={() => void w.minimize()}>
         <Minus size={15} />
       </button>
-      <button type="button" aria-label="Maximise or restore" onClick={() => void w.toggleMaximize()}>
+      <button type="button" aria-label={t("Maximise or restore")} onClick={() => void w.toggleMaximize()}>
         <Square size={12} />
       </button>
-      <button type="button" className="close" aria-label="Close" onClick={() => void w.close()}>
+      <button type="button" className="close" aria-label={t("Close")} onClick={() => void w.close()}>
         <X size={16} />
       </button>
     </div>
@@ -120,7 +121,7 @@ export function App() {
 
   const installedNow = useCallback(
     async (name: string) => {
-      toast(`${name} is installed`);
+      toast(t("{name} is installed", { name }));
       await reload();
     },
     [toast, reload],
@@ -202,11 +203,11 @@ export function App() {
     const { launcher, settings } = boot;
     if (!launcher) {
       const p = await pickLauncher();
-      if (p) await attempt(async () => setBoot(await api.saveSettings({ ...settings, launcherExe: p })), "Launcher set");
+      if (p) await attempt(async () => setBoot(await api.saveSettings({ ...settings, launcherExe: p })), t("Launcher set"));
       return;
     }
     setStarting(true);
-    const ok = await attempt(api.startGame, launcher.direct ? "Starting the game" : `Opening ${launcher.name}. Press Play there.`);
+    const ok = await attempt(api.startGame, launcher.direct ? t("Starting the game") : t("Opening {name}. Press Play there.", { name: launcher.name }));
     // The launcher needs a moment before anything can be seen of it.
     setTimeout(() => {
       setStarting(false);
@@ -232,7 +233,7 @@ export function App() {
             const u = await api.checkUpdates();
             setUpdates(u);
             const n = Object.keys(u.updates).length;
-            toast(u.errors.length ? `Could not check: ${u.errors.join("; ")}` : n ? `${n} ${n === 1 ? "update" : "updates"} available` : "No updates found", u.errors.length > 0);
+            toast(u.errors.length ? t("Could not check: {why}", { why: u.errors.map(tr).join("; ") }) : n ? tn(n, "1 update available", "{n} updates available") : t("No updates found"), u.errors.length > 0);
           });
         },
         views,
@@ -284,9 +285,9 @@ export function App() {
       if (p.type !== "drop" || !s || !ready()) return;
       const name = (f: string) => f.replace(/^.*[\\/]/, "");
       const good = p.paths.filter((f) => MOD_FILES.includes(f.split(".").at(-1)!.toLowerCase()));
-      if (!good.length) return s.toast(`Drop a mod file: ${MOD_FILES.join(", ")}`, true);
+      if (!good.length) return s.toast(t("Drop a mod file: {types}", { types: MOD_FILES.join(", ") }), true);
       if (!s.boot.runner) {
-        s.toast("Set your Vodka folder first, so Palm knows where to install mods.", true);
+        s.toast(t("Set your Vodka folder first, so Palm knows where to install mods."), true);
         return s.go("settings", "folders");
       }
       s.go("installed", "all");
@@ -298,7 +299,8 @@ export function App() {
     };
   }, []);
 
-  if (fatal) return <div className="fatal">Palm could not start: {fatal}</div>;
+  setLang(resolve(boot?.settings.language));
+  if (fatal) return <div className="fatal">{t("Palm could not start: {why}", { why: tr(fatal) })}</div>;
   if (!store || !boot) return <Titlebar />;
 
   const active = items.filter((i) => i.state === "active" || i.state === "queued").length;
@@ -311,12 +313,12 @@ export function App() {
         <Setup />
       ) : (
         <div className="shell" data-page={mod ? "details" : page}>
-          <nav aria-label="Main">
+          <nav aria-label={t("Main")}>
             <div className="brand">
               <img src={logo} alt="" width={34} height={34} />
               <div>
                 <b>Palm</b>
-                <small aria-live="polite">{boot.runner ? `Managing ${boot.runner.name}` : "No runner set"}</small>
+                <small aria-live="polite">{boot.runner ? t("Managing {name}", { name: tr(boot.runner.name) }) : t("No runner set")}</small>
               </div>
             </div>
             {NAV.map(([id, name, Icon]) => (
@@ -325,20 +327,20 @@ export function App() {
                   store.go(id);
                 }}>
                 <Icon size={19} />
-                <span>{name}</span>
-                {!!count[id] && <i aria-label={`${count[id]} waiting`}>{count[id]}</i>}
+                <span>{t(name)}</span>
+                {!!count[id] && <i aria-label={t("{n} waiting", { n: count[id]! })}>{count[id]}</i>}
               </button>
             ))}
             <button type="button" onClick={() => setFinding(true)}>
               <Search size={19} />
-              <span>Search</span>
-              <kbd>Ctrl K</kbd>
+              <span>{t("Search")}</span>
+              <kbd>{t("Ctrl K")}</kbd>
             </button>
             <div className="push" />
             {palmUpdate && !updating && (
               <button type="button" className="fresh" onClick={() => void updatePalm()}>
                 <Download size={19} />
-                <span>Update to {palmUpdate}</span>
+                <span>{t("Update to {version}", { version: palmUpdate })}</span>
               </button>
             )}
             {boot.runner && !boot.runner.custom && (page !== "home" || mod) && (
@@ -350,7 +352,7 @@ export function App() {
               type="button"
               className="mine-btn"
               aria-current={page === "installed" && !mod ? "page" : undefined}
-              title="Your installed mods: switch on or off, update, uninstall (Ctrl I)"
+              title={t("Your installed mods: switch on or off, update, uninstall (Ctrl I)")}
               onClick={() => {
                 if (page !== "installed" || mod) play("nav");
                 store.go("installed");
@@ -358,33 +360,33 @@ export function App() {
             >
               <Layers size={17} />
               <span>
-                Your mods <small>{installed.length}</small>
+                {t("Your mods")} <small>{installed.length}</small>
               </span>
-              {!!count.installed && <i aria-label={`${count.installed} updates waiting`}>{count.installed}</i>}
+              {!!count.installed && <i aria-label={tn(count.installed, "1 update waiting", "{n} updates waiting")}>{count.installed}</i>}
             </button>
             <button type="button" className="notes-btn" onClick={() => setNotes("asked")}>
               <ScrollText size={17} />
-              <span>Release notes</span>
+              <span>{t("Release notes")}</span>
             </button>
             <div className="status">
               <span className={`dot ${boot.runner ? (boot.runner.running ? "warn" : "ok") : "bad"}`} />
               {boot.targets.length > 1 ? (
                 <select
                   value={boot.settings.runnerExe ?? ""}
-                  aria-label="Runner whose mods Palm shows"
-                  title="Palm shows and installs mods for this runner"
+                  aria-label={t("Runner whose mods Palm shows")}
+                  title={t("Palm shows and installs mods for this runner")}
                   onChange={(e) => void store.useRunner(e.target.value)}
                 >
-                  {boot.targets.map((t) => (
-                    <option key={t.exe} value={t.exe} disabled={!!t.error}>
-                      {t.current && boot.runner?.running ? `${t.name} is running` : `${t.name}${t.current && boot.runner?.version ? ` ${boot.runner.version}` : ""}`}
+                  {boot.targets.map((x) => (
+                    <option key={x.exe} value={x.exe} disabled={!!x.error}>
+                      {x.current && boot.runner?.running ? t("{name} is running", { name: tr(x.name) }) : `${tr(x.name)}${x.current && boot.runner?.version ? ` ${boot.runner.version}` : ""}`}
                     </option>
                   ))}
                 </select>
               ) : boot.runner ? (
-                boot.runner.running ? `${boot.runner.name} is running` : `${boot.runner.name} ${boot.runner.version ?? "ready"}`
+                boot.runner.running ? t("{name} is running", { name: tr(boot.runner.name) }) : `${tr(boot.runner.name)} ${boot.runner.version ?? t("ready")}`
               ) : (
-                "Vodka not set up"
+                t("Vodka not set up")
               )}
             </div>
           </nav>
@@ -429,23 +431,23 @@ export function App() {
       {dragging && (
         <div className="drop" role="status">
           <Download size={40} />
-          <b>Drop to install</b>
-          <small>Palm checks the file first.</small>
+          <b>{t("Drop to install")}</b>
+          <small>{t("Palm checks the file first.")}</small>
         </div>
       )}
       {updating && (
         <div className="updating" role="status">
           <img src={logo} alt="" width={84} height={84} />
-          <b>Updating Palm to {palmUpdate}</b>
-          <small>It restarts by itself.</small>
+          <b>{t("Updating Palm to {version}", { version: palmUpdate ?? "" })}</b>
+          <small>{t("It restarts by itself.")}</small>
         </div>
       )}
       <div className="toasts" role="status" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className={`${t.bad ? "bad" : ""} ${t.leaving ? "leaving" : ""}`}>
-            {t.bad ? <TriangleAlert size={17} /> : <Check size={17} />}
-            <span>{t.text}</span>
-            <button type="button" className="icon" aria-label="Dismiss" onClick={() => dismiss(t.id)}>
+        {toasts.map((x) => (
+          <div key={x.id} className={`${x.bad ? "bad" : ""} ${x.leaving ? "leaving" : ""}`}>
+            {x.bad ? <TriangleAlert size={17} /> : <Check size={17} />}
+            <span>{tr(x.text)}</span>
+            <button type="button" className="icon" aria-label={t("Dismiss")} onClick={() => dismiss(x.id)}>
               <X size={14} />
             </button>
           </div>

@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { Ban, Check, CircleHelp, Download, Heart, Loader2, Palmtree, TriangleAlert, X } from "lucide-react";
 import { api, CATEGORIES, thumb, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
 import type { Job, Target } from "./install";
+import { en, t, tn, tr } from "./i18n";
 
 export type Page = "home" | "discover" | "installed" | "downloads" | "runners" | "settings";
 
@@ -90,15 +91,15 @@ export function Tabs({ label, value, onChange, items }: { label: string; value: 
 }
 
 export const playLabel = (b: Boot) =>
-  b.runner?.running ? "Playing" : !b.launcher ? "Choose your launcher" : b.launcher.direct ? "Play" : `Open ${b.launcher.name}`;
+  b.runner?.running ? t("Playing") : !b.launcher ? t("Choose your launcher") : b.launcher.direct ? t("Play") : t("Open {name}", { name: b.launcher.name });
 
 const PHASE: Record<Job["phase"], string> = {
-  start: "Starting",
-  download: "Downloading",
-  verify: "Verifying",
-  ask: "Waiting for you",
-  install: "Installing",
-  done: "Installed",
+  start: en("Starting"),
+  download: en("Downloading"),
+  verify: en("Verifying"),
+  ask: en("Waiting for you"),
+  install: en("Installing"),
+  done: en("Installed"),
 };
 
 /** Install, then its own progress bar, then a tick. */
@@ -114,7 +115,7 @@ export function Get({ mod, big }: { mod: Pick<ModInfo, "uid" | "name">; big?: bo
         <i style={{ scale: `${job.phase === "start" ? 0 : job.pct} 1` }} />
         <span>
           {job.phase === "done" && <Check size={16} strokeWidth={3} />}
-          {PHASE[job.phase]}
+          {t(PHASE[job.phase])}
           {job.phase === "download" && job.pct > 0 ? ` ${Math.round(job.pct * 100)}%` : ""}
         </span>
       </span>
@@ -122,22 +123,22 @@ export function Get({ mod, big }: { mod: Pick<ModInfo, "uid" | "name">; big?: bo
   if (here && !update)
     return (
       <span className={`${cls} have`}>
-        <Check size={15} /> Installed
+        <Check size={15} /> {t("Installed")}
       </span>
     );
   return (
     <button
       type="button"
       className={cls}
-      aria-label={`${update ? "Update" : "Install"} ${mod.name}`}
+      aria-label={update ? t("Update {name}", { name: mod.name }) : t("Install {name}", { name: mod.name })}
       onClick={() => {
         if (s.boot.runner) return s.install({ key: mod.uid, name: mod.name });
-        s.toast("Set your Vodka folder first, so Palm knows where to install mods.", true);
+        s.toast(t("Set your Vodka folder first, so Palm knows where to install mods."), true);
         s.go("settings", "folders");
       }}
     >
       <Download size={big ? 18 : 15} />
-      {update ? "Update" : "Install"}
+      {update ? t("Update") : t("Install")}
     </button>
   );
 }
@@ -152,7 +153,7 @@ export function Art({ mod, big }: { mod: Pick<ModInfo, "image" | "name">; big?: 
       {none ? (
         <span>
           <Palmtree size={big ? 46 : 30} strokeWidth={1.3} aria-hidden />
-          <small>No preview from the author</small>
+          <small>{t("No preview from the author")}</small>
         </span>
       ) : (
         <img
@@ -172,38 +173,38 @@ export function Art({ mod, big }: { mod: Pick<ModInfo, "image" | "name">; big?: 
   );
 }
 
-export const Category = ({ id }: { id: string }) => <span className={`cat c-${id}`}>{CATEGORIES[id] ?? "Other"}</span>;
+export const Category = ({ id }: { id: string }) => <span className={`cat c-${id}`}>{t(CATEGORIES[id] ?? "Other")}</span>;
 
 const WORD_LABEL: Record<Word["kind"], string> = {
-  works: "Works on Vodka",
-  mixed: "Mixed on Vodka",
-  broken: "Broken on Vodka",
-  early: "Few Vodka tests",
-  author: "Author tested",
-  none: "Not tested on Vodka",
+  works: en("Works on Vodka"),
+  mixed: en("Mixed on Vodka"),
+  broken: en("Broken on Vodka"),
+  early: en("Few Vodka tests"),
+  author: en("Author tested"),
+  none: en("Not tested on Vodka"),
 };
 
 export function VodkaTag({ word }: { word: Word }) {
   return (
-    <span className={`tag v-${word.kind}`} title={word.text}>
-      {WORD_LABEL[word.kind]}
+    <span className={`tag v-${word.kind}`} title={tr(word.text)}>
+      {t(WORD_LABEL[word.kind])}
       {word.total > 0 && word.kind !== "author" ? ` ${word.yes}/${word.total}` : ""}
     </span>
   );
 }
 
 const LEVEL = {
-  block: { icon: Ban, name: "Conflict" },
-  warn: { icon: TriangleAlert, name: "Possible problem" },
-  unknown: { icon: CircleHelp, name: "Not known" },
-  pass: { icon: Check, name: "Checked" },
+  block: { icon: Ban, name: en("Conflict") },
+  warn: { icon: TriangleAlert, name: en("Possible problem") },
+  unknown: { icon: CircleHelp, name: en("Not known") },
+  pass: { icon: Check, name: en("Checked") },
 } as const;
 
 const BASIS = {
-  checked: "Checked on this PC",
-  testers: "Reported by testers",
-  author: "Stated by the author",
-  none: "No information",
+  checked: en("Checked on this PC"),
+  testers: en("Reported by testers"),
+  author: en("Stated by the author"),
+  none: en("No information"),
 } as const;
 
 /** Finding nothing wrong is not the same as working, so only testers' word turns this green. */
@@ -211,12 +212,12 @@ const proven = (r: Report) => r.findings.some((f) => f.level === "pass" && f.bas
 
 export const verdictText = (r: Report) =>
   r.verdict === "red"
-    ? "Conflict found"
+    ? t("Conflict found")
     : r.verdict === "yellow"
-      ? "Potential issues"
+      ? t("Potential issues")
       : proven(r)
-        ? "Works for testers, no known conflicts"
-        : "No conflicts found, but not proven on Vodka";
+        ? t("Works for testers, no known conflicts")
+        : t("No conflicts found, but not proven on Vodka");
 
 export const verdictLook = (r: Report) => (r.verdict === "red" ? "bad" : r.verdict === "yellow" ? "warn" : proven(r) ? "ok" : "unsure");
 
@@ -229,15 +230,15 @@ export function Findings({ list }: { list: Finding[] }) {
         const L = LEVEL[f.level];
         return (
           <li key={i} className={f.level}>
-            <L.icon size={17} aria-label={L.name} />
+            <L.icon size={17} aria-label={t(L.name)} />
             <div>
-              <b>{f.title}</b>
-              <p>{f.detail}</p>
-              {f.mods.length > 0 && <p>Mods: {f.mods.join(", ")}</p>}
+              <b>{tr(f.title)}</b>
+              <p>{tr(f.detail)}</p>
+              {f.mods.length > 0 && <p>{t("Mods: {list}", { list: f.mods.join(", ") })}</p>}
               {f.files.length > 0 && (
                 <details open={f.files.length <= 3}>
                   <summary>
-                    {f.files.length} {f.files.length === 1 ? "file" : "files"}
+                    {tn(f.files.length, "1 file", "{n} files")}
                   </summary>
                   <ul className="paths">
                     {f.files.map((p) => (
@@ -248,15 +249,15 @@ export function Findings({ list }: { list: Finding[] }) {
               )}
               {f.risk && (
                 <p>
-                  <em>What could happen:</em> {f.risk}
+                  <em>{t("What could happen:")}</em> {tr(f.risk)}
                 </p>
               )}
               {f.advice && (
                 <p>
-                  <em>What to do:</em> {f.advice}
+                  <em>{t("What to do:")}</em> {tr(f.advice)}
                 </p>
               )}
-              <small>{BASIS[f.basis]}</small>
+              <small>{t(BASIS[f.basis])}</small>
             </div>
           </li>
         );
@@ -295,7 +296,7 @@ export function Modal({ title, onClose, locked, wide, glass, children, foot }: {
     >
       <header>
         <h2>{title}</h2>
-        <button type="button" className="icon" aria-label="Close" onClick={shut} disabled={locked}>
+        <button type="button" className="icon" aria-label={t("Close")} onClick={shut} disabled={locked}>
           <X size={18} />
         </button>
       </header>
@@ -333,7 +334,7 @@ export function Fav({ mod }: { mod: Pick<ModInfo, "uid" | "name"> }) {
   const s = useStore();
   const { settings } = s.boot;
   const on = settings.favourites.includes(mod.uid);
-  const label = on ? `Remove ${mod.name} from saved` : `Save ${mod.name} for later`;
+  const label = on ? t("Remove {name} from saved", { name: mod.name }) : t("Save {name} for later", { name: mod.name });
   return (
     <button
       type="button"
@@ -365,7 +366,7 @@ export function ModCard({ mod }: { mod: Listed }) {
   return (
     <article className="card">
       <Art mod={mod} />
-      {isNew(mod) && <span className="new">New</span>}
+      {isNew(mod) && <span className="new">{t("New")}</span>}
       <Fav mod={mod} />
       <div className="info">
         <Category id={mod.category} />

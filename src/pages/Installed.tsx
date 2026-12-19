@@ -4,11 +4,12 @@ import { api, CATEGORIES, day, pickMod, size, VISE, type Installed, type Loose, 
 import { Art, Button, Category, Empty, Findings, gameMoved, Get, Head, Modal, Switch, Tabs, useStore, verdictText, VodkaTag } from "../ui";
 import { Share } from "./Share";
 import { Transfer } from "./Transfer";
+import { en, t, tn, tr } from "../i18n";
 
-const STATE = { on: "On", off: "Off", partly: "Partly on", fixed: "Always on", damaged: "Files missing" };
+const STATE = { on: en("On"), off: en("Off"), partly: en("Partly on"), fixed: en("Always on"), damaged: en("Files missing") };
 const NEEDS: Record<string, string> = { vise: "VISE", vicehook: "ViceHook", "scripthook-vi": "ScriptHook VI" };
 const base = (p: string) => p.replace(/^.*[\\/]/, "");
-const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
+const files = (n: number) => tn(n, "1 file", "{n} files");
 function Remove({ mod, onClose }: { mod: Installed; onClose: () => void }) {
   const s = useStore();
   const [p, setP] = useState<Preview | null>(null);
@@ -22,7 +23,7 @@ function Remove({ mod, onClose }: { mod: Installed; onClose: () => void }) {
     setBusy(true);
     try {
       const kept = await api.uninstall(id, all);
-      s.toast(kept.length ? `Uninstalled. ${files(kept.length)} changed since the install stayed in place.` : "Uninstalled");
+      s.toast(kept.length ? tn(kept.length, "Uninstalled. 1 file changed since the install stayed in place.", "Uninstalled. {n} files changed since the install stayed in place.") : t("Uninstalled"));
       onClose();
       await s.reload();
     } catch (e) {
@@ -33,47 +34,47 @@ function Remove({ mod, onClose }: { mod: Installed; onClose: () => void }) {
 
   return (
     <Modal
-      title={`Uninstall ${info.name}?`}
+      title={t("Uninstall {name}?", { name: info.name })}
       onClose={onClose}
       locked={busy}
       foot={
         <>
           <Button onClick={onClose} disabled={busy}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button kind="danger" busy={busy} disabled={!p} onClick={go}>
-            Uninstall
+            {t("Uninstall")}
           </Button>
         </>
       }
     >
       {error && (
         <p className="bad-text" role="alert">
-          {error}
+          {tr(error)}
         </p>
       )}
       {p && (
         <>
           {p.dependents.length > 0 && (
-            <p className="bad-text">These mods need it and will stop working: {p.dependents.join(", ")}</p>
+            <p className="bad-text">{t("These mods need it and will stop working: {list}", { list: p.dependents.join(", ") })}</p>
           )}
           <p>
-            {files(p.remove.length)} will be removed
-            {p.restore.length ? `, and the originals of ${files(p.restore.length)} put back` : ""}. Palm keeps a backup, so you can
-            undo this in Settings.
+            {p.restore.length
+              ? t("{remove} will be removed, and the originals of {restore} put back. Palm keeps a backup, so you can undo this in Settings.", { remove: files(p.remove.length), restore: files(p.restore.length) })
+              : t("{remove} will be removed. Palm keeps a backup, so you can undo this in Settings.", { remove: files(p.remove.length) })}
           </p>
-          {p.kept.length > 0 && <p className="soft">{files(p.kept.length)} in your game folder changed since, probably through a game update, so Palm leaves them as they are.</p>}
-      {p.missing.length > 0 && <p className="soft">Already gone: {files(p.missing.length)}.</p>}
+          {p.kept.length > 0 && <p className="soft">{t("{files} in your game folder changed since, probably through a game update, so Palm leaves them as they are.", { files: files(p.kept.length) })}</p>}
+      {p.missing.length > 0 && <p className="soft">{t("Already gone: {files}.", { files: files(p.missing.length) })}</p>}
           {p.changed.length > 0 && (
             <>
-              <p>Changed since install, by you or by the mod:</p>
+              <p>{t("Changed since install, by you or by the mod:")}</p>
               <ul className="paths">
                 {p.changed.map((f) => (
                   <li key={f}>{f}</li>
                 ))}
               </ul>
               <label className="check">
-                <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Remove these too
+                <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> {t("Remove these too")}
               </label>
             </>
           )}
@@ -108,7 +109,7 @@ function Options({ id, name, paths, onClose }: { id: string; name: string; paths
     setBusy(true);
     try {
       await api.writeOptions(id, path, was!, was!.includes("\r\n") ? now.replace(/\n/g, "\r\n") : now);
-      s.toast(`${base(path)} saved`);
+      s.toast(t("{name} saved", { name: base(path) }));
       onClose();
     } catch (e) {
       setError(String(e));
@@ -118,22 +119,22 @@ function Options({ id, name, paths, onClose }: { id: string; name: string; paths
   return (
     <Modal
       wide
-      title={`${name} settings`}
+      title={t("{name} settings", { name })}
       onClose={onClose}
       locked={busy}
       foot={
         <>
           <Button onClick={onClose} disabled={busy}>
-            {changed ? "Discard changes" : "Close"}
+            {changed ? t("Discard changes") : t("Close")}
           </Button>
           <Button kind="main" busy={busy} disabled={!changed} onClick={save}>
-            Save
+            {t("Save")}
           </Button>
         </>
       }
     >
       {paths.length > 1 && (
-        <select value={path} disabled={changed} onChange={(e) => setPath(e.target.value)} aria-label="File">
+        <select value={path} disabled={changed} onChange={(e) => setPath(e.target.value)} aria-label={t("File")}>
           {paths.map((p) => (
             <option key={p} value={p}>
               {base(p)}
@@ -143,13 +144,13 @@ function Options({ id, name, paths, onClose }: { id: string; name: string; paths
       )}
       {error && (
         <p className="bad-text" role="alert">
-          {error}
+          {tr(error)}
         </p>
       )}
       {was !== null && (
         <textarea className="edit" spellCheck={false} aria-label={base(path)} value={now} onChange={(e) => setNow(e.target.value)} />
       )}
-      <p className="soft">Most mods read this when the game starts. What each line does is up to the mod's author.</p>
+      <p className="soft">{t("Most mods read this when the game starts. What each line does is up to the mod's author.")}</p>
     </Modal>
   );
 }
@@ -172,25 +173,25 @@ export function Sets({ brief }: { brief?: boolean }) {
   if (!all || !s.boot.runner) return null;
   const stop = busy || s.boot.runner.running;
   const free = (name ?? "").trim();
-  const save = () => void run("save", free, `${free} saved`).then((ok) => ok && setName(null));
+  const save = () => void run("save", free, t("{name} saved", { name: free })).then((ok) => ok && setName(null));
   return (
-    <div className="sets" role="group" aria-label="Mod sets">
-      <b>Mod sets</b>
+    <div className="sets" role="group" aria-label={t("Mod sets")}>
+      <b>{t("Mod sets")}</b>
       <Button
         kind={all.paused ? "main" : "plain"}
         disabled={stop}
-        onClick={() => void (all.paused ? run("back", "", "Your mods are back on") : run("off", "", "All mods are off. Turn them back on here."))}
+        onClick={() => void (all.paused ? run("back", "", t("Your mods are back on")) : run("off", "", t("All mods are off. Turn them back on here.")))}
       >
-        {all.paused ? "Turn mods back on" : "Turn all mods off"}
+        {all.paused ? t("Turn mods back on") : t("Turn all mods off")}
       </Button>
       <div className="chips">
         {all.sets.map((x) => (
           <span key={x.name} className="chip">
-            <button type="button" aria-pressed={x.active} disabled={stop} title={`Turn on only the mods in ${x.name}`} onClick={() => void run("use", x.name, `${x.name} is on`)}>
+            <button type="button" aria-pressed={x.active} disabled={stop} title={t("Turn on only the mods in {name}", { name: x.name })} onClick={() => void run("use", x.name, t("{name} is on", { name: x.name }))}>
               {x.name}
             </button>
             {!brief && (
-              <button type="button" className="icon" aria-label={`Delete the set ${x.name}`} onClick={() => setDrop(x.name)}>
+              <button type="button" className="icon" aria-label={t("Delete the set {name}", { name: x.name })} onClick={() => setDrop(x.name)}>
                 <X size={13} />
               </button>
             )}
@@ -199,40 +200,40 @@ export function Sets({ brief }: { brief?: boolean }) {
       </div>
       {!brief && (
         <Button kind="quiet" disabled={busy} onClick={() => setName("")}>
-          Save as a set
+          {t("Save as a set")}
         </Button>
       )}
       {name !== null && (
         <Modal
-          title="Save as a set"
+          title={t("Save as a set")}
           onClose={() => setName(null)}
           foot={
             <Button kind="main" busy={busy} disabled={!free} onClick={save}>
-              {all.sets.some((x) => x.name === free) ? "Replace set" : "Save set"}
+              {all.sets.some((x) => x.name === free) ? t("Replace set") : t("Save set")}
             </Button>
           }
         >
           <label className="field">
-            Name
-            <input data-focus maxLength={40} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && free && save()} placeholder="Realistic" />
+            {t("Name")}
+            <input data-focus maxLength={40} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && free && save()} placeholder={t("Realistic")} />
           </label>
-          <p className="soft">Palm remembers which mods are on now. Choosing the set later turns exactly those on and every other mod off, including mods you add after today.</p>
+          <p className="soft">{t("Palm remembers which mods are on now. Choosing the set later turns exactly those on and every other mod off, including mods you add after today.")}</p>
         </Modal>
       )}
       {drop && (
         <Modal
-          title={`Delete the set ${drop}?`}
+          title={t("Delete the set {name}?", { name: drop })}
           onClose={() => setDrop("")}
           foot={
             <>
-              <Button onClick={() => setDrop("")}>Cancel</Button>
+              <Button onClick={() => setDrop("")}>{t("Cancel")}</Button>
               <Button kind="danger" busy={busy} onClick={() => void run("delete", drop).then(() => setDrop(""))}>
-                Delete set
+                {t("Delete set")}
               </Button>
             </>
           }
         >
-          <p>Your mods stay installed and stay as they are.</p>
+          <p>{t("Your mods stay installed and stay as they are.")}</p>
         </Modal>
       )}
     </div>
@@ -250,16 +251,16 @@ function Note({ uid, name }: { uid: string; name: string }) {
     if (now === was) return;
     const { [uid]: _, ...notes } = settings.notes;
     if (now) notes[uid] = now;
-    void s.attempt(async () => s.setBoot(await api.saveSettings({ ...settings, notes })), now ? "Note saved" : "Note removed");
+    void s.attempt(async () => s.setBoot(await api.saveSettings({ ...settings, notes })), now ? t("Note saved") : t("Note removed"));
   };
   return (
     <label className="field">
-      Your note
+      {t("Your note")}
       <input
         maxLength={200}
         value={text}
-        aria-label={`Your note on ${name}`}
-        placeholder="For example, the key that opens its menu"
+        aria-label={t("Your note on {name}", { name })}
+        placeholder={t("For example, the key that opens its menu")}
         onChange={(e) => setText(e.target.value)}
         onBlur={save}
         onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
@@ -290,7 +291,7 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
         <Art mod={r.info} />
         <div className="who">
           <b>{r.info.name}</b>
-          <small>{[r.version, r.info.author || "Added by hand", on && mod.vodka.kind === "none" && "Not tested on Vodka"].filter(Boolean).join(" · ")}</small>
+          <small>{[r.version, r.info.author || t("Added by hand"), on && mod.vodka.kind === "none" && t("Not tested on Vodka")].filter(Boolean).join(" · ")}</small>
           {note && <small className="mine">{note}</small>}
         </div>
         {on && health.verdict !== "green" && (
@@ -300,12 +301,12 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
           </button>
         )}
         {(s.updates?.updates[r.id] || s.jobs[r.info.uid]) && <Get mod={r.info} />}
-        {!vise && (state === "fixed" || state === "damaged" || state === "partly") && <small>{STATE[state]}</small>}
+        {!vise && (state === "fixed" || state === "damaged" || state === "partly") && <small>{t(STATE[state])}</small>}
         {(vise || (state !== "fixed" && state !== "damaged")) && (
           <Switch
             on={on}
             disabled={busy || running}
-            label={`${on ? "Turn off" : "Turn on"} ${r.info.name}`}
+            label={on ? t("Turn off {name}", { name: r.info.name }) : t("Turn on {name}", { name: r.info.name })}
             onChange={async (v) => {
               setBusy(true);
               await s.attempt(() => (vise ? api.toggleVise(v) : api.setEnabled(r.id, v)));
@@ -314,7 +315,7 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
             }}
           />
         )}
-        <button type="button" className="icon" aria-expanded={open} aria-label={`Details of ${r.info.name}`} onClick={() => setOpen(!open)}>
+        <button type="button" className="icon" aria-expanded={open} aria-label={t("Details of {name}", { name: r.info.name })} onClick={() => setOpen(!open)}>
           <ChevronDown size={18} />
         </button>
       </div>
@@ -323,29 +324,30 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
           <div className="row">
             <Category id={r.info.category} />
             <VodkaTag word={mod.vodka} />
-            <small>Installed {day(r.installedAt)}</small>
+            <small>{t("Installed {date}", { date: day(r.installedAt) })}</small>
           </div>
           {r.adopted && (
-            <p className="soft">This was already in your mods folder. Palm tracks this one file, but not any extra files the mod may use.</p>
+            <p className="soft">{t("This was already in your mods folder. Palm tracks this one file, but not any extra files the mod may use.")}</p>
           )}
-          {r.needs.length > 0 && <p className="soft">Needs {r.needs.map((n) => NEEDS[n] ?? n).join(", ")}</p>}
+          {r.needs.length > 0 && <p className="soft">{t("Needs {list}", { list: r.needs.map((n) => NEEDS[n] ?? n).join(", ") })}</p>}
           <Findings list={health.findings.filter((f) => f.level === "block" || f.level === "warn")} />
           {gameMoved(mod) && (
-            <Button icon={<Check size={15} />} onClick={() => void s.attempt(() => api.stillWorks([r.id]), "Noted").then(s.reload)}>
-              It still works
+            <Button icon={<Check size={15} />} onClick={() => void s.attempt(() => api.stillWorks([r.id]), t("Noted")).then(s.reload)}>
+              {t("It still works")}
             </Button>
           )}
           <Note uid={r.info.uid} name={r.info.name} />
           <details>
             <summary>
-              {files(r.files.length)}
-              {r.files.some((f) => f.game) && ", some in your game folder. They stay replaced until you uninstall this mod"}
+              {r.files.some((f) => f.game)
+                ? t("{files}, some in your game folder. They stay replaced until you uninstall this mod", { files: files(r.files.length) })
+                : files(r.files.length)}
             </summary>
             <ul className="paths">
               {r.files.map((f) => (
                 <li key={f.path}>
                   {f.path}
-                  {f.backup ? " (original kept)" : ""}
+                  {f.backup ? ` ${t("(original kept)")}` : ""}
                 </li>
               ))}
             </ul>
@@ -353,22 +355,22 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
           <div className="row">
             {options.length > 0 && (
               <Button icon={<SlidersHorizontal size={15} />} onClick={() => setEditing(true)}>
-                Mod settings
+                {t("Mod settings")}
               </Button>
             )}
-            {r.info.repo && <Button onClick={() => s.openMod(r.info.uid)}>Details</Button>}
+            {r.info.repo && <Button onClick={() => s.openMod(r.info.uid)}>{t("Details")}</Button>}
             {r.info.page && (
               <Button icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(r.info.page))}>
-                Original page
+                {t("Original page")}
               </Button>
             )}
             {r.files[0] && (
               <Button icon={<FolderOpen size={15} />} onClick={() => void s.attempt(() => api.reveal(r.files[0].path.replace(/[\\/][^\\/]+$/, "")))}>
-                Open folder
+                {t("Open folder")}
               </Button>
             )}
             <Button kind="danger" icon={<Trash2 size={15} />} onClick={onRemove} disabled={running}>
-              Uninstall
+              {t("Uninstall")}
             </Button>
           </div>
         </div>
@@ -392,8 +394,8 @@ function ByHand({ list }: { list: Loose[] }) {
   const stop = busy || s.boot.runner?.running;
   return (
     <section>
-      <h2>Added by hand</h2>
-      <p className="soft">Already in your {s.boot.runner?.name ?? "Vodka"} folder. Manage one to check and uninstall it with Palm.</p>
+      <h2>{t("Added by hand")}</h2>
+      <p className="soft">{t("Already in your {name} folder. Manage one to check and uninstall it with Palm.", { name: s.boot.runner?.name ?? "Vodka" })}</p>
       <ul className="mods tight">
         {list.map((f) => (
           <li key={f.path} className={`mod ${f.enabled ? "" : "dim"}`}>
@@ -402,16 +404,16 @@ function ByHand({ list }: { list: Loose[] }) {
                 <b className="path">{f.name}</b>
                 <small>
                   {size(f.size)}
-                  {f.shadowed ? ". Skipped, because another file has the same name" : ""}
+                  {f.shadowed ? `. ${t("Skipped, because another file has the same name")}` : ""}
                 </small>
               </div>
-              <Button kind="quiet" disabled={stop} onClick={() => void run(() => api.adopt(f.path), "Palm now manages it")}>
-                Manage
+              <Button kind="quiet" disabled={stop} onClick={() => void run(() => api.adopt(f.path), t("Palm now manages it"))}>
+                {t("Manage")}
               </Button>
               <Switch
                 on={f.enabled}
                 disabled={stop}
-                label={`${f.enabled ? "Turn off" : "Turn on"} ${f.name}`}
+                label={f.enabled ? t("Turn off {name}", { name: f.name }) : t("Turn on {name}", { name: f.name })}
                 onChange={(on) => void run(() => api.toggleFile(f.path, on))}
               />
             </div>
@@ -422,9 +424,9 @@ function ByHand({ list }: { list: Loose[] }) {
   );
 }
 
-const SORTS: Record<string, string> = { attention: "Problems first", name: "Name", changed: "Last changed", type: "Type of mod" };
+const SORTS: Record<string, string> = { attention: en("Problems first"), name: en("Name"), changed: en("Last changed"), type: en("Type of mod") };
 const VERDICT = { red: 0, yellow: 1, green: 2 };
-const typeOf = (m: Installed) => CATEGORIES[m.record.info.category] ?? "Other";
+const typeOf = (m: Installed) => t(CATEGORIES[m.record.info.category] ?? "Other");
 // Kept while the app runs.
 const kept = { sort: "attention" };
 
@@ -465,10 +467,10 @@ export function InstalledPage() {
   const groups = sort === "type" ? [...new Set(list.map(typeOf))].map((t) => [t, list.filter((m) => typeOf(m) === t)] as const) : [["", list] as const];
   const waiting = s.installed.filter((m) => s.updates?.updates[m.record.id] && !s.jobs[m.record.info.uid]);
   const none: Record<string, [string, string]> = {
-    attention: ["Nothing needs a look", "Palm found no problem with the mods that are on."],
-    updates: ["No updates waiting", "Press Check for updates to ask again."],
-    off: ["No mods are off", "Mods you switch off show up here."],
-    hand: ["No loose files", "Mods you put in Vodka's folders yourself show up here."],
+    attention: [t("Nothing needs a look"), t("Palm found no problem with the mods that are on.")],
+    updates: [t("No updates waiting"), t("Press Check for updates to ask again.")],
+    off: [t("No mods are off"), t("Mods you switch off show up here.")],
+    hand: [t("No loose files"), t("Mods you put in Vodka's folders yourself show up here.")],
   };
   const fromFile = async () => {
     const p = await pickMod();
@@ -477,16 +479,16 @@ export function InstalledPage() {
   return (
     <>
       <Head
-        title="Your mods"
+        title={t("Your mods")}
         text={
           s.boot.runner?.running
-            ? `${s.boot.runner.name} is running. Close the game to change your mods.`
+            ? t("{name} is running. Close the game to change your mods.", { name: s.boot.runner.name })
             : s.boot.targets.length > 1 && s.boot.runner
-              ? `Mods in ${s.boot.runner.name}. Switch runner at the bottom left.`
+              ? t("Mods in {name}. Switch runner at the bottom left.", { name: s.boot.runner.name })
               : undefined
         }
       >
-        {Object.keys(s.jobs).some((k) => k.includes(":\\")) && <small>Installing your file</small>}
+        {Object.keys(s.jobs).some((k) => k.includes(":\\")) && <small>{t("Installing your file")}</small>}
         {waiting.length > 1 && (
           <Button
             kind="main"
@@ -494,7 +496,7 @@ export function InstalledPage() {
             disabled={s.boot.runner?.running}
             onClick={() => waiting.forEach((m) => s.install({ key: m.record.info.uid, name: m.record.info.name }))}
           >
-            Update all ({waiting.length})
+            {t("Update all ({n})", { n: waiting.length })}
           </Button>
         )}
         <Button
@@ -507,30 +509,30 @@ export function InstalledPage() {
             setBusy(false);
           }}
         >
-          Check for updates
+          {t("Check for updates")}
         </Button>
         <Button icon={<Package size={16} />} onClick={() => void fromFile()}>
-          Install from file
+          {t("Install from file")}
         </Button>
         <Button icon={<Share2 size={16} />} onClick={() => setSharing(true)}>
-          Share list
+          {t("Share list")}
         </Button>
         {s.boot.targets.length > 1 && (
           <Button icon={<Copy size={16} />} onClick={() => setCopying(true)}>
-            {s.boot.targets.length > 2 ? "Copy to another runner" : `Copy to ${s.boot.targets[1].name}`}
+            {s.boot.targets.length > 2 ? t("Copy to another runner") : t("Copy to {name}", { name: s.boot.targets[1].name })}
           </Button>
         )}
       </Head>
       <Tabs
-        label="Show"
+        label={t("Show")}
         value={view}
         onChange={(v) => s.setView("installed", v)}
         items={[
-          ["all", "All mods", parts.all.length],
-          ["attention", "Needs a look", parts.attention.length],
-          ["updates", "Updates", parts.updates.length],
-          ["off", "Turned off", parts.off.length],
-          ["hand", "Added by hand", hand.length],
+          ["all", t("All mods"), parts.all.length],
+          ["attention", t("Needs a look"), parts.attention.length],
+          ["updates", t("Updates"), parts.updates.length],
+          ["off", t("Turned off"), parts.off.length],
+          ["hand", t("Added by hand"), hand.length],
         ]}
       />
       {(view === "all" || view === "off") && <Sets />}
@@ -538,17 +540,17 @@ export function InstalledPage() {
         <div className="tools slim">
           <label className="search">
             <Search size={17} aria-hidden />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your mods and notes" aria-label="Search installed mods" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search your mods and notes")} aria-label={t("Search installed mods")} />
             {q && (
-              <button type="button" className="icon" aria-label="Clear search" onClick={() => setQ("")}>
+              <button type="button" className="icon" aria-label={t("Clear search")} onClick={() => setQ("")}>
                 <X size={16} />
               </button>
             )}
           </label>
-          <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort by">
+          <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t("Sort by")}>
             {Object.entries(SORTS).map(([id, name]) => (
               <option key={id} value={id}>
-                {name}
+                {t(name)}
               </option>
             ))}
           </select>
@@ -568,15 +570,15 @@ export function InstalledPage() {
       {!list.length &&
         !(hand.length && (view === "all" || view === "hand")) &&
         (q ? (
-          <Empty title="No mods match" text="Try fewer words or another tab.">
-            <Button onClick={() => setQ("")}>Clear search</Button>
+          <Empty title={t("No mods match")} text={t("Try fewer words or another tab.")}>
+            <Button onClick={() => setQ("")}>{t("Clear search")}</Button>
           </Empty>
         ) : view !== "all" ? (
           <Empty title={none[view][0]} text={none[view][1]} />
         ) : (
-          <Empty title="Nothing installed yet" text="Mods you install appear here, where you can switch them off or remove them. You can also drop a mod file on this window.">
+          <Empty title={t("Nothing installed yet")} text={t("Mods you install appear here, where you can switch them off or remove them. You can also drop a mod file on this window.")}>
             <Button kind="main" onClick={() => s.go("discover")}>
-              Discover mods
+              {t("Discover mods")}
             </Button>
           </Empty>
         ))}

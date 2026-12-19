@@ -74,6 +74,8 @@ pub struct Settings {
     pub seen_notes: String,
     /// Show the notice about game files each time Palm starts.
     pub startup_notice: bool,
+    /// "auto" follows the Windows language; otherwise "en" or "de".
+    pub language: String,
 }
 
 impl Settings {
@@ -139,6 +141,7 @@ impl Default for Settings {
             targets: vec![],
             seen_notes: String::new(),
             startup_notice: true,
+            language: "auto".into(),
         }
     }
 }
