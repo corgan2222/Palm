@@ -133,6 +133,8 @@ export type Boot = {
   version: string;
   /** The short git commit of this build, empty without git. */
   commit: string;
+  /** https://github.com/owner/name of the copy's source; empty when unknown. */
+  repo: string;
   dataDir: string;
   runner: Runner | null;
   runnerError: string | null;

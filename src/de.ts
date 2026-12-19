@@ -609,6 +609,8 @@ export const de: Record<string, string> = {
   "Keyboard": "Tastatur",
   "You can also drop a mod file anywhere on Palm to install it.": "Du kannst eine Mod-Datei auch irgendwo auf Palm ziehen, um sie zu installieren.",
   "Log": "Protokoll",
+  "Source code": "Quellcode",
+  "Report a problem": "Problem melden",
 
   // Setup
   "Found through {how}, version {version}": "Gefunden über {how}, Version {version}",
