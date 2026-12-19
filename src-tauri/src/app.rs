@@ -66,6 +66,9 @@ pub struct Settings {
     pub save_copies: bool,
     /// Mods saved for later, by uid.
     pub favourites: Vec<String>,
+    /// The user's own named lists of mods, such as "Try later", by uid. Unlike mod sets they
+    /// remember mods, installed or not, and never switch anything.
+    pub lists: BTreeMap<String, Vec<String>>,
     /// The user's own notes on mods, by uid.
     pub notes: BTreeMap<String, String>,
     /// Time of the last crash report the user dismissed.
@@ -140,6 +143,7 @@ impl Default for Settings {
             launcher_exe: None,
             save_copies: true,
             favourites: vec![],
+            lists: BTreeMap::new(),
             notes: BTreeMap::new(),
             seen_crash: 0,
             targets: vec![],
@@ -2310,6 +2314,7 @@ mod tests {
         // Settings saved by an earlier Palm do not know the new list.
         let mut s: Settings = serde_json::from_str(r#"{"sourcesOff":["github"]}"#).unwrap();
         assert_eq!(used(&s), ["portwatch", "gta6mods"]);
+        assert!(s.lists.is_empty(), "lists are new and start empty");
         s.sources_on.push(gta6modsfr::ID.into());
         assert_eq!(used(&s), ["portwatch", "gta6mods", gta6modsfr::ID]);
     }

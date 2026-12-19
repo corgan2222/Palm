@@ -83,6 +83,8 @@ export type Settings = {
   launcherExe: string | null;
   saveCopies: boolean;
   favourites: string[];
+  /** The user's own named lists of mods, by uid. Not mod sets: they never switch anything. */
+  lists: Record<string, string[]>;
   notes: Record<string, string>;
   seenCrash: number;
   targets: { exe: string; modsDir: string | null; launcherExe: string | null }[];

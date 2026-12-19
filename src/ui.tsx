@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Check, CircleHelp, Download, Heart, Loader2, Palmtree, TriangleAlert, X } from "lucide-react";
+import { Ban, Check, CircleHelp, Download, Heart, ListPlus, Loader2, Palmtree, Trash2, TriangleAlert, X } from "lucide-react";
 import { api, CATEGORIES, thumb, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
 import type { Job, Target } from "./install";
 import type { AiCase } from "./pages/AskAi";
@@ -361,6 +361,62 @@ export function Fav({ mod }: { mod: Pick<ModInfo, "uid" | "name"> }) {
   );
 }
 
+/** Put a mod on the user's own lists, or take it off. Lists only remember mods; mod sets switch installed ones. */
+export function Lists({ mod }: { mod: Pick<ModInfo, "uid" | "name"> }) {
+  const s = useStore();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const { settings } = s.boot;
+  const lists = settings.lists ?? {};
+  const on = Object.values(lists).some((l) => l.includes(mod.uid));
+  const save = (next: Record<string, string[]>, done?: string) => void s.attempt(async () => s.setBoot(await api.saveSettings({ ...settings, lists: next })), done);
+  const flip = (list: string) => {
+    const has = lists[list].includes(mod.uid);
+    save({ ...lists, [list]: has ? lists[list].filter((u) => u !== mod.uid) : [...lists[list], mod.uid] });
+  };
+  const free = name.trim();
+  const add = () => {
+    if (!free) return;
+    save({ ...lists, [free]: [...new Set([...(lists[free] ?? []), mod.uid])] }, t("{name} is on {list}", { name: mod.name, list: free }));
+    setName("");
+  };
+  const label = t("Add {name} to a list", { name: mod.name });
+  return (
+    <>
+      <button type="button" className="icon lists" aria-pressed={on} aria-label={label} title={label} onClick={() => setOpen(true)}>
+        <ListPlus size={17} />
+      </button>
+      {open && (
+        <Modal title={t("Your lists")} onClose={() => setOpen(false)}>
+          <p className="soft">{t("Lists remember mods for you, installed or not, such as ones to try later. They change nothing. Mod sets are different: they switch your installed mods on and off.")}</p>
+          {Object.keys(lists).map((l) => (
+            <div key={l} className="row">
+              <label className="check">
+                <input type="checkbox" checked={lists[l].includes(mod.uid)} onChange={() => flip(l)} /> {l} <small className="soft">{lists[l].length}</small>
+              </label>
+              <button type="button" className="icon" aria-label={t("Delete the list {name}", { name: l })} title={t("Delete the list {name}", { name: l })} onClick={() => {
+                const { [l]: _, ...rest } = lists;
+                save(rest, t("List {name} deleted", { name: l }));
+              }}>
+                <Trash2 size={15} />
+              </button>
+            </div>
+          ))}
+          <label className="field">
+            {t("New list")}
+            <div className="row">
+              <input data-focus maxLength={40} value={name} placeholder={t("Try later")} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+              <Button kind="main" disabled={!free} onClick={add}>
+                {t("Add to new list")}
+              </Button>
+            </div>
+          </label>
+        </Modal>
+      )}
+    </>
+  );
+}
+
 /** First listed within the last week. */
 export const isNew = (m: Listed) => !!m.listed && Date.now() - Date.parse(m.listed) < 7 * 86400_000;
 
@@ -371,6 +427,7 @@ export function ModCard({ mod }: { mod: Listed }) {
       <Art mod={mod} />
       {isNew(mod) && <span className="new">{t("New")}</span>}
       <Fav mod={mod} />
+      <Lists mod={mod} />
       <div className="info">
         <Category id={mod.category} />
         <h3>

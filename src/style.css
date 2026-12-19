@@ -1444,7 +1444,19 @@ dialog .body > * + * {
   background: #0d0b15;
 }
 .fav[aria-pressed="true"],
-.card .fav[aria-pressed="true"] {
+.card .fav[aria-pressed="true"],
+.lists[aria-pressed="true"] {
+  color: var(--accent);
+}
+.card .lists {
+  position: absolute;
+  top: 10px;
+  right: 52px;
+  z-index: 1;
+  background: #0d0b15b8;
+  color: var(--text);
+}
+.card .lists[aria-pressed="true"] {
   color: var(--accent);
 }
 .lead .row {
