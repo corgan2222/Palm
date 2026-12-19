@@ -3,6 +3,7 @@ import { FolderOpen, FolderSearch } from "lucide-react";
 import { api, pickFolder, pickRunner, type Candidate } from "../api";
 import { Button, useStore } from "../ui";
 import logo from "../logo.svg";
+import { t } from "../i18n";
 
 function Pick({ title, text, value, found, searched, onPick, onBrowse }: {
   title: string;
@@ -23,16 +24,15 @@ function Pick({ title, text, value, found, searched, onPick, onBrowse }: {
           <span>
             <b className="path">{c.path}</b>
             <small>
-              Found through {c.foundBy}
-              {c.version ? `, version ${c.version}` : ""}
+              {c.version ? t("Found through {how}, version {version}", { how: t(c.foundBy), version: c.version }) : t("Found through {how}", { how: t(c.foundBy) })}
             </small>
           </span>
         </label>
       ))}
       {value && !found.some((c) => c.path === value) && <p className="path">{value}</p>}
-      {searched && !found.length && !value && <p className="soft">Nothing found. Choose it yourself.</p>}
+      {searched && !found.length && !value && <p className="soft">{t("Nothing found. Choose it yourself.")}</p>}
       <Button icon={<FolderOpen size={16} />} onClick={onBrowse}>
-        Browse
+        {t("Browse")}
       </Button>
     </section>
   );
@@ -67,19 +67,16 @@ export function Setup() {
     <div className="setup">
       <div className="intro">
         <img src={logo} alt="" width={92} height={92} />
-        <h1>Welcome to Palm</h1>
-        <p>
-          Palm doesn't include or download GTA VI. Supply your own game files, then set your folders so Palm knows where to
-          install mods.
-        </p>
+        <h1>{t("Welcome to Palm")}</h1>
+        <p>{t("Palm doesn't include or download GTA VI. Supply your own game files, then set your folders so Palm knows where to install mods.")}</p>
         <Button icon={<FolderSearch size={16} />} busy={busy} onClick={search}>
-          {busy ? "Searching your drives" : "Find my folders"}
+          {busy ? t("Searching your drives") : t("Find my folders")}
         </Button>
       </div>
       <div className="steps">
         <Pick
-          title="Runner"
-          text="Mods are installed here. Choose vodka.exe, or Shadder's engine\shadder-v10-engine.exe. You can add the other one later in Settings."
+          title={t("Runner")}
+          text={t("Mods are installed here. Choose vodka.exe, or Shadder's engine\\shadder-v10-engine.exe. You can add the other one later in Settings.")}
           value={runner}
           searched={!!found}
           found={found?.runners ?? []}
@@ -87,18 +84,18 @@ export function Setup() {
           onBrowse={() => void pickRunner().then((p) => p && setRunner(p))}
         />
         <Pick
-          title="Game folder"
-          text="Shows Palm your game version. Changed only when you let a mod replace game files."
+          title={t("Game folder")}
+          text={t("Shows Palm your game version. Changed only when you let a mod replace game files.")}
           value={game}
           searched={!!found}
           found={found?.games ?? []}
           onPick={setGame}
-          onBrowse={() => void pickFolder("Choose your GTA VI folder").then((p) => p && setGame(p))}
+          onBrowse={() => void pickFolder(t("Choose your GTA VI folder")).then((p) => p && setGame(p))}
         />
         <div className="row end">
-          {!runner && <span className="soft">You can browse mods without a Vodka folder, but not install them.</span>}
+          {!runner && <span className="soft">{t("You can browse mods without a Vodka folder, but not install them.")}</span>}
           <Button kind="main" onClick={finish}>
-            {runner ? "Start using Palm" : "Skip for now"}
+            {runner ? t("Start using Palm") : t("Skip for now")}
           </Button>
         </div>
       </div>

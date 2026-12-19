@@ -1,6 +1,7 @@
 // Types and calls that mirror src-tauri/src/app.rs.
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { en, locale, t } from "./i18n";
 
 export type Works = { build: string; name: string; yes: number; n: number; dev: boolean };
 export type Word = { kind: "works" | "mixed" | "broken" | "early" | "author" | "none"; yes: number; total: number; text: string };
@@ -87,6 +88,8 @@ export type Settings = {
   targets: { exe: string; modsDir: string | null; launcherExe: string | null }[];
   /** Show the notice about game files each time Palm starts. */
   startupNotice: boolean;
+  /** "auto" follows the Windows language. */
+  language: "auto" | "en" | "de";
 };
 /** A runner set up in Palm. The current one comes first. */
 export type RunnerTarget = {
@@ -128,6 +131,10 @@ export type SourceInfo = { id: string; name: string; home: string; access: strin
 export type Boot = {
   settings: Settings;
   version: string;
+  /** The short git commit of this build, empty without git. */
+  commit: string;
+  /** https://github.com/owner/name of the copy's source; empty when unknown. */
+  repo: string;
   dataDir: string;
   runner: Runner | null;
   runnerError: string | null;
@@ -275,13 +282,13 @@ export const api = {
 
 export const pickFolder = (title: string) => open({ directory: true, title }) as Promise<string | null>;
 export const pickRunner = () =>
-  open({ title: "Choose vodka.exe, or Shadder's engine\\shadder-v10-engine.exe", filters: [{ name: "Runner", extensions: ["exe"] }] }) as Promise<string | null>;
+  open({ title: t("Choose vodka.exe, or Shadder's engine\\shadder-v10-engine.exe"), filters: [{ name: "Runner", extensions: ["exe"] }] }) as Promise<string | null>;
 export const pickLauncher = () =>
-  open({ title: "Choose the launcher you start the game with", filters: [{ name: "Programs", extensions: ["exe"] }] }) as Promise<string | null>;
+  open({ title: t("Choose the launcher you start the game with"), filters: [{ name: t("Programs"), extensions: ["exe"] }] }) as Promise<string | null>;
 export const MOD_FILES = ["zip", "rar", "7z", "asi", "dll", "luau", "rpf"];
 export const pickMod = () =>
   open({
-    title: "Choose a mod file",
+    title: t("Choose a mod file"),
     filters: [{ name: "Mods", extensions: MOD_FILES }],
   }) as Promise<string | null>;
 
@@ -293,26 +300,28 @@ export const size = (n: number) =>
   n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`;
 
 export const day = (s: string | null) =>
-  s ? new Date(s).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "unknown";
+  s ? new Date(s).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" }) : t("unknown");
 
 export const ago = (s: string | number | null) => {
-  if (!s) return "unknown";
+  if (!s) return t("unknown");
   const sec = (Date.now() - (typeof s === "number" ? s * 1000 : Date.parse(s))) / 1000;
-  const f = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  const f = new Intl.RelativeTimeFormat(locale(), { numeric: "auto" });
   for (const [unit, n] of [["year", 31536000], ["month", 2592000], ["day", 86400], ["hour", 3600], ["minute", 60]] as const)
     if (sec >= n) return f.format(-Math.floor(sec / n), unit);
-  return "just now";
+  return t("just now");
 };
 
 export const CATEGORIES: Record<string, string> = {
-  fixes: "Fixes",
-  fun: "Gameplay",
-  graphics: "Graphics",
-  hooks: "Loaders",
-  menus: "Trainers",
-  multiplayer: "Multiplayer",
-  other: "Other",
-  unsorted: "Other",
+  fixes: en("Fixes"),
+  fun: en("Gameplay"),
+  graphics: en("Graphics"),
+  hooks: en("Loaders"),
+  menus: en("Trainers"),
+  multiplayer: en("Multiplayer"),
+  other: en("Other"),
+  unsorted: en("Other"),
 };
-export const SOURCES: Record<string, string> = { portwatch: "PortWatch", github: "GitHub", gta6mods: "GTA6-Mods.io", gta6modsfr: "GTA6-Mods.fr", link: "Your link", file: "From your PC" };
+export const SOURCES: Record<string, string> = { portwatch: "PortWatch", github: "GitHub", gta6mods: "GTA6-Mods.io", gta6modsfr: "GTA6-Mods.fr", link: en("Your link"), file: en("From your PC") };
 export const VISE = "github:letilav0/vise";
+/** "0.7.6 · 428925b": the commit tells a self-built copy from an official one. */
+export const versionText = (b: Boot) => (b.commit ? `${b.version} · ${b.commit}` : b.version);

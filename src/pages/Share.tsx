@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Copy } from "lucide-react";
 import { Button, Modal, Tabs, useStore } from "../ui";
+import { t, tn } from "../i18n";
 
 const tidy = (u: string) =>
   u
@@ -15,7 +16,7 @@ export function Share({ onClose }: { onClose: () => void }) {
   const [view, setView] = useState("mine");
   const [text, setText] = useState("");
   const linked = s.installed.map((i) => i.record).filter((r) => r.info.repoUrl || r.info.page);
-  const mine = ["Palm mod list", ...linked.map((r) => [r.info.name, r.version, r.info.repoUrl || r.info.page].filter(Boolean).join("  "))].join("\n");
+  const mine = [t("Palm mod list"), ...linked.map((r) => [r.info.name, r.version, r.info.repoUrl || r.info.page].filter(Boolean).join("  "))].join("\n");
 
   const links = [...new Set((text.match(/https:\/\/\S+/g) ?? []).map(tidy))];
   const found = links.map((l) => s.catalogue?.mods.find((m) => [m.repoUrl, m.page].some((u) => u && tidy(u) === l)));
@@ -25,7 +26,7 @@ export function Share({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal
-      title="Share a mod list"
+      title={t("Share a mod list")}
       onClose={onClose}
       foot={
         view === "mine" ? (
@@ -33,9 +34,9 @@ export function Share({ onClose }: { onClose: () => void }) {
             kind="main"
             icon={<Copy size={15} />}
             disabled={!linked.length}
-            onClick={() => void s.attempt(() => navigator.clipboard.writeText(mine), "Mod list copied")}
+            onClick={() => void s.attempt(() => navigator.clipboard.writeText(mine), t("Mod list copied"))}
           >
-            Copy list
+            {t("Copy list")}
           </Button>
         ) : (
           <Button
@@ -46,25 +47,25 @@ export function Share({ onClose }: { onClose: () => void }) {
               onClose();
             }}
           >
-            Install {fresh.length || ""} {fresh.length === 1 ? "mod" : "mods"}
+            {fresh.length ? tn(fresh.length, "Install 1 mod", "Install {n} mods") : t("Install mods")}
           </Button>
         )
       }
     >
       <Tabs
-        label="Mod list"
+        label={t("Mod list")}
         value={view}
         onChange={setView}
         items={[
-          ["mine", "My list"],
-          ["paste", "Use a list"],
+          ["mine", t("My list")],
+          ["paste", t("Use a list")],
         ]}
       />
       {view === "mine" ? (
         <>
-          <pre className="log listing">{linked.length ? mine : "No installed mod has a link to share."}</pre>
+          <pre className="log listing">{linked.length ? mine : t("No installed mod has a link to share.")}</pre>
           {linked.length < s.installed.length && (
-            <p className="soft">Left out, because Palm has no link for them: {s.installed.length - linked.length}.</p>
+            <p className="soft">{t("Left out, because Palm has no link for them: {n}.", { n: s.installed.length - linked.length })}</p>
           )}
         </>
       ) : (
@@ -73,20 +74,20 @@ export function Share({ onClose }: { onClose: () => void }) {
             className="edit small"
             spellCheck={false}
             autoFocus
-            aria-label="Mod list"
-            placeholder="Paste a list someone sent you"
+            aria-label={t("Mod list")}
+            placeholder={t("Paste a list someone sent you")}
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
           {links.length > 0 && (
             <p>
-              {fresh.length ? `To install: ${fresh.map((m) => m.name).join(", ")}.` : "Nothing new to install."}
-              {known.length > fresh.length && ` Already here: ${known.length - fresh.length}.`}
+              {fresh.length ? t("To install: {list}.", { list: fresh.map((m) => m.name).join(", ") }) : t("Nothing new to install.")}
+              {known.length > fresh.length && ` ${t("Already here: {n}.", { n: known.length - fresh.length })}`}
             </p>
           )}
           {unknown.length > 0 && (
             <div>
-              <p className="soft">Not in Discover, so Palm skips these:</p>
+              <p className="soft">{t("Not in Discover, so Palm skips these:")}</p>
               <ul className="paths">
                 {unknown.map((u) => (
                   <li key={u}>{u}</li>
@@ -94,7 +95,7 @@ export function Share({ onClose }: { onClose: () => void }) {
               </ul>
             </div>
           )}
-          <p className="soft">Palm installs the newest version of each mod, with the same checks as always.</p>
+          <p className="soft">{t("Palm installs the newest version of each mod, with the same checks as always.")}</p>
         </>
       )}
     </Modal>

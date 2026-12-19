@@ -74,6 +74,8 @@ pub struct Settings {
     pub seen_notes: String,
     /// Show the notice about game files each time Palm starts.
     pub startup_notice: bool,
+    /// "auto" follows the Windows language; otherwise "en" or "de".
+    pub language: String,
 }
 
 impl Settings {
@@ -139,6 +141,7 @@ impl Default for Settings {
             targets: vec![],
             seen_notes: String::new(),
             startup_notice: true,
+            language: "auto".into(),
         }
     }
 }
@@ -374,6 +377,10 @@ pub struct Review {
 pub struct Boot {
     settings: Settings,
     version: &'static str,
+    /// The short git commit of this build; empty when it was built without git.
+    commit: &'static str,
+    /// The GitHub repository this copy was built from, or Palm's homepage.
+    repo: &'static str,
     data_dir: PathBuf,
     runner: Option<Runner>,
     runner_error: Option<String>,
@@ -405,6 +412,8 @@ fn boot_now(s: &App) -> Boot {
     };
     Boot {
         version: env!("CARGO_PKG_VERSION"),
+        commit: env!("PALM_COMMIT"),
+        repo: env!("PALM_REPO"),
         data_dir: s.data.clone(),
         launcher: runner.as_ref().and_then(|r| s.launcher(r)),
         runner,

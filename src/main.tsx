@@ -7,6 +7,7 @@ import "./style.css";
 import { Component, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { t } from "./i18n";
 
 /** Without this, one faulty screen would leave an empty window. */
 class Safe extends Component<{ children: ReactNode }, { error?: Error }> {
@@ -18,10 +19,10 @@ class Safe extends Component<{ children: ReactNode }, { error?: Error }> {
     if (!this.state.error) return this.props.children;
     return (
       <div className="fatal">
-        <h1>This screen failed</h1>
-        <p>Your mods are not affected. {String(this.state.error)}</p>
+        <h1>{t("This screen failed")}</h1>
+        <p>{t("Your mods are not affected.")} {String(this.state.error)}</p>
         <button type="button" className="btn main" onClick={() => location.reload()}>
-          Reload Palm
+          {t("Reload Palm")}
         </button>
       </div>
     );

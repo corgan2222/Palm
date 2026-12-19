@@ -291,6 +291,12 @@ nav > .fresh:hover {
   flex: 1;
   min-width: 0;
 }
+nav > .ver {
+  padding: 6px 12px 0;
+  font-size: 11px;
+  color: var(--soft);
+  opacity: 0.7;
+}
 .dot {
   display: inline-block;
   flex: none;
