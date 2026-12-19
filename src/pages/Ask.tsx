@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Ban, Download, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
-import { api, pickMod, size, type NewFile, type Place, type Review } from "../api";
+import { api, pickMod, size, VICEHOOK, type NewFile, type Place, type Review } from "../api";
 import type { Ask } from "../install";
 import { Button, Findings, Modal, useStore } from "../ui";
 import { t, tn, tr } from "../i18n";
@@ -99,6 +99,8 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
   const owners = [...new Set(overlap.flatMap((f) => f.mods))];
   const pick = findings.some((f) => f.title === CHOOSE);
   const vise = serious.some((f) => f.fix === "vise");
+  // Needs ViceHook, and VISE is not the fix already offered.
+  const hook = !vise && serious.some((f) => f.fix === "vicehook");
   const only = serious[0];
   // Other mods and programs it needs, each with a way to get it.
   const depIds = [...new Set(serious.filter((f) => f.fix === "mods").flatMap((f) => f.mods))];
@@ -109,8 +111,8 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
   const open = (url: string) => void s.attempt(() => api.openUrl(url));
   const others = serious.filter((f) => f.fix !== "mods" && f.fix !== "program");
   // Blocked only until the user says whether the game's own files may be replaced.
-  const game = !pick && !vise && findings.some((f) => f.title === GAME && f.level === "block");
-  const needs = !pick && !vise && !game && (depIds.length > 0 || programs.length > 0);
+  const game = !pick && !vise && !hook && findings.some((f) => f.title === GAME && f.level === "block");
+  const needs = !pick && !vise && !hook && !game && (depIds.length > 0 || programs.length > 0);
   const stop = () => ask.answer(null);
   const go = () => ask.answer({ token: r.token });
   const choose = (variant: string | null, p: Place) => {
@@ -129,7 +131,7 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
   const bare =
     !r.plan.framework && r.plan.files.some((f) => /\.(asi|dll)$/i.test(f.src)) && !r.plan.files.some((f) => /(^|\/)(mods|plugins|scripts)\//i.test(f.src));
 
-  const title = game ? t("This mod replaces game files") : overlap.length ? t("Potential conflict detected") : pick ? t("Which version do you want?") : vise ? t("This mod needs VISE") : needs ? (depIds.length ? t("This mod needs other mods") : t("This mod needs a program")) : t("Check this first");
+  const title = game ? t("This mod replaces game files") : overlap.length ? t("Potential conflict detected") : pick ? t("Which version do you want?") : vise ? t("This mod needs VISE") : hook ? t("This mod needs ViceHook") : needs ? (depIds.length ? t("This mod needs other mods") : t("This mod needs a program")) : t("Check this first");
   return (
     <Modal
       title={title}
@@ -151,6 +153,10 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
           {vise ? (
             <Button kind="main" onClick={() => ask.answer("vise")}>
               {t("Install VISE too")}
+            </Button>
+          ) : hook ? (
+            <Button kind="main" onClick={() => ask.answer({ dep: VICEHOOK, name: "ViceHook" })}>
+              {t("Install ViceHook too")}
             </Button>
           ) : needs ? (
             <Button kind={depIds.length ? "danger" : "main"} onClick={go}>
@@ -195,6 +201,8 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
         </label>
       ) : vise ? (
         <p>{t("{name} is loaded by VISE, which you do not have yet. Palm can install both, VISE first.", { name: ask.name })}</p>
+      ) : hook ? (
+        <p>{t("{name} links to ViceHook, which you do not have yet. Palm can install both, ViceHook first.", { name: ask.name })}</p>
       ) : needs ? (
         <div className="deps">
           {depIds.length > 0 && (
@@ -266,7 +274,7 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
           {overlap.length ? (owners.length ? t("This mod may overwrite files used by another installed mod.") : t("This mod may overwrite files that are already there.")) : tr(only?.detail)}
         </p>
       )}
-      {!pick && !vise && !game && !needs && verdict !== "green" && (
+      {!pick && !vise && !hook && !game && !needs && verdict !== "green" && (
         <dl className={`risk ${verdict}`}>
           {overlap.length > 0 ? (
             <>

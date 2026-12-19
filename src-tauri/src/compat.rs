@@ -599,8 +599,8 @@ fn frameworks(c: &Candidate, r: &Runner, out: &mut Report) {
             out.add(Level::Pass, Basis::Checked, "ViceHook found through VISE", "VISE includes its own ViceHook. A mod written for a newer ViceHook may still need the original.");
         } else if own != Some("vicehook") {
             let f = out.add(Level::Block, Basis::Checked, "Needs ViceHook", "Its library links to ViceHook.dll, which is not installed.");
-            f.fix = Some("vise".into());
-            f.risk("Windows will refuse to load the mod.").advice("Install VISE, which includes ViceHook, or install ViceHook itself.");
+            f.fix = Some("vicehook".into());
+            f.risk("Windows will refuse to load the mod.").advice("Install ViceHook first. VISE also includes it.");
         }
     }
     if !brings.is_empty() && r.vise.as_ref().is_some_and(|v| v.enabled && v.has_vicehook) {

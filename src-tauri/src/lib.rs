@@ -6,6 +6,7 @@ pub mod compat;
 pub mod defender;
 pub mod detect;
 pub mod downloads;
+pub mod foundation;
 pub mod fsx;
 pub mod keys;
 pub mod library;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronDown, Copy, Download, ExternalLink, FolderOpen, Info, Package, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, X } from "lucide-react";
-import { api, CATEGORIES, day, pickMod, size, VISE, type Installed, type Loose, type ModSets, type Preview, type Rec, type Release } from "../api";
+import { api, CATEGORIES, day, pickMod, size, VISE, type Foundation, type Installed, type Loose, type ModSets, type Preview, type Rec, type Release } from "../api";
 import { Art, Button, Category, Empty, Findings, gameMoved, Get, Head, Modal, Switch, Tabs, useStore, verdictText, VodkaTag } from "../ui";
 import { Text } from "./Details";
 import { Share } from "./Share";
@@ -513,6 +513,103 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
   );
 }
 
+/** A record that is VISE or ViceHook itself: shown as a foundation, not as a mod. */
+const isBase = (r: Rec) => r.info.uid === VISE || r.framework === "vise" || r.framework === "vicehook";
+
+/** VISE or ViceHook as one package: version, update, on or off, and which mods need it. */
+function Base({ f }: { f: Foundation }) {
+  const s = useStore();
+  const [open, setOpen] = useState(false);
+  const [ask, setAsk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const running = s.boot.runner?.running;
+  const rec = s.installed.find((m) => m.record.id === f.record)?.record;
+  const update = rec ? s.updates?.updates[rec.id] ?? s.updates?.kept?.[rec.id] : s.updates?.updates[`foundation:${f.id}`];
+  const needed = f.neededBy.length > 0;
+  const switchTo = async (on: boolean) => {
+    setAsk(false);
+    setBusy(true);
+    await s.attempt(async () => {
+      if (f.id === "vise") return api.toggleVise(on);
+      if (rec) return api.setEnabled(rec.id, on);
+      // The copy that is on, or the one parked, by its exact name.
+      const file = f.files.find((p) => (on ? /\.(off|disabled)$/i.test(p) || /[\\/]\.disabled[\\/]/.test(p) : /[\\/]vicehook\.dll$/i.test(p)));
+      if (file) await api.toggleFile(file, on);
+    });
+    await s.reload();
+    setBusy(false);
+  };
+  const state = !f.present
+    ? f.id === "vicehook" && f.viaVise
+      ? t("Not installed by itself. VISE brings its own copy, so mods that need ViceHook still load.")
+      : t("Not installed")
+    : [f.version ?? t("version unknown"), rec ? t("installed by Palm") : t("installed by hand")].join(" · ");
+  return (
+    <li className={`mod base ${open ? "open" : ""} ${f.present && !f.enabled ? "dim" : ""}`}>
+      <div className="line">
+        <div className="who">
+          <b>{f.name}</b>
+          <small>{state}</small>
+          <small>{needed ? t("Needed by: {list}", { list: f.neededBy.join(", ") }) : t("No installed mod names it as needed.")}</small>
+        </div>
+        {update && f.present && (
+          <Button kind="main" icon={<Download size={15} />} disabled={running || !!s.jobs[f.uid]} onClick={() => s.install({ key: f.uid, name: f.name })}>
+            {t("Update to {version}", { version: update.tag })}
+          </Button>
+        )}
+        {!f.present && (needed || f.id === "vise") && !(f.id === "vicehook" && f.viaVise) && <Get mod={{ uid: f.uid, name: f.name }} />}
+        {f.present && (
+          <Switch
+            on={f.enabled}
+            disabled={busy || running}
+            label={f.enabled ? t("Turn off {name}", { name: f.name }) : t("Turn on {name}", { name: f.name })}
+            onChange={(v) => (!v && needed ? setAsk(true) : void switchTo(v))}
+          />
+        )}
+        {f.present && (
+          <button type="button" className="icon" aria-expanded={open} aria-label={t("Details of {name}", { name: f.name })} onClick={() => setOpen(!open)}>
+            <ChevronDown size={18} />
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="more">
+          <p className="soft">{f.id === "vise" ? t("VISE loads the plugins in plugins and the scripts in scripts. It is not a mod but the ground mods stand on.") : t("ViceHook loads the .asi files beside it in mods. It is not a mod but the ground mods stand on.")}</p>
+          <details>
+            <summary>{files(f.files.length)}</summary>
+            <ul className="paths">
+              {f.files.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          </details>
+        </div>
+      )}
+      {ask && (
+        <Modal
+          title={t("Turn off {name}?", { name: f.name })}
+          onClose={() => setAsk(false)}
+          foot={
+            <>
+              <Button onClick={() => setAsk(false)}>{t("Cancel")}</Button>
+              <Button kind="danger" onClick={() => void switchTo(false)}>
+                {t("Turn off anyway")}
+              </Button>
+            </>
+          }
+        >
+          <p>{t("These mods need {name} and stop working until you turn it back on:", { name: f.name })}</p>
+          <ul className="paths">
+            {f.neededBy.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        </Modal>
+      )}
+    </li>
+  );
+}
+
 /** Mods in Vodka's folders that Palm did not put there. */
 function ByHand({ list }: { list: Loose[] }) {
   const s = useStore();
@@ -572,8 +669,11 @@ export function InstalledPage() {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState(kept.sort);
   const [loose, setLoose] = useState<Loose[]>([]);
+  const [bases, setBases] = useState<Foundation[]>([]);
   kept.sort = sort;
   useEffect(() => void api.modFiles().then((f) => setLoose(f.filter((x) => !x.owner)), () => setLoose([])), [s.tick]);
+  useEffect(() => void api.foundations().then(setBases, () => setBases([])), [s.tick]);
+  const shownBases = bases.filter((f) => f.present || f.neededBy.length > 0 || f.id === "vise");
 
   const vise = s.boot.runner?.vise;
   const byName = (a: Installed, b: Installed) => a.record.info.name.localeCompare(b.record.info.name);
@@ -586,7 +686,7 @@ export function InstalledPage() {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const text = (m: Installed) =>
     [m.record.info.name, m.record.info.author, typeOf(m), s.boot.settings.notes[m.record.info.uid]].join(" ").toLowerCase();
-  const found = s.installed.filter((m) => words.every((w) => text(m).includes(w))).sort((a, b) => order[sort](a, b) || byName(a, b));
+  const found = s.installed.filter((m) => !isBase(m.record) && words.every((w) => text(m).includes(w))).sort((a, b) => order[sort](a, b) || byName(a, b));
   const hand = loose.filter((f) => words.every((w) => f.name.toLowerCase().includes(w)));
   const parts: Record<string, Installed[]> = {
     all: found,
@@ -668,6 +768,16 @@ export function InstalledPage() {
           ["hand", t("Added by hand"), hand.length],
         ]}
       />
+      {view === "all" && !words.length && shownBases.length > 0 && (
+        <section>
+          <h2>{t("Foundations")}</h2>
+          <ul className="mods">
+            {shownBases.map((f) => (
+              <Base key={f.id} f={f} />
+            ))}
+          </ul>
+        </section>
+      )}
       {(view === "all" || view === "off") && <Sets />}
       {(s.installed.length > 0 || loose.length > 0) && (
         <div className="tools slim">

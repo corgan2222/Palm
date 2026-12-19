@@ -33,7 +33,7 @@ use crate::{
     txn::BackupSet,
 };
 
-const VISE: &str = "github:letilav0/vise";
+use crate::foundation::{self, VISE};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -318,7 +318,7 @@ impl App {
             return Ok(m);
         }
         let rec = self.library.load()?.into_iter().find(|r| r.info.uid == uid);
-        rec.map(|r| r.info).context("This mod is no longer listed. Refresh Discover.")
+        rec.map(|r| r.info).or_else(|| foundation::info(uid)).context("This mod is no longer listed. Refresh Discover.")
     }
     fn with_env<T>(&self, f: impl FnOnce(&Env) -> Result<T>) -> Result<T> {
         let (runner, build, records) = (self.runner()?, self.game_build(), self.library.load()?);
@@ -1156,6 +1156,19 @@ pub(crate) async fn updates_now(s: &App) -> Result<Updates> {
             Err(e) => out.errors.push(format!("{}: {e:#}", r.info.name)),
         }
     }
+    // VISE or ViceHook put there by hand still has a version to compare.
+    if let Ok(Some(r)) = s.runner() {
+        for f in foundation::list(&r, &s.library.load()?).into_iter().filter(|f| f.present && f.record.is_none()) {
+            let Some(have) = f.version.clone() else { continue };
+            match newer(s, &s.find(f.uid)?, f.uid, &have, false).await {
+                Ok(Some(u)) => {
+                    out.updates.insert(format!("foundation:{}", f.id), u);
+                }
+                Ok(None) => {}
+                Err(e) => out.errors.push(format!("{}: {e:#}", f.name)),
+            }
+        }
+    }
     Ok(out)
 }
 
@@ -1167,21 +1180,24 @@ pub(crate) async fn newer_for(s: &App, r: &Record) -> Result<Option<Update>> {
         (None, Some(_)) => String::new(),
         (None, None) => return Ok(None),
     };
-    let have = &have;
-    let src = r.source();
+    newer(s, &r.source(), &r.info.uid, &have, r.keep).await
+}
+
+/// A version newer than `have` from `src`, the place updates come from for the mod `uid`.
+async fn newer(s: &App, src: &ModInfo, uid: &str, have: &str, kept: bool) -> Result<Option<Update>> {
     if src.repo.is_empty() {
         // Its site gives the version in the listing; there are no releases to ask for.
-        let mut listed = lock(&s.catalogue).iter().find(|m| m.uid == r.info.uid).cloned();
+        let mut listed = lock(&s.catalogue).iter().find(|m| m.uid == uid).cloned();
         if let Some(m) = listed.as_mut().filter(|m| m.source == gta6modsfr::ID) {
             m.version = gta6modsfr::page(&s.net, m, false).await?.version;
         }
         let tag = listed.as_ref().and_then(|m| m.version.clone()).filter(|v| is_newer(v, have));
-        return Ok(tag.map(|tag| Update { tag, at: listed.and_then(|m| m.updated), kept: r.keep }));
+        return Ok(tag.map(|tag| Update { tag, at: listed.and_then(|m| m.updated), kept }));
     }
-    let list = forge::releases(&s.net, &src, true).await?;
+    let list = forge::releases(&s.net, src, true).await?;
     let pre = list.iter().any(|x| x.tag == *have && x.prerelease);
     let newest = list.into_iter().find(|x| (pre || !x.prerelease) && x.assets.iter().any(|a| a.unusable.is_none()));
-    Ok(newest.filter(|n| is_newer(&n.tag, have)).map(|n| Update { tag: n.tag, at: n.at, kept: r.keep }))
+    Ok(newest.filter(|n| is_newer(&n.tag, have)).map(|n| Update { tag: n.tag, at: n.at, kept }))
 }
 
 /// Tags with numbers compare by number; anything else counts as new when it differs.
@@ -1218,20 +1234,43 @@ async fn set_source(app: AppHandle, id: String, link: Option<String>) -> Res<Rec
 pub struct Loose {
     #[serde(flatten)]
     found: FoundMod,
-    /// The installed mod it belongs to, when Palm tracks it.
+    /// The installed mod or the foundation (VISE, ViceHook) it belongs to, when Palm knows.
     owner: Option<String>,
 }
 
 #[tauri::command(async)]
 fn mod_files(s: Tauri<App>) -> Res<Vec<Loose>> {
+    mod_files_now(&s).map_err(text)
+}
+
+pub(crate) fn mod_files_now(s: &App) -> Result<Vec<Loose>> {
     s.with_env(|env| {
+        let base = env.runner.map(|r| foundation::list(r, env.records)).unwrap_or_default();
         Ok(env
             .found
             .iter()
-            .map(|f| Loose { found: f.clone(), owner: env.records.iter().find(|r| r.owns(&f.path)).map(|r| r.info.name.clone()) })
+            .map(|f| Loose {
+                found: f.clone(),
+                owner: env
+                    .records
+                    .iter()
+                    .find(|r| r.owns(&f.path))
+                    .map(|r| r.info.name.clone())
+                    .or_else(|| foundation::owner(&f.path, &base).map(|b| b.name.to_string())),
+            })
             .collect())
     })
-    .map_err(text)
+}
+
+/// VISE and ViceHook in the current runner, with their files and the mods that need them.
+#[tauri::command(async)]
+fn foundations(s: Tauri<App>) -> Res<Vec<foundation::Foundation>> {
+    foundations_now(&s).map_err(text)
+}
+
+pub(crate) fn foundations_now(s: &App) -> Result<Vec<foundation::Foundation>> {
+    let Some(r) = s.runner()? else { return Ok(vec![]) };
+    Ok(foundation::list(&r, &s.library.load()?))
 }
 
 fn scanned(r: &Runner, path: &Path) -> Result<FoundMod> {
@@ -2150,7 +2189,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
-            uninstall, set_enabled, check_updates, set_keep, set_source, mod_files, toggle_file, toggle_vise, adopt, backups, restore_backup,
+            uninstall, set_enabled, check_updates, set_keep, set_source, mod_files, foundations, toggle_file, toggle_vise, adopt, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves,

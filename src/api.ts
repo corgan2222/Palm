@@ -205,6 +205,7 @@ export type Rec = {
   updatedAt: string;
   files: RecFile[];
   needs: string[];
+  framework: string | null;
   adopted: boolean;
   report: Report | null;
   /** The user keeps this version: left out of "Update all", an update asks first. */
@@ -213,6 +214,22 @@ export type Rec = {
   selfBuilt: boolean;
   /** Another repository updates come from, such as a fork. */
   updateFrom: ModInfo | null;
+};
+/** VISE or ViceHook: a loader mods run on, shown as one package. */
+export type Foundation = {
+  id: "vise" | "vicehook";
+  uid: string;
+  name: string;
+  present: boolean;
+  enabled: boolean;
+  version: string | null;
+  /** The record, when Palm installed it. */
+  record: string | null;
+  files: string[];
+  /** Installed mods that need it. */
+  neededBy: string[];
+  /** ViceHook only: VISE brings its own copy. */
+  viaVise: boolean;
 };
 export type Installed = { record: Rec; state: "on" | "off" | "partly" | "fixed" | "damaged"; health: Report; vodka: Word };
 export type Preview = { remove: string[]; restore: string[]; changed: string[]; missing: string[]; kept: string[]; dependents: string[] };
@@ -273,6 +290,7 @@ export const api = {
   /** A GitHub link, or null for the mod's own listing. */
   setSource: (id: string, link: string | null) => invoke<Rec>("set_source", { id, link }),
   modFiles: () => invoke<Loose[]>("mod_files"),
+  foundations: () => invoke<Foundation[]>("foundations"),
   toggleFile: (path: string, on: boolean) => invoke<void>("toggle_file", { path, on }),
   toggleVise: (on: boolean) => invoke<void>("toggle_vise", { on }),
   adopt: (path: string) => invoke<Rec>("adopt", { path }),
@@ -351,5 +369,6 @@ export const CATEGORIES: Record<string, string> = {
 };
 export const SOURCES: Record<string, string> = { portwatch: "PortWatch", github: "GitHub", gta6mods: "GTA6-Mods.io", gta6modsfr: "GTA6-Mods.fr", link: en("Your link"), file: en("From your PC") };
 export const VISE = "github:letilav0/vise";
+export const VICEHOOK = "github:0x000null/vicehook";
 /** "0.7.6 · 428925b": the commit tells a self-built copy from an official one. */
 export const versionText = (b: Boot) => (b.commit ? `${b.version} · ${b.commit}` : b.version);
