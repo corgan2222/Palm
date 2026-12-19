@@ -33,7 +33,7 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 | Your mods (bottom left, `Ctrl I`) | Switch mods on or off one by one or all at once, save mod sets, update one or all, edit a mod's settings file, add your own notes, share your mod list, uninstall, install from a file, take over files put there by hand with one click |
 | Downloads | Progress, pause, resume, cancel, retry, one by one or all at once |
 | Runners | Switch between the official runners, Vodka and Shadder, set either one up, open its program, mods and saves folders, copy mods across. **Custom Runner** installs into any folder you choose; Palm only copies, backs up and removes files there, and cannot start the game, read saves or say whether mods work |
-| Settings | Folders, sources, launcher, colours, sounds, game save copies, backups and undo, log |
+| Settings | Folders, sources, launcher, colours, sounds, game save copies, backups and undo, log, and questions and answers about foundations, folders, keeping versions and own mods |
 
 **Install** downloads the best file for Vodka, verifies it, checks it against your setup and puts the files in place. Palm asks you something only when there is a conflict, a missing dependency such as VISE, several versions to choose from, or a mod its author shares in a way that must be done by hand.
 
