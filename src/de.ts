@@ -12,6 +12,8 @@ export const de: Record<string, string> = {
   "Next mod: {name}": "Nächster Mod: {name}",
   "Left, Right": "Links, Rechts",
   "Previous or next mod of the list you came from": "Vorheriger oder nächster Mod der Liste, aus der du kommst",
+  "1 update for a mod whose version you keep": "1 Update für einen Mod, dessen Fassung du behältst",
+  "{n} updates for mods whose version you keep": "{n} Updates für Mods, deren Fassung du behältst",
   // Own lists
   "Your lists": "Deine Listen",
   "Add {name} to a list": "{name} auf eine Liste setzen",

@@ -257,7 +257,17 @@ export function App() {
             const u = await api.checkUpdates();
             setUpdates(u);
             const n = Object.values(u.updates).filter((x) => !x.kept).length;
-            toast(u.errors.length ? t("Could not check: {why}", { why: u.errors.map(tr).join("; ") }) : n ? tn(n, "1 update available", "{n} updates available") : t("No updates found"), u.errors.length > 0);
+            const kept = Object.keys(u.updates).length - n;
+            toast(
+              u.errors.length
+                ? t("Could not check: {why}", { why: u.errors.map(tr).join("; ") })
+                : n
+                  ? tn(n, "1 update available", "{n} updates available")
+                  : kept
+                    ? tn(kept, "1 update for a mod whose version you keep", "{n} updates for mods whose version you keep")
+                    : t("No updates found"),
+              u.errors.length > 0,
+            );
           });
         },
         views,
