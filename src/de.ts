@@ -1,5 +1,28 @@
 // German texts, keyed by the English. Keep each entry's {placeholders}; scripts/check-i18n.mjs checks them.
 export const de: Record<string, string> = {
+  // One place per file
+  "Your folders": "Deine Ordner",
+  "Loads twice": "Lädt doppelt",
+  "Lies where nothing loads it": "Liegt dort, wo nichts es lädt",
+  "Two loaders for the same files": "Zwei Lader für dieselben Dateien",
+  "Only VISE loads files in plugins, and VISE is not installed.": "Nur VISE lädt Dateien im Ordner plugins, und VISE ist nicht installiert.",
+  "Only VISE runs the scripts in scripts, through its vise-luau.asi, and that is missing.": "Nur VISE führt die Skripte im Ordner scripts aus, über seine vise-luau.asi, und die fehlt.",
+  "ViceHook in mods and the ViceHook that VISE brings are both active. Mods may attach to either one, which often ends in a crash.": "ViceHook im Ordner mods und das ViceHook, das VISE mitbringt, sind beide aktiv. Mods hängen sich an das eine oder das andere, und das endet oft in einem Absturz.",
+  "Turn off the copy in {folder}": "Kopie in {folder} ausschalten",
+  "That copy is off": "Diese Kopie ist aus",
+  "Move to {folder}": "Nach {folder} verschieben",
+  "Moved": "Verschoben",
+  "Get {name}": "{name} holen",
+  "Which ViceHook should load?": "Welches ViceHook soll laden?",
+  "Only one ViceHook should be active. Either keeps working mods that need ViceHook.": "Nur ein ViceHook sollte aktiv sein. Mit jedem der beiden laufen Mods weiter, die ViceHook brauchen.",
+  "The ViceHook in mods is off": "Das ViceHook in mods ist aus",
+  "Use the one VISE brings": "Das von VISE nehmen",
+  "VISE is off": "VISE ist aus",
+  "Use ViceHook alone and turn VISE off": "Nur ViceHook nehmen und VISE ausschalten",
+  "Turning VISE off also stops its plugins and scripts. You can switch either back on at the top of Your mods.": "Ist VISE aus, laufen auch seine Plugins und Skripte nicht. Beides lässt sich oben in „Deine Mods“ wieder einschalten.",
+  "No mod needs a look": "Kein Mod braucht einen Blick",
+  "Palm found 1 file in the wrong place, or loading twice.": "Palm hat 1 Datei am falschen Ort gefunden oder doppelt geladen.",
+  "Palm found {n} files in the wrong place, or loading twice.": "Palm hat {n} Dateien am falschen Ort gefunden oder doppelt geladen.",
   // Recognising files put there by hand
   "{name}, installed by hand": "{name}, von Hand eingebaut",
   "Version {version}. Manage it to get updates.": "Version {version}. Lass Palm ihn verwalten, dann bekommst du Updates.",
@@ -1069,6 +1092,7 @@ export const patterns: [RegExp, string][] = [
   [/^(\S+) limits how often it can be asked\. Try again in (\d+) min\.$/, "$1 begrenzt, wie oft Palm fragen darf. Versuch es in $2 Min. noch einmal."],
   [/^GitHub did not sign you in: (.+)$/, "GitHub hat dich nicht angemeldet: $1"],
   [/^Windows could not (store|remove) the sign-in: (.+)$/, "Windows konnte die Anmeldung nicht speichern oder entfernen: $2"],
+  [/^(.+) is in mods and in plugins, so two loaders start it\.$/, "$1 liegt in mods und in plugins, deshalb starten es zwei Lader."],
   // Backup labels
   [/^Install (.+)$/, "Installation: $1"],
   [/^Update (.+)$/, "Update: $1"],

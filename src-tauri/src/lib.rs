@@ -13,6 +13,7 @@ pub mod known;
 pub mod library;
 pub mod net;
 pub mod pe;
+pub mod places;
 pub mod plan;
 pub mod play;
 pub mod policy;

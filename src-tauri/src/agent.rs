@@ -75,6 +75,13 @@ const TOOLS: &[Tool] = &[
         change: false,
         run: |s, _| Box::pin(async move { Ok(json!(app::mod_files_now(s)?.into_iter().filter(|l| l.owner.is_none()).collect::<Vec<_>>())) }),
     },
+    Tool {
+        name: "folder_check",
+        about: "Palm's standing check of the runner's folders: a file that loads twice (mods and plugins), one that lies where nothing loads it (plugins or scripts without VISE), and two ViceHooks active at once. Each finding names the fix Palm offers.",
+        args: NONE,
+        change: false,
+        run: |s, _| Box::pin(async move { Ok(json!(app::place_check_now(s)?)) }),
+    },
     Tool { name: "check_updates", about: "Newer versions of the installed mods. Asks each mod's source, so call it rarely.", args: NONE, change: false, run: |s, _| Box::pin(updates(s)) },
     Tool {
         name: "problems",
