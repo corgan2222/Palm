@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link2, RefreshCw, Search, X } from "lucide-react";
-import { ago, api, CATEGORIES, type Listed } from "../api";
+import { ago, api, CATEGORIES, SOURCES, type Listed } from "../api";
 import { Button, Empty, Ghosts, isNew, Modal, ModCard, Tabs, useStore } from "../ui";
 import { en, t, tr } from "../i18n";
 
@@ -18,9 +18,9 @@ const SORTS: Record<string, [string, (a: Listed, b: Listed) => number]> = {
 const group = (c: string) => (c === "unsorted" ? "other" : c);
 
 // Kept while the app runs, so going back from a mod lands on the same list.
-const kept = { q: "", cat: "", sort: "featured", works: false, saved: false, fresh: false, hide: false, list: "" };
+const kept = { q: "", cat: "", sort: "featured", works: false, saved: false, fresh: false, hide: false, list: "", source: "" };
 /** Open Discover on one filter alone. */
-export const showOnly = (f: "saved" | "fresh") => Object.assign(kept, { q: "", cat: "", works: false, saved: false, fresh: false, hide: false, list: "", [f]: true });
+export const showOnly = (f: "saved" | "fresh") => Object.assign(kept, { q: "", cat: "", works: false, saved: false, fresh: false, hide: false, list: "", source: "", [f]: true });
 
 export function Discover() {
   const s = useStore();
@@ -36,7 +36,12 @@ export function Discover() {
   const [adding, setAdding] = useState(false);
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
-  Object.assign(kept, { q, cat, sort, works, saved, fresh, hide, list });
+  // Only sources that are switched on, and your own links when there are any.
+  const { settings } = s.boot;
+  const used = s.boot.sources.filter((x) => (x.optional ? settings.sourcesOn.includes(x.id) : !settings.sourcesOff.includes(x.id))).map((x) => [x.id, x.name]);
+  const sources = [...used, ...(settings.links.length ? [["link", t(SOURCES.link)]] : [])];
+  const [source, setSource] = useState(sources.some(([id]) => id === kept.source) ? kept.source : "");
+  Object.assign(kept, { q, cat, sort, works, saved, fresh, hide, list, source });
 
   const favs = s.boot.settings.favourites;
   const all = useMemo(() => s.catalogue?.mods ?? [], [s.catalogue]);
@@ -50,9 +55,10 @@ export function Discover() {
       .filter((m) => !fresh || isNew(m))
       .filter((m) => !hide || !here.has(m.uid))
       .filter((m) => !list || (lists[list] ?? []).includes(m.uid))
+      .filter((m) => !source || m.source === source)
       .filter((m) => words.every((w) => `${m.name} ${m.summary} ${m.author}`.toLowerCase().includes(w)))
       .sort(SORTS[sort][1]);
-  }, [all, q, sort, works, saved, fresh, hide, list, lists, favs, s.installed]);
+  }, [all, q, sort, works, saved, fresh, hide, list, lists, source, favs, s.installed]);
   const shown = matching.filter((m) => !cat || group(m.category) === cat);
   const cats = Object.keys(CATEGORIES).filter((c) => c !== "unsorted" && all.some((m) => group(m.category) === c));
   const filters: [name: string, on: boolean, set: (v: boolean) => void, title: string][] = [
@@ -68,6 +74,7 @@ export function Discover() {
     setFresh(false);
     setHide(false);
     setList("");
+    setSource("");
   };
 
   const add = async () => {
@@ -100,6 +107,16 @@ export function Discover() {
             </option>
           ))}
         </select>
+        {sources.length > 1 && (
+          <select value={source} onChange={(e) => setSource(e.target.value)} aria-label={t("Source")}>
+            <option value="">{t("All sources")}</option>
+            {sources.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        )}
         {Object.keys(lists).length > 0 && (
           <select value={list} onChange={(e) => setList(e.target.value)} aria-label={t("Show a list")}>
             <option value="">{t("All mods, no list")}</option>
@@ -129,7 +146,7 @@ export function Discover() {
             {name}
           </button>
         ))}
-        {(q || cat || list || filters.some((f) => f[1])) && (
+        {(q || cat || list || source || filters.some((f) => f[1])) && (
           <Button kind="quiet" onClick={reset}>
             {t("Clear filters")}
           </Button>

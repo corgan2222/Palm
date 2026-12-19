@@ -29,7 +29,7 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 | Page | What you can do |
 | --- | --- |
 | Home | Start the game, switch mod sets, see updates, new mods and anything that needs attention |
-| Discover | Browse by type, search, filter and sort GTA VI mods, save favourites, and install one with a click |
+| Discover | Browse by type and source, search, filter and sort GTA VI mods, save favourites, keep your own lists, and install one with a click. Each tile shows its source and, where the source gives them, stars, likes and downloads |
 | Your mods (bottom left, `Ctrl I`) | Switch mods on or off one by one or all at once, save mod sets, update one or all, edit a mod's settings file, add your own notes, share your mod list, uninstall, install from a file, take over files put there by hand with one click |
 | Downloads | Progress, pause, resume, cancel, retry, one by one or all at once |
 | Runners | Switch between the official runners, Vodka and Shadder, set either one up, open its program, mods and saves folders, copy mods across. **Custom Runner** installs into any folder you choose; Palm only copies, backs up and removes files there, and cannot start the game, read saves or say whether mods work |

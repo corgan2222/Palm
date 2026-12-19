@@ -2323,3 +2323,15 @@ body {
   margin: 8px 0 0;
   max-width: 75ch;
 }
+.src {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--soft, #a9a3b8);
+  font-size: 12px;
+}
+.src > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
