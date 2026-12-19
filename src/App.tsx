@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Check, Compass, Cpu, Download, House, ScrollText, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
-import { api, MOD_FILES, pickLauncher, type Boot, type Catalogue, type Installed, type Item, type Updates } from "./api";
+import { api, MOD_FILES, pickLauncher, versionText, type Boot, type Catalogue, type Installed, type Item, type Updates } from "./api";
 import { useInstaller } from "./install";
 import { en, resolve, setLang, t, tn, tr } from "./i18n";
 import { play, setSounds } from "./sound";
@@ -389,6 +389,7 @@ export function App() {
                 t("Vodka not set up")
               )}
             </div>
+            <small className="ver">Palm {versionText(boot)}</small>
           </nav>
           <main ref={main} key={mod ?? page}>
             {mod ? (
