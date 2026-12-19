@@ -52,7 +52,9 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
   const mod = listed ?? here?.record.info;
   const repo = mod?.repo;
   /** Its page lists versions, but only a person may download there. */
-  const byHand = !repo && mod?.source === "gta6mods";
+  const byHand = !repo && (mod?.source === "gta6mods" || mod?.source === "gta6modsfr");
+  /** Its description is read from its page, like a README. */
+  const told = !!repo || mod?.source === "gta6modsfr";
   const [rels, setRels] = useState<Release[] | null>(null);
   const [relError, setRelError] = useState("");
   const [tag, setTag] = useState("");
@@ -69,12 +71,12 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
         setTag((r.find((x) => !x.prerelease && x.assets.some((a) => !a.unusable)) ?? r[0])?.tag ?? "");
       })
       .catch((e) => setRelError(String(e)));
-    if (!repo) return;
+    if (!told) return;
     api
       .readme(uid)
       .then(setAbout)
       .catch((e) => setAbout(t("Could not load the description: {why}", { why: tr(String(e)) })));
-  }, [uid, repo, byHand]);
+  }, [uid, repo, byHand, told]);
   useEffect(() => void api.precheck(uid).then(setReport, () => {}), [uid, s.tick]);
 
   if (!mod)
@@ -101,7 +103,7 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
           <Category id={mod.category} />
           <h1>{mod.name}</h1>
           <p className="soft">{t("by {author}", { author: mod.author || t("unknown") })}</p>
-          <p>{mod.summary || t("The author has not written a summary.")}</p>
+          <p>{mod.summary || (told && !repo ? "" : t("The author has not written a summary."))}</p>
           <div className="row">
             <Get mod={mod} big />
             <Fav mod={mod} />
@@ -205,12 +207,12 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
                 </>
               )}
             </>
-          ) : about === null && repo ? (
+          ) : about === null && told ? (
             <p className="soft">{t("Loading the description.")}</p>
           ) : about ? (
             <Text body={about} mod={mod} />
           ) : (
-            <p className="soft">{repo ? t("The author has not written a description.") : t("The full description is on the mod's page.")}</p>
+            <p className="soft">{told ? t("The author has not written a description.") : t("The full description is on the mod's page.")}</p>
           )}
         </section>
         <aside className="panel">

@@ -69,6 +69,8 @@ export type Settings = {
   downloadDir: string;
   onboarded: boolean;
   sourcesOff: string[];
+  /** Optional sources the user turned on. */
+  sourcesOn: string[];
   links: ModInfo[];
   accent: string;
   reduceMotion: boolean;
@@ -125,7 +127,7 @@ export type ModSets = { sets: { name: string; active: boolean }[]; paused: boole
 export type Suspect = { id: string | null; name: string; on: boolean };
 export type Crash = { at: number; named: Suspect[]; newest: Suspect | null };
 export type NewFile = { path: string; name: string; size: number; sure: boolean };
-export type SourceInfo = { id: string; name: string; home: string; access: string; browsable: boolean; checked: string };
+export type SourceInfo = { id: string; name: string; home: string; access: string; browsable: boolean; checked: string; optional: boolean };
 export type Boot = {
   settings: Settings;
   version: string;
@@ -316,5 +318,5 @@ export const CATEGORIES: Record<string, string> = {
   other: en("Other"),
   unsorted: en("Other"),
 };
-export const SOURCES: Record<string, string> = { portwatch: "PortWatch", github: "GitHub", gta6mods: "GTA6-Mods.io", link: en("Your link"), file: en("From your PC") };
+export const SOURCES: Record<string, string> = { portwatch: "PortWatch", github: "GitHub", gta6mods: "GTA6-Mods.io", gta6modsfr: "GTA6-Mods.fr", link: en("Your link"), file: en("From your PC") };
 export const VISE = "github:letilav0/vise";

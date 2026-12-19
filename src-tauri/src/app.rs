@@ -28,7 +28,7 @@ use crate::{
     saves,
     sets::{self, Sets},
     transfer,
-    sources::{self, ModInfo, SourceInfo, facts::{self, Facts, IMAGE_HOSTS}, forge, gta6mods},
+    sources::{self, ModInfo, SourceInfo, facts::{self, Facts, IMAGE_HOSTS}, forge, gta6mods, gta6modsfr},
     txn::BackupSet,
 };
 
@@ -44,6 +44,8 @@ pub struct Settings {
     pub download_dir: PathBuf,
     pub onboarded: bool,
     pub sources_off: Vec<String>,
+    /// Optional sources the user turned on.
+    pub sources_on: Vec<String>,
     /// Repositories the user added by link.
     pub links: Vec<ModInfo>,
     pub accent: String,
@@ -74,6 +76,13 @@ pub struct Settings {
     pub startup_notice: bool,
     /// "auto" follows the Windows language; otherwise "en" or "de".
     pub language: String,
+}
+
+impl Settings {
+    fn uses(&self, src: &SourceInfo) -> bool {
+        let named = |l: &[String]| l.iter().any(|o| o == src.id);
+        if src.optional { named(&self.sources_on) } else { !named(&self.sources_off) }
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -114,6 +123,7 @@ impl Default for Settings {
             download_dir: PathBuf::new(),
             onboarded: false,
             sources_off: vec![],
+            sources_on: vec![],
             links: vec![],
             accent: "sunset".into(),
             reduce_motion: false,
@@ -516,10 +526,11 @@ async fn gather(s: &App, fresh: bool) -> (Vec<ModInfo>, Vec<SourceState>) {
     let mut mods: Vec<ModInfo> = settings.links.clone();
     let mut states = vec![];
     for src in sources::all() {
-        let id = src.info().id;
-        if settings.sources_off.iter().any(|o| o == id) {
+        let info = src.info();
+        if !settings.uses(&info) {
             continue;
         }
+        let id = info.id;
         match src.list(&s.net, fresh).await {
             Ok(l) => {
                 for m in l.mods.into_iter().filter(|m| !policy::unlisted(m)) {
@@ -552,6 +563,8 @@ async fn catalogue(s: Tauri<'_, App>, fresh: bool) -> Res<Catalogue> {
             }
         }
     }
+    // Compared with what is really shown, so a mod is never hidden by a listing that is not.
+    gta6modsfr::drop_known(&mut mods);
     for st in &mut states {
         st.count = mods.iter().filter(|m| m.source == st.id).count();
     }
@@ -586,11 +599,17 @@ async fn releases(s: Tauri<'_, App>, uid: String, fresh: bool) -> Res<Vec<forge:
     if m.repo.is_empty() && m.source == gta6mods::ID {
         return gta6mods::versions(&s.net, &m, fresh).await.map_err(text);
     }
+    if m.source == gta6modsfr::ID {
+        return gta6modsfr::versions(&s.net, &m, fresh).await.map_err(text);
+    }
     forge::releases(&s.net, &m, fresh).await.map_err(text)
 }
 #[tauri::command]
 async fn readme(s: Tauri<'_, App>, uid: String) -> Res<String> {
     let m = s.find(&uid).map_err(text)?;
+    if m.source == gta6modsfr::ID {
+        return gta6modsfr::page(&s.net, &m, false).await.map(|p| p.about).map_err(text);
+    }
     forge::readme(&s.net, &m).await.map_err(text)
 }
 
@@ -640,6 +659,16 @@ async fn download(s: Tauri<'_, App>, uid: String, tag: Option<String>, asset: Op
     let m = s.find(&uid).map_err(text)?;
     if policy::unlisted(&m) {
         return Err(policy::refused(&m).unwrap_or("Palm does not support this mod.").into());
+    }
+    if m.source == gta6modsfr::ID {
+        // The list has neither the version nor the description; both are needed from here on.
+        let page = gta6modsfr::page(&s.net, &m, false).await.map_err(text)?;
+        if let Some(why) = policy::refused(&ModInfo { summary: page.about, ..m.clone() }) {
+            return Err(why.into());
+        }
+        if let Some(listed) = lock(&s.catalogue).iter_mut().find(|o| o.uid == uid) {
+            listed.version = page.version;
+        }
     }
     if m.repo.is_empty() {
         return Ok(Started { id: None, manual: Some("The site lets people download, but not programs.".into()) });
@@ -983,7 +1012,13 @@ async fn check_updates(s: Tauri<'_, App>) -> Res<Updates> {
         let Some(have) = &r.version else { continue };
         if r.info.repo.is_empty() {
             // Its site gives the version in the listing; there are no releases to ask for.
-            let listed = lock(&s.catalogue).iter().find(|m| m.uid == r.info.uid).cloned();
+            let mut listed = lock(&s.catalogue).iter().find(|m| m.uid == r.info.uid).cloned();
+            if let Some(m) = listed.as_mut().filter(|m| m.source == gta6modsfr::ID) {
+                match gta6modsfr::page(&s.net, m, false).await {
+                    Ok(p) => m.version = p.version,
+                    Err(e) => out.errors.push(format!("{}: {e:#}", m.name)),
+                }
+            }
             if let Some(tag) = listed.as_ref().and_then(|m| m.version.clone()).filter(|v| is_newer(v, have)) {
                 out.updates.insert(r.id, Update { tag, at: listed.and_then(|m| m.updated) });
             }
@@ -1787,6 +1822,17 @@ mod tests {
         assert!(gone_twin(&old, [&new].into_iter()));
         assert!(!gone_twin(&old, [&vodka].into_iter()));
         assert!(!gone_twin(&new, [&new].into_iter()));
+    }
+
+    #[test]
+    fn an_optional_source_waits_to_be_turned_on() {
+        let all: Vec<SourceInfo> = sources::all().iter().map(|s| s.info()).collect();
+        let used = |s: &Settings| all.iter().filter(|i| s.uses(i)).map(|i| i.id).collect::<Vec<_>>();
+        // Settings saved by an earlier Palm do not know the new list.
+        let mut s: Settings = serde_json::from_str(r#"{"sourcesOff":["github"]}"#).unwrap();
+        assert_eq!(used(&s), ["portwatch", "gta6mods"]);
+        s.sources_on.push(gta6modsfr::ID.into());
+        assert_eq!(used(&s), ["portwatch", "gta6mods", gta6modsfr::ID]);
     }
 
     #[test]

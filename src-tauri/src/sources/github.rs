@@ -97,6 +97,7 @@ impl Source for GitHub {
             access: "Uses GitHub's public search API for repositories tagged as GTA VI mods. Not reviewed by anyone.",
             browsable: true,
             checked: super::CHECKED,
+            optional: false,
         }
     }
     fn list<'a>(&'a self, net: &'a Net, fresh: bool) -> BoxFuture<'a, Result<Listing>> {

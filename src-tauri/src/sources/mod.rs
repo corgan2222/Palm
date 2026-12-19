@@ -5,6 +5,7 @@ pub mod facts;
 pub mod forge;
 mod github;
 pub mod gta6mods;
+pub mod gta6modsfr;
 mod portwatch;
 
 use anyhow::Result;
@@ -62,6 +63,8 @@ pub struct SourceInfo {
     pub browsable: bool,
     /// When someone last opened the site and confirmed the above.
     pub checked: &'static str,
+    /// Used only once the user turns it on.
+    pub optional: bool,
 }
 
 pub struct Listing {
@@ -76,7 +79,7 @@ pub trait Source: Send + Sync {
 }
 
 pub fn all() -> Vec<Box<dyn Source>> {
-    vec![Box::new(portwatch::PortWatch), Box::new(github::GitHub), Box::new(gta6mods::Gta6Mods)]
+    vec![Box::new(portwatch::PortWatch), Box::new(github::GitHub), Box::new(gta6mods::Gta6Mods), Box::new(gta6modsfr::Gta6ModsFr)]
 }
 
 /// Every site in this registry was opened and inspected on this day: it lists real GTA VI
