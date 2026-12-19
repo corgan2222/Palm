@@ -2,18 +2,17 @@ import { useEffect, useState } from "react";
 import { ArrowLeftRight } from "lucide-react";
 import { api, type Copied, type CopyItem } from "../api";
 import { Button, Modal, useStore } from "../ui";
-
-const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+import { t, tn, tr } from "../i18n";
 
 /** What copying one mod will do, in a line. */
 function sum(i: CopyItem) {
   const parts = [
-    i.add && `${count(i.add, "new file")}`,
-    i.replace.length && `${count(i.replace.length, "file")} replaced`,
-    i.same && `${count(i.same, "file")} already the same`,
-    i.keep.length && `${count(i.keep.length, "setting")} kept as they are there`,
+    i.add && tn(i.add, "1 new file", "{n} new files"),
+    i.replace.length && tn(i.replace.length, "1 file replaced", "{n} files replaced"),
+    i.same && tn(i.same, "1 file already the same", "{n} files already the same"),
+    i.keep.length && tn(i.keep.length, "1 setting kept as it is there", "{n} settings kept as they are there"),
   ].filter(Boolean);
-  return parts.join(", ") || "Nothing to change";
+  return parts.join(", ") || t("Nothing to change");
 }
 
 /** Copy the mods Palm tracks in one runner into another, such as Vodka into Shadder. */
@@ -27,7 +26,7 @@ export function Transfer({ onClose, start }: { onClose: () => void; start?: { fr
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Copied[] | null>(null);
   const [error, setError] = useState("");
-  const name = (exe: string) => targets.find((t) => t.exe === exe)?.name ?? `the old runner (${exe})`;
+  const name = (exe: string) => targets.find((x) => x.exe === exe)?.name ?? t("the old runner ({exe})", { exe });
 
   useEffect(() => {
     setItems(null);
@@ -57,7 +56,7 @@ export function Transfer({ onClose, start }: { onClose: () => void; start?: { fr
     setBusy(true);
     try {
       const failed = await api.copyUndo(to, done!);
-      s.toast(failed.length ? `Undone, except: ${failed.join("; ")}` : `${name(to)} is back to how it was`);
+      s.toast(failed.length ? t("Undone, except: {list}", { list: failed.map(tr).join("; ") }) : t("{name} is back to how it was", { name: name(to) }));
       await s.reload();
       onClose();
     } catch (e) {
@@ -71,7 +70,7 @@ export function Transfer({ onClose, start }: { onClose: () => void; start?: { fr
   return (
     <Modal
       wide
-      title={done ? "Copy finished" : `Copy mods to ${name(to)}`}
+      title={done ? t("Copy finished") : t("Copy mods to {name}", { name: name(to) })}
       onClose={onClose}
       locked={busy}
       foot={
@@ -79,20 +78,20 @@ export function Transfer({ onClose, start }: { onClose: () => void; start?: { fr
           <>
             {ok.length > 0 && (
               <Button busy={busy} onClick={undo}>
-                Undo the copy
+                {t("Undo the copy")}
               </Button>
             )}
             <Button kind="main" disabled={busy} onClick={onClose}>
-              Done
+              {t("Done")}
             </Button>
           </>
         ) : (
           <>
             <Button onClick={onClose} disabled={busy}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button kind="main" busy={busy} disabled={!picked.size} onClick={copy}>
-              Copy {count(picked.size, "mod")}
+              {tn(picked.size, "Copy 1 mod", "Copy {n} mods")}
             </Button>
           </>
         )
@@ -100,19 +99,19 @@ export function Transfer({ onClose, start }: { onClose: () => void; start?: { fr
     >
       {error && (
         <p className="bad-text" role="alert">
-          {error}
+          {tr(error)}
         </p>
       )}
       {done ? (
         <>
           <p>
-            Copied {count(ok.length, "mod")} to {name(to)}. Undo puts back every file it replaced and removes what it added.
+            {tn(ok.length, "Copied 1 mod to {name}. Undo puts back every file it replaced and removes what it added.", "Copied {n} mods to {name}. Undo puts back every file it replaced and removes what it added.", { name: name(to) })}
           </p>
           {failed.length > 0 && (
             <ul className="paths">
               {failed.map((f) => (
                 <li key={f.id} className="bad-text">
-                  {f.name}: {f.error}
+                  {f.name}: {tr(f.error)}
                 </li>
               ))}
             </ul>
@@ -122,17 +121,17 @@ export function Transfer({ onClose, start }: { onClose: () => void; start?: { fr
         <>
           {targets.length > 2 && (
             <div className="row">
-              <select value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Copy from">
-                {targets.filter((t) => t.exe !== to).map((t) => (
-                  <option key={t.exe} value={t.exe}>
-                    From {t.name}
+              <select value={from} onChange={(e) => setFrom(e.target.value)} aria-label={t("Copy from")}>
+                {targets.filter((x) => x.exe !== to).map((x) => (
+                  <option key={x.exe} value={x.exe}>
+                    {t("From {name}", { name: x.name })}
                   </option>
                 ))}
               </select>
-              <select value={to} onChange={(e) => setTo(e.target.value)} aria-label="Copy to">
-                {targets.filter((t) => t.exe !== from).map((t) => (
-                  <option key={t.exe} value={t.exe}>
-                    To {t.name}
+              <select value={to} onChange={(e) => setTo(e.target.value)} aria-label={t("Copy to")}>
+                {targets.filter((x) => x.exe !== from).map((x) => (
+                  <option key={x.exe} value={x.exe}>
+                    {t("To {name}", { name: x.name })}
                   </option>
                 ))}
               </select>
@@ -140,15 +139,14 @@ export function Transfer({ onClose, start }: { onClose: () => void; start?: { fr
           )}
           <div className="row">
             <p className="soft">
-              From {name(from)} to {name(to)}. Palm backs up every file it replaces, keeps the settings already in {name(to)}, and never
-              copies saves or logs.
+              {t("From {from} to {to}. Palm backs up every file it replaces, keeps the settings already in {to}, and never copies saves or logs.", { from: name(from), to: name(to) })}
             </p>
             <Button kind="quiet" icon={<ArrowLeftRight size={15} />} disabled={busy} onClick={() => (setFrom(to), setTo(from))}>
-              Other way round
+              {t("Other way round")}
             </Button>
           </div>
-          {items === null && !error && <p className="soft">Comparing the two folders…</p>}
-          {items?.length === 0 && <p>Palm tracks no mods in {name(from)} yet.</p>}
+          {items === null && !error && <p className="soft">{t("Comparing the two folders…")}</p>}
+          {items?.length === 0 && <p>{t("Palm tracks no mods in {name} yet.", { name: name(from) })}</p>}
           {items && items.length > 0 && (
             <ul className="mods tight">
               {items.map((i) => (
@@ -169,33 +167,33 @@ export function Transfer({ onClose, start }: { onClose: () => void; start?: { fr
                       <span className="who">
                         <b>{i.name}</b>
                         <small>
-                          {[i.version, i.there && `${name(to)} has ${i.there}`, i.blocked ?? sum(i)].filter(Boolean).join(" · ")}
+                          {[i.version, i.there && t("{name} has {version}", { name: name(to), version: i.there }), i.blocked ? tr(i.blocked) : sum(i)].filter(Boolean).join(" · ")}
                         </small>
                       </span>
                     </label>
                   </div>
                   {(i.replace.length > 0 || i.keep.length > 0 || i.skipped.length > 0) && (
                     <details>
-                      <summary>Which files</summary>
+                      <summary>{t("Which files")}</summary>
                       {i.replace.length > 0 && (
                         <>
-                          <p className="soft">Replaced, after a backup:</p>
+                          <p className="soft">{t("Replaced, after a backup:")}</p>
                           <ul className="paths">{i.replace.map((p) => <li key={p}>{p}</li>)}</ul>
                         </>
                       )}
                       {i.keep.length > 0 && (
                         <>
-                          <p className="soft">Settings kept as they are in {name(to)}:</p>
+                          <p className="soft">{t("Settings kept as they are in {name}:", { name: name(to) })}</p>
                           <ul className="paths">{i.keep.map((p) => <li key={p}>{p}</li>)}</ul>
                         </>
                       )}
                       {i.skipped.length > 0 && (
                         <>
-                          <p className="soft">Not copied:</p>
+                          <p className="soft">{t("Not copied:")}</p>
                           <ul className="paths">
                             {i.skipped.map(([p, why]) => (
                               <li key={p}>
-                                {p}. {why}
+                                {p}. {tr(why)}
                               </li>
                             ))}
                           </ul>

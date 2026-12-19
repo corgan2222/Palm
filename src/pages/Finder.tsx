@@ -4,6 +4,7 @@ import { CATEGORIES } from "../api";
 import { Modal, useStore } from "../ui";
 import { byFeatured } from "./Discover";
 import { SETTINGS } from "./Settings";
+import { t } from "../i18n";
 
 type Hit = { name: string; kind: string; go: () => void };
 
@@ -18,21 +19,21 @@ export function Finder({ onClose }: { onClose: () => void }) {
   const mods = s.catalogue?.mods ?? [];
   const here = new Set(s.installed.map((i) => i.record.info.uid));
   const all: Hit[] = [
-    { name: "Home", kind: "Page", go: () => s.go("home") },
-    { name: "Discover", kind: "Page", go: () => s.go("discover") },
-    { name: "Your mods (Installed)", kind: "Page", go: () => s.go("installed") },
-    { name: "Downloads", kind: "Page", go: () => s.go("downloads") },
-    ...SETTINGS.map(([id, name]) => ({ name, kind: "Settings", go: () => s.go("settings", id) })),
-    { name: "Check for updates", kind: "Action", go: () => void s.checkUpdates() },
+    { name: t("Home"), kind: t("Page"), go: () => s.go("home") },
+    { name: t("Discover"), kind: t("Page"), go: () => s.go("discover") },
+    { name: t("Your mods (Installed)"), kind: t("Page"), go: () => s.go("installed") },
+    { name: t("Downloads"), kind: t("Page"), go: () => s.go("downloads") },
+    ...SETTINGS.map(([id, name]) => ({ name: t(name), kind: t("Settings"), go: () => s.go("settings", id) })),
+    { name: t("Check for updates"), kind: t("Action"), go: () => void s.checkUpdates() },
     ...s.installed.map((i) => ({
       name: i.record.info.name,
-      kind: "Installed",
+      kind: t("Installed"),
       go: () => (mods.some((m) => m.uid === i.record.info.uid) ? s.openMod(i.record.info.uid) : s.go("installed", "all")),
     })),
     ...mods
       .filter((m) => !here.has(m.uid))
       .sort(byFeatured)
-      .map((m) => ({ name: m.name, kind: CATEGORIES[m.category] ?? "Other", go: () => s.openMod(m.uid) })),
+      .map((m) => ({ name: m.name, kind: t(CATEGORIES[m.category] ?? "Other"), go: () => s.openMod(m.uid) })),
   ];
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hits = all
@@ -47,14 +48,14 @@ export function Finder({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Modal title="Quick search" onClose={onClose}>
+    <Modal title={t("Quick search")} onClose={onClose}>
       <label className="search">
         <Search size={19} aria-hidden />
         <input
           data-focus
           value={q}
-          placeholder="A mod, a page or a setting"
-          aria-label="Quick search"
+          placeholder={t("A mod, a page or a setting")}
+          aria-label={t("Quick search")}
           onChange={(e) => {
             setQ(e.target.value);
             setAt(0);
@@ -80,7 +81,7 @@ export function Finder({ onClose }: { onClose: () => void }) {
           ))}
         </ul>
       ) : (
-        <p className="soft">Nothing matches.</p>
+        <p className="soft">{t("Nothing matches.")}</p>
       )}
     </Modal>
   );

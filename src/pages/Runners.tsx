@@ -3,11 +3,12 @@ import { ArrowRight, Copy, FolderOpen, FolderSearch, Search, TriangleAlert } fro
 import { ago, api, pickFolder, pickRunner, type RunnerSaves, type RunnerTarget } from "../api";
 import { Button, Head, Modal, Tabs, useStore } from "../ui";
 import { Transfer } from "./Transfer";
+import { en, t, tn, tr } from "../i18n";
 
 /** The runners Palm officially supports, and how to recognise each one's exe. */
 const KINDS: [name: string, file: RegExp, hint: string][] = [
-  ["Vodka", /[\\/]vodka[^\\/]*\.exe$/i, "Choose vodka.exe itself, not its launcher."],
-  ["Shadder", /[\\/]shadder[^\\/]*engine[^\\/]*\.exe$/i, "Choose the engine exe inside Shadder's engine folder, not Shadder.exe."],
+  ["Vodka", /[\\/]vodka[^\\/]*\.exe$/i, en("Choose vodka.exe itself, not its launcher.")],
+  ["Shadder", /[\\/]shadder[^\\/]*engine[^\\/]*\.exe$/i, en("Choose the engine exe inside Shadder's engine folder, not Shadder.exe.")],
 ];
 /** The name the app gives a custom mod folder. */
 const CUSTOM = "Custom folder";
@@ -19,12 +20,12 @@ function Paths({ rows }: { rows: [label: string, path: string | null][] }) {
     <dl className="paths">
       {rows.map(([label, path]) => (
         <div key={label}>
-          <dt>{label}</dt>
+          <dt>{t(label)}</dt>
           <dd className="path" title={path ?? undefined}>
-            {path ?? "Not found yet"}
+            {path ?? t("Not found yet")}
           </dd>
           {path ? (
-            <button className="icon" aria-label={`Open ${label.toLowerCase()}`} title="Open" onClick={() => void s.attempt(() => api.reveal(path))}>
+            <button className="icon" aria-label={t("Open {name}", { name: t(label) })} title={t("Open")} onClick={() => void s.attempt(() => api.reveal(path))}>
               <FolderOpen size={15} />
             </button>
           ) : (
@@ -45,33 +46,33 @@ function Problems({ t }: { t: RunnerTarget }) {
       {list.map((w) => (
         <li key={w}>
           <TriangleAlert size={15} aria-hidden />
-          {w}
+          {tr(w)}
         </li>
       ))}
     </ul>
   );
 }
 
-function status(t: RunnerTarget | undefined) {
-  if (!t) return ["", "Not set up"];
-  if (t.error) return ["bad", "Needs attention"];
-  if (t.warnings.length) return ["warn", "Mods may not load"];
-  if (t.running) return ["warn", "Running"];
-  return ["ok", t.current ? "In use" : "Ready"];
+function status(x: RunnerTarget | undefined) {
+  if (!x) return ["", t("Not set up")];
+  if (x.error) return ["bad", t("Needs attention")];
+  if (x.warnings.length) return ["warn", t("Mods may not load")];
+  if (x.running) return ["warn", t("Running")];
+  return ["ok", x.current ? t("In use") : t("Ready")];
 }
 
-function Card({ kind, file, hint, t, onCopy }: { kind: string; file: RegExp; hint: string; t?: RunnerTarget; onCopy: (from: string, to: string) => void }) {
+function Card({ kind, file, hint, t: target, onCopy }: { kind: string; file: RegExp; hint: string; t?: RunnerTarget; onCopy: (from: string, to: string) => void }) {
   const s = useStore();
   const [busy, setBusy] = useState("");
   const busyAny = !!busy || !!s.boot.runner?.running;
-  const [look, word] = status(t);
+  const [look, word] = status(target);
   const add = async (exe: string | null) => {
     if (!exe) return;
-    if (!file.test(exe)) return s.toast(hint, true);
-    const ok = await s.attempt(async () => s.setBoot(await api.addTarget(exe)), `${kind} set up`);
+    if (!file.test(exe)) return s.toast(t(hint), true);
+    const ok = await s.attempt(async () => s.setBoot(await api.addTarget(exe)), t("{name} set up", { name: kind }));
     await s.reload();
     // The new one replaces the old in the list, so offer its mods now, while Palm still knows where it was.
-    if (ok && t && t.exe.toLowerCase() !== exe.toLowerCase() && t.mods > 0 && !t.error) onCopy(t.exe, exe);
+    if (ok && target && target.exe.toLowerCase() !== exe.toLowerCase() && target.mods > 0 && !target.error) onCopy(target.exe, exe);
   };
   const find = async () => {
     setBusy("find");
@@ -79,7 +80,7 @@ function Card({ kind, file, hint, t, onCopy }: { kind: string; file: RegExp; hin
       const f = await api.findFolders();
       const hit = f.runners.find((r) => file.test(r.path));
       if (hit) await add(hit.path);
-      else s.toast(`Palm found no ${kind} on this PC. Choose its exe yourself.`, true);
+      else s.toast(t("Palm found no {name} on this PC. Choose its exe yourself.", { name: kind }), true);
     } catch (e) {
       s.toast(String(e), true);
     }
@@ -87,15 +88,15 @@ function Card({ kind, file, hint, t, onCopy }: { kind: string; file: RegExp; hin
   };
   const use = async () => {
     setBusy("use");
-    await s.useRunner(t!.exe);
-    s.toast(`Palm now installs to ${kind}`);
+    await s.useRunner(target!.exe);
+    s.toast(t("Palm now installs to {name}", { name: kind }));
     setBusy("");
   };
   // The other official runner, to copy this one's mods into.
-  const other = t && s.boot.targets.find((o) => o.exe !== t.exe && o.name !== CUSTOM && !o.error);
-  const facts = t && [t.version && `v${t.version.replace(/^v/, "")}`, `${t.mods} ${t.mods === 1 ? "mod" : "mods"}`].filter(Boolean).join(" · ");
+  const other = target && s.boot.targets.find((o) => o.exe !== target.exe && o.name !== CUSTOM && !o.error);
+  const facts = target && [target.version && `v${target.version.replace(/^v/, "")}`, tn(target.mods, "1 mod", "{n} mods")].filter(Boolean).join(" · ");
   return (
-    <section className={`panel runner ${t?.current ? "current" : ""}`}>
+    <section className={`panel runner ${target?.current ? "current" : ""}`}>
       <div className="runner-top">
         <h2>{kind}</h2>
         {facts && <span className="soft num">{facts}</span>}
@@ -104,50 +105,50 @@ function Card({ kind, file, hint, t, onCopy }: { kind: string; file: RegExp; hin
           {word}
         </span>
       </div>
-      {t ? (
+      {target ? (
         <>
-          <Problems t={t} />
+          <Problems t={target} />
           <Paths
             rows={[
-              ["Program", t.exe],
-              ["Mods", t.modsDir],
-              ["Saves", t.saves],
+              [en("Program"), target.exe],
+              [en("Mods"), target.modsDir],
+              [en("Saves"), target.saves],
             ]}
           />
           <div className="row">
-            {!t.current && (
-              <Button kind="main" busy={busy === "use"} disabled={busyAny || !!t.error} onClick={() => void use()}>
-                Use {kind}
+            {!target.current && (
+              <Button kind="main" busy={busy === "use"} disabled={busyAny || !!target.error} onClick={() => void use()}>
+                {t("Use {name}", { name: kind })}
               </Button>
             )}
             {other && (
-              <Button icon={<Copy size={15} />} disabled={busyAny} onClick={() => onCopy(t.exe, other.exe)}>
-                Copy mods to {other.name}
+              <Button icon={<Copy size={15} />} disabled={busyAny} onClick={() => onCopy(target.exe, other.exe)}>
+                {t("Copy mods to {name}", { name: other.name })}
               </Button>
             )}
-            {t.dir && (
-              <Button kind="quiet" icon={<FolderOpen size={15} />} onClick={() => void s.attempt(() => api.reveal(t.dir!))}>
-                Folder
+            {target.dir && (
+              <Button kind="quiet" icon={<FolderOpen size={15} />} onClick={() => void s.attempt(() => api.reveal(target.dir!))}>
+                {t("Folder")}
               </Button>
             )}
             <Button kind="quiet" disabled={busyAny} onClick={() => void pickRunner().then(add)}>
-              Change
+              {t("Change")}
             </Button>
-            {!t.current && (
-              <Button kind="quiet" disabled={busyAny} onClick={() => void s.attempt(async () => s.setBoot(await api.forgetTarget(t.exe)), `${kind} removed from the list. Its files and mods stay.`)}>
-                Remove
+            {!target.current && (
+              <Button kind="quiet" disabled={busyAny} onClick={() => void s.attempt(async () => s.setBoot(await api.forgetTarget(target.exe)), t("{name} removed from the list. Its files and mods stay.", { name: kind }))}>
+                {t("Remove")}
               </Button>
             )}
           </div>
         </>
       ) : (
         <div className="row">
-          <p className="soft grow">{hint}</p>
+          <p className="soft grow">{t(hint)}</p>
           <Button icon={<Search size={15} />} busy={busy === "find"} disabled={busyAny} onClick={() => void find()}>
-            Find it
+            {t("Find it")}
           </Button>
           <Button disabled={busyAny} onClick={() => void pickRunner().then(add)}>
-            Choose the exe
+            {t("Choose the exe")}
           </Button>
         </div>
       )}
@@ -158,20 +159,20 @@ function Card({ kind, file, hint, t, onCopy }: { kind: string; file: RegExp; hin
 /** A mod folder the user picks without an official runner. Palm only copies files into it. */
 function Custom() {
   const s = useStore();
-  const t = s.boot.targets.find((x) => x.name === CUSTOM);
-  const [path, setPath] = useState(t?.exe ?? "");
+  const x = s.boot.targets.find((o) => o.name === CUSTOM);
+  const [path, setPath] = useState(x?.exe ?? "");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const locked = !!busy || !!s.boot.runner?.running;
   const save = async (dir: string) => {
     const clean = dir.trim().replace(/^"(.*)"$/, "$1");
-    if (!clean) return setError("Enter a folder path, or press Browse.");
+    if (!clean) return setError(t("Enter a folder path, or press Browse."));
     setBusy("save");
     setError("");
     try {
       s.setBoot(await api.addTarget(clean));
       setPath(clean);
-      s.toast("Custom folder saved");
+      s.toast(t("Custom folder saved"));
       await s.reload();
     } catch (e) {
       setError(String(e));
@@ -180,22 +181,22 @@ function Custom() {
   };
   const use = async () => {
     setBusy("use");
-    await s.useRunner(t!.exe);
-    s.toast("Palm now installs to your custom folder");
+    await s.useRunner(x!.exe);
+    s.toast(t("Palm now installs to your custom folder"));
     setBusy("");
   };
-  const look = t ? (t.error ? "bad" : "ok") : "";
+  const look = x ? (x.error ? "bad" : "ok") : "";
   return (
-    <section className={`panel runner custom ${t?.current ? "current" : ""}`}>
+    <section className={`panel runner custom ${x?.current ? "current" : ""}`}>
       <div className="runner-top">
-        <h2>Custom folder</h2>
-        {t && <span className="soft num">{`${t.mods} ${t.mods === 1 ? "mod" : "mods"}`}</span>}
+        <h2>{t("Custom folder")}</h2>
+        {x && <span className="soft num">{tn(x.mods, "1 mod", "{n} mods")}</span>}
         <span className={`state ${look}`}>
           <span className={`dot ${look}`} />
-          {!t ? "Not set" : t.error ? "Needs attention" : t.current ? "In use" : "Saved"}
+          {!x ? t("Not set") : x.error ? t("Needs attention") : x.current ? t("In use") : t("Saved")}
         </span>
       </div>
-      <p className="soft">For a runner Palm does not support. Palm copies mod files here, backs up what they replace, and can uninstall them. It cannot start the game, read saves or check mods here.</p>
+      <p className="soft">{t("For a runner Palm does not support. Palm copies mod files here, backs up what they replace, and can uninstall them. It cannot start the game, read saves or check mods here.")}</p>
       <form
         className="pathbox"
         onSubmit={(e) => {
@@ -204,7 +205,7 @@ function Custom() {
         }}
       >
         <label htmlFor="custom-path" className="sr-only">
-          Mod folder
+          {t("Mod folder")}
         </label>
         <div className="row">
           <input
@@ -217,29 +218,29 @@ function Custom() {
             aria-describedby={error ? "custom-error" : undefined}
             onChange={(e) => setPath(e.target.value)}
           />
-          <Button icon={<FolderSearch size={15} />} disabled={locked} onClick={() => void pickFolder("Choose the folder to install mods into").then((d) => d && (setPath(d), void save(d)))}>
-            Browse
+          <Button icon={<FolderSearch size={15} />} disabled={locked} onClick={() => void pickFolder(t("Choose the folder to install mods into")).then((d) => d && (setPath(d), void save(d)))}>
+            {t("Browse")}
           </Button>
-          <Button kind="main" busy={busy === "save"} disabled={locked || !path.trim() || path.trim() === t?.exe} onClick={() => void save(path)}>
-            Save
+          <Button kind="main" busy={busy === "save"} disabled={locked || !path.trim() || path.trim() === x?.exe} onClick={() => void save(path)}>
+            {t("Save")}
           </Button>
         </div>
         {error && (
           <p id="custom-error" className="bad-text" role="alert">
-            {error}
+            {tr(error)}
           </p>
         )}
       </form>
-      {t && (
+      {x && (
         <>
-          <Problems t={t} />
-          {!t.current && (
+          <Problems t={x} />
+          {!x.current && (
             <div className="row">
-              <Button kind="main" busy={busy === "use"} disabled={locked || !!t.error} onClick={() => void use()}>
-                Install mods here
+              <Button kind="main" busy={busy === "use"} disabled={locked || !!x.error} onClick={() => void use()}>
+                {t("Install mods here")}
               </Button>
-              <Button kind="quiet" disabled={locked} onClick={() => void s.attempt(async () => s.setBoot(await api.forgetTarget(t.exe)), "Custom folder removed from the list. Its files stay.")}>
-                Remove
+              <Button kind="quiet" disabled={locked} onClick={() => void s.attempt(async () => s.setBoot(await api.forgetTarget(x.exe)), t("Custom folder removed from the list. Its files stay."))}>
+                {t("Remove")}
               </Button>
             </div>
           )}
@@ -262,34 +263,34 @@ function Saves() {
   const run = async () => {
     if (!ask) return;
     setBusy(true);
-    const ok = await s.attempt(() => api.importSaves(ask.from.exe, ask.to.exe), `${ask.from.name} saves are now in ${ask.to.name}`);
+    const ok = await s.attempt(() => api.importSaves(ask.from.exe, ask.to.exe), t("{from} saves are now in {to}", { from: ask.from.name, to: ask.to.name }));
     setBusy(false);
     if (ok) {
       setAsk(null);
       setList(await api.runnerSaves().catch(() => list));
     }
   };
-  const running = s.boot.targets.some((t) => t.running);
-  if (!list) return <section className="panel"><p className="soft">Looking for saves…</p></section>;
-  if (list.length < 2) return <section className="panel"><p className="soft">Set up both Vodka and Shadder to move saves between them.</p></section>;
+  const running = s.boot.targets.some((x) => x.running);
+  if (!list) return <section className="panel"><p className="soft">{t("Looking for saves…")}</p></section>;
+  if (list.length < 2) return <section className="panel"><p className="soft">{t("Set up both Vodka and Shadder to move saves between them.")}</p></section>;
   return (
     <>
       <section className="panel">
-        <p className="soft">Import saves to keep playing the same game in another runner. The saves already there are backed up first (Settings, Game saves).</p>
+        <p className="soft">{t("Import saves to keep playing the same game in another runner. The saves already there are backed up first (Settings, Game saves).")}</p>
         <ul className="save-list">
           {list.map((r) => (
             <li key={r.exe}>
               <span className={`dot ${r.saves ? "ok" : ""}`} />
               <b>{r.name}</b>
               <span className="soft num grow">
-                {r.saves ? `${r.saves.slots ? `${r.saves.slots} ${r.saves.slots === 1 ? "slot" : "slots"}` : "Saves found"}${r.saves.last ? ` · saved ${ago(r.saves.last)}` : ""}` : "No saves yet"}
+                {r.saves ? `${r.saves.slots ? tn(r.saves.slots, "1 slot", "{n} slots") : t("Saves found")}${r.saves.last ? ` · ${t("saved {when}", { when: ago(r.saves.last) })}` : ""}` : t("No saves yet")}
               </span>
               {r.saves &&
                 list
                   .filter((o) => o.exe !== r.exe)
                   .map((o) => (
                     <Button key={o.exe} icon={<ArrowRight size={15} />} disabled={running} onClick={() => check(r, o)}>
-                      Import into {o.name}
+                      {t("Import into {name}", { name: o.name })}
                     </Button>
                   ))}
             </li>
@@ -298,13 +299,13 @@ function Saves() {
       </section>
       {ask && (
         <Modal
-          title={`Import ${ask.from.name} saves into ${ask.to.name}?`}
+          title={t("Import {from} saves into {to}?", { from: ask.from.name, to: ask.to.name })}
           onClose={() => !busy && setAsk(null)}
           locked={busy}
           foot={
             <>
               <Button onClick={() => setAsk(null)} disabled={busy}>
-                Cancel
+                {t("Cancel")}
               </Button>
               {ask.mods.length > 0 && (
                 <Button
@@ -315,27 +316,25 @@ function Saves() {
                     setAsk(null);
                   }}
                 >
-                  Copy the mods to {ask.to.name}
+                  {t("Copy the mods to {name}", { name: ask.to.name })}
                 </Button>
               )}
               <Button kind={ask.mods.length ? "danger" : "main"} busy={busy} onClick={() => void run()}>
-                {ask.mods.length ? "Import anyway" : "Import saves"}
+                {ask.mods.length ? t("Import anyway") : t("Import saves")}
               </Button>
             </>
           }
         >
           <p>
             {ask.to.saves
-              ? `${ask.to.name}'s own saves are replaced. Palm copies them to your save backups first, so you can restore them from Settings, Game saves.`
-              : `${ask.to.name} has no saves yet, so nothing is replaced.`}
+              ? t("{name}'s own saves are replaced. Palm copies them to your save backups first, so you can restore them from Settings, Game saves.", { name: ask.to.name })
+              : t("{name} has no saves yet, so nothing is replaced.", { name: ask.to.name })}
           </p>
           {ask.mods.length > 0 && (
             <div className="note stack">
               <p>
-                <b>
-                  {ask.from.name} has {ask.mods.length} {ask.mods.length === 1 ? "mod" : "mods"} on that {ask.to.name} does not have.
-                </b>{" "}
-                A save made with mods may rely on them, so some things might not work in {ask.to.name}. Copying the mods over first is recommended.
+                <b>{tn(ask.mods.length, "{from} has 1 mod on that {to} does not have.", "{from} has {n} mods on that {to} does not have.", { from: ask.from.name, to: ask.to.name })}</b>{" "}
+                {t("A save made with mods may rely on them, so some things might not work in {name}. Copying the mods over first is recommended.", { name: ask.to.name })}
               </p>
               <p className="soft">{ask.mods.map((m) => m.name).join(", ")}</p>
             </div>
@@ -363,22 +362,22 @@ export function Runners() {
   const [copying, setCopying] = useState<{ from: string; to: string } | null>(null);
   return (
     <>
-      <Head title="Runners" text={s.boot.runner?.running ? `${s.boot.runner.name} is running. Close the game to switch.` : "Each runner keeps its own mods. Switching changes nothing on disk."} />
+      <Head title={t("Runners")} text={s.boot.runner?.running ? t("{name} is running. Close the game to switch.", { name: s.boot.runner.name }) : t("Each runner keeps its own mods. Switching changes nothing on disk.")} />
       <Tabs
-        label="Runner type"
+        label={t("Runner type")}
         value={tab}
         onChange={setTab}
         items={[
-          ["official", "Official", 2],
-          ["custom", "Custom"],
-          ["saves", "Saves"],
+          ["official", t("Official"), 2],
+          ["custom", t("Custom")],
+          ["saves", t("Saves")],
         ]}
       />
       <div className="page-swap runners" key={tab}>
         {tab === "saves" ? (
           <Saves />
         ) : tab === "official" ? (
-          KINDS.map(([kind, file, hint]) => <Card key={kind} kind={kind} file={file} hint={hint} t={s.boot.targets.find((t) => t.name === kind)} onCopy={(from, to) => setCopying({ from, to })} />)
+          KINDS.map(([kind, file, hint]) => <Card key={kind} kind={kind} file={file} hint={hint} t={s.boot.targets.find((x) => x.name === kind)} onCopy={(from, to) => setCopying({ from, to })} />)
         ) : (
           <Custom />
         )}

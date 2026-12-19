@@ -3,6 +3,7 @@ import { Ban, Download, ExternalLink, Loader2, TriangleAlert } from "lucide-reac
 import { api, pickMod, size, type NewFile, type Place, type Review } from "../api";
 import type { Ask } from "../install";
 import { Button, Findings, Modal, useStore } from "../ui";
+import { t, tn, tr } from "../i18n";
 
 const OVERLAP = ["Another mod uses the same files", "Replaces files already there", "Would replace part of Vodka"];
 const CHOOSE = "Choose a version";
@@ -45,42 +46,42 @@ function ByHand({ ask }: { ask: Ask }) {
   }, [opened, ask.uid]);
   return (
     <Modal
-      title="This one needs you"
+      title={t("This one needs you")}
       onClose={close}
       foot={
         <>
-          <Button onClick={close}>Cancel</Button>
+          <Button onClick={close}>{t("Cancel")}</Button>
           {mod?.page && (
             <Button kind={opened ? undefined : "main"} icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(mod.page)).then(() => setOpened(true))}>
-              Open its page
+              {t("Open its page")}
             </Button>
           )}
           <Button onClick={() => void pickMod().then((path) => path && ask.answer({ path }))}>
-            Choose the file
+            {t("Choose the file")}
           </Button>
         </>
       }
     >
       <p>
-        Palm cannot download {ask.name} for you. {ask.manual}
+        {t("Palm cannot download {name} for you.", { name: ask.name })} {tr(ask.manual)}
       </p>
       {maybe.length > 0 ? (
         <>
-          <p>A new download arrived, but Palm is not sure it is {ask.name}. Is this it?</p>
+          <p>{t("A new download arrived, but Palm is not sure it is {name}. Is this it?", { name: ask.name })}</p>
           {maybe.map((f) => (
             <div key={f.path} className="row">
               <b className="path">{f.name}</b>
               <small>{size(f.size)}</small>
-              <Button onClick={() => ask.answer({ path: f.path })}>Install this file</Button>
+              <Button onClick={() => ask.answer({ path: f.path })}>{t("Install this file")}</Button>
             </div>
           ))}
         </>
       ) : opened ? (
         <p className="waiting" role="status">
-          <Loader2 size={17} className="spin" /> Press Download on the page. Palm installs the file as soon as it is in your Downloads folder.
+          <Loader2 size={17} className="spin" /> {t("Press Download on the page. Palm installs the file as soon as it is in your Downloads folder.")}
         </p>
       ) : (
-        <p>Open its page and press Download there. Palm then finds the file in your Downloads folder, checks it and installs it.</p>
+        <p>{t("Open its page and press Download there. Palm then finds the file in your Downloads folder, checks it and installs it.")}</p>
       )}
     </Modal>
   );
@@ -128,7 +129,7 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
   const bare =
     !r.plan.framework && r.plan.files.some((f) => /\.(asi|dll)$/i.test(f.src)) && !r.plan.files.some((f) => /(^|\/)(mods|plugins|scripts)\//i.test(f.src));
 
-  const title = game ? "This mod replaces game files" : overlap.length ? "Potential conflict detected" : pick ? "Which version do you want?" : vise ? "This mod needs VISE" : needs ? (depIds.length ? "This mod needs other mods" : "This mod needs a program") : "Check this first";
+  const title = game ? t("This mod replaces game files") : overlap.length ? t("Potential conflict detected") : pick ? t("Which version do you want?") : vise ? t("This mod needs VISE") : needs ? (depIds.length ? t("This mod needs other mods") : t("This mod needs a program")) : t("Check this first");
   return (
     <Modal
       title={title}
@@ -136,33 +137,33 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
       onClose={stop}
       foot={
         <>
-          <Button onClick={stop}>{game ? "Cancel" : "Cancel installation"}</Button>
+          <Button onClick={stop}>{game ? t("Cancel") : t("Cancel installation")}</Button>
           {vise ? (
             <Button kind="main" onClick={() => ask.answer("vise")}>
-              Install VISE too
+              {t("Install VISE too")}
             </Button>
           ) : needs ? (
             <Button kind={depIds.length ? "danger" : "main"} onClick={go}>
-              {depIds.length ? "Install without them" : "Install"}
+              {depIds.length ? t("Install without them") : t("Install")}
             </Button>
           ) : game ? (
             <>
-              {r.plan.files.length > 0 && <Button onClick={() => answerGame(false)}>Install without them</Button>}
+              {r.plan.files.length > 0 && <Button onClick={() => answerGame(false)}>{t("Install without them")}</Button>}
               <Button kind="main" onClick={() => answerGame(true)}>
-                Back up and replace
+                {t("Back up and replace")}
               </Button>
             </>
           ) : verdict === "green" ? (
             <Button kind="main" onClick={go}>
-              Install
+              {t("Install")}
             </Button>
           ) : !more && !pick ? (
             <Button kind="main" onClick={() => setMore(true)}>
-              Review conflict
+              {t("Review conflict")}
             </Button>
           ) : verdict === "yellow" ? (
             <Button kind="danger" onClick={go}>
-              Install anyway
+              {t("Install anyway")}
             </Button>
           ) : null}
         </>
@@ -170,26 +171,26 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
     >
       {pick || r.plan.variants.length > 0 ? (
         <label className="field">
-          {ask.name} comes in several versions. Pick the one for your setup.
+          {t("{name} comes in several versions. Pick the one for your setup.", { name: ask.name })}
           <select value={r.plan.variant ?? "?"} onChange={(e) => choose(e.target.value, place)}>
             <option value="?" disabled>
-              Choose one
+              {t("Choose one")}
             </option>
             {r.plan.variants.map((v) => (
               <option key={v} value={v}>
-                {v || "Top folder"}
+                {v || t("Top folder")}
               </option>
             ))}
           </select>
         </label>
       ) : vise ? (
-        <p>{ask.name} is loaded by VISE, which you do not have yet. Palm can install both, VISE first.</p>
+        <p>{t("{name} is loaded by VISE, which you do not have yet. Palm can install both, VISE first.", { name: ask.name })}</p>
       ) : needs ? (
         <div className="deps">
           {depIds.length > 0 && (
             <>
-              <h3>Mods it needs</h3>
-              <p className="soft">{ask.name} will not load without these. Install them first, then Palm checks again.</p>
+              <h3>{t("Mods it needs")}</h3>
+              <p className="soft">{t("{name} will not load without these. Install them first, then Palm checks again.", { name: ask.name })}</p>
               <ul>
                 {depIds.map((id) => {
                   const m = listed(id);
@@ -198,14 +199,14 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
                       <b>{m?.name ?? id}</b>
                       {m ? (
                         <Button kind="main" icon={<Download size={15} />} onClick={() => ask.answer({ dep: m.uid, name: m.name })}>
-                          Install dependency
+                          {t("Install dependency")}
                         </Button>
                       ) : (
                         <>
-                          <small>Not in Palm</small>
+                          <small>{t("Not in Palm")}</small>
                           {pageOf(id) && (
                             <Button icon={<ExternalLink size={15} />} onClick={() => open(pageOf(id))}>
-                              Where to get it
+                              {t("Where to get it")}
                             </Button>
                           )}
                         </>
@@ -218,61 +219,61 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
           )}
           {programs.length > 0 && (
             <>
-              <h3>Programs you install yourself</h3>
-              <p className="soft">Palm never installs or runs programs from mods. Set these up by hand from the author's download, following their instructions, only if you trust it.</p>
+              <h3>{t("Programs you install yourself")}</h3>
+              <p className="soft">{t("Palm never installs or runs programs from mods. Set these up by hand from the author's download, following their instructions, only if you trust it.")}</p>
               <ul>
                 {programs.map((p) => (
                   <li key={p}>
                     <b className="path">{p}</b>
                     {r.info.page ? (
                       <Button icon={<ExternalLink size={15} />} onClick={() => open(r.info.page)}>
-                        Where to get it
+                        {t("Where to get it")}
                       </Button>
                     ) : (
-                      <small>It is in this download. See its README.</small>
+                      <small>{t("It is in this download. See its README.")}</small>
                     )}
                   </li>
                 ))}
               </ul>
             </>
           )}
-          {others.length > 0 && <p className="soft">Also found: {others.map((f) => f.title).join(", ")}.</p>}
+          {others.length > 0 && <p className="soft">{t("Also found: {list}.", { list: others.map((f) => tr(f.title)).join(", ") })}</p>}
         </div>
       ) : game ? (
         <>
-          <p>{ask.name} swaps these files in your game folder for its own:</p>
+          <p>{t("{name} swaps these files in your game folder for its own:", { name: ask.name })}</p>
           <ul className="paths">
             {r.plan.game.map((f) => (
               <li key={f}>{f}</li>
             ))}
           </ul>
-          <p>Palm copies the originals first and puts them back when you uninstall the mod.</p>
-          <p className="soft">If the mod was made for another game version, the game may not start. A game update can also undo it.</p>
+          <p>{t("Palm copies the originals first and puts them back when you uninstall the mod.")}</p>
+          <p className="soft">{t("If the mod was made for another game version, the game may not start. A game update can also undo it.")}</p>
         </>
       ) : (
         <p>
           <b>{ask.name}:</b>{" "}
-          {overlap.length ? (owners.length ? "This mod may overwrite files used by another installed mod." : "This mod may overwrite files that are already there.") : only?.detail}
+          {overlap.length ? (owners.length ? t("This mod may overwrite files used by another installed mod.") : t("This mod may overwrite files that are already there.")) : tr(only?.detail)}
         </p>
       )}
       {!pick && !vise && !game && !needs && verdict !== "green" && (
         <dl className={`risk ${verdict}`}>
           {overlap.length > 0 ? (
             <>
-              <dt>Affected mod</dt>
-              <dd>{owners.join(", ") || "Not installed with Palm"}</dd>
-              <dt>Conflicting files</dt>
+              <dt>{t("Affected mod")}</dt>
+              <dd>{owners.join(", ") || t("Not installed with Palm")}</dd>
+              <dt>{t("Conflicting files")}</dt>
               <dd>{files}</dd>
             </>
           ) : (
             <>
-              <dt>Found</dt>
-              <dd>{serious.map((f) => f.title).join(", ")}</dd>
+              <dt>{t("Found")}</dt>
+              <dd>{serious.map((f) => tr(f.title)).join(", ")}</dd>
             </>
           )}
-          <dt>Risk level</dt>
+          <dt>{t("Risk level")}</dt>
           <dd>
-            <Icon size={15} /> {verdict === "red" ? "High" : "Medium"}
+            <Icon size={15} /> {verdict === "red" ? t("High") : t("Medium")}
           </dd>
         </dl>
       )}
@@ -281,17 +282,17 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
           <Findings list={serious} />
           {bare && verdict !== "red" && s.boot.runner?.vise && (
             <label className="field">
-              Load with
+              {t("Load with")}
               <select value={place} onChange={(e) => choose(r.plan.variant, e.target.value as Place)}>
-                <option value="auto">Let Palm decide</option>
-                <option value="native">Vodka (mods folder)</option>
-                <option value="plugin">VISE (plugins folder)</option>
+                <option value="auto">{t("Let Palm decide")}</option>
+                <option value="native">{t("Vodka (mods folder)")}</option>
+                <option value="plugin">{t("VISE (plugins folder)")}</option>
               </select>
             </label>
           )}
           <details>
             <summary>
-              {r.asset}: {r.plan.files.length} files ({size(r.plan.files.reduce((n, f) => n + f.size, 0))})
+              {r.asset}: {tn(r.plan.files.length, "1 file", "{n} files")} ({size(r.plan.files.reduce((n, f) => n + f.size, 0))})
             </summary>
             <ul className="paths">
               {r.targets.map((t) => (
@@ -299,7 +300,7 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
               ))}
               {r.plan.skipped.map(([f, why]) => (
                 <li key={f}>
-                  Left out: {f}. {why}
+                  {t("Left out: {file}.", { file: f })} {tr(why)}
                 </li>
               ))}
             </ul>
