@@ -78,7 +78,7 @@ const TOOLS: &[Tool] = &[
         change: true,
         run: |s, a| Box::pin(install(s, a)),
     },
-    Tool { name: "update_mod", about: "Update an installed mod to its newest version, the same way as install_mod.", args: r#"{"type":"object","properties":{"uid":{"type":"string"},"accept_warnings":{"type":"boolean","default":false}},"required":["uid"]}"#, change: true, run: |s, a| Box::pin(update(s, a)) },
+    Tool { name: "update_mod", about: "Update an installed mod to its newest version, the same way as install_mod. A mod set to keep its version, or whose files were changed, comes back with needsConfirmation: ask the user first.", args: r#"{"type":"object","properties":{"uid":{"type":"string"},"accept_warnings":{"type":"boolean","default":false}},"required":["uid"]}"#, change: true, run: |s, a| Box::pin(update(s, a)) },
     Tool {
         name: "set_mod_enabled",
         about: "Switch an installed mod on or off without uninstalling it.",
@@ -334,6 +334,8 @@ async fn installed(s: &App) -> Result<Value> {
     Ok(json!(list.iter().map(|i| json!({
         "uid": i.record.info.uid, "name": i.record.info.name, "version": i.record.version, "source": i.record.info.source,
         "state": i.state, "health": report(&i.health),
+        "keepVersion": i.record.keep, "changedOrSelfBuilt": i.record.self_built,
+        "updatesFrom": i.record.update_from.as_ref().map(|f| &f.repo_url),
     })).collect::<Vec<_>>()))
 }
 
@@ -342,7 +344,7 @@ async fn updates(s: &App) -> Result<Value> {
     let recs = s.library.load()?;
     let named = |id: &str| recs.iter().find(|r| r.id == id);
     Ok(json!({
-        "updates": u.updates.iter().filter_map(|(id, x)| named(id).map(|r| json!({ "uid": r.info.uid, "name": r.info.name, "have": r.version, "newest": x.tag }))).collect::<Vec<_>>(),
+        "updates": u.updates.iter().filter_map(|(id, x)| named(id).map(|r| json!({ "uid": r.info.uid, "name": r.info.name, "have": r.version, "newest": x.tag, "keepVersion": x.kept }))).collect::<Vec<_>>(),
         "errors": u.errors,
     }))
 }

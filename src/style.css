@@ -1174,6 +1174,15 @@ h2 + .mods {
 .more > * + * {
   margin-top: 12px;
 }
+.keep {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
+}
+.keep p {
+  margin: 0;
+}
 .set {
   display: flex;
   flex-wrap: wrap;

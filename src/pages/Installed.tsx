@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronDown, Copy, Download, ExternalLink, FolderOpen, Info, Package, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, X } from "lucide-react";
-import { api, CATEGORIES, day, pickMod, size, VISE, type Installed, type Loose, type ModSets, type Preview, type Release } from "../api";
+import { api, CATEGORIES, day, pickMod, size, VISE, type Installed, type Loose, type ModSets, type Preview, type Rec, type Release } from "../api";
 import { Art, Button, Category, Empty, Findings, gameMoved, Get, Head, Modal, Switch, Tabs, useStore, verdictText, VodkaTag } from "../ui";
 import { Text } from "./Details";
 import { Share } from "./Share";
@@ -16,7 +16,7 @@ const bare = (v: string | null) => (v ?? "").replace(/^v/i, "");
 function WhatsNew({ mod }: { mod: Installed }) {
   const s = useStore();
   const r = mod.record;
-  const to = s.updates?.updates[r.id];
+  const to = s.updates?.updates[r.id] ?? s.updates?.kept?.[r.id];
   const [open, setOpen] = useState(false);
   const [rels, setRels] = useState<Release[] | null>(null);
   const [error, setError] = useState("");
@@ -221,6 +221,60 @@ function Options({ id, name, paths, onClose }: { id: string; name: string; paths
   );
 }
 
+/** Who decides about updates: "Keep this version", and "Change source" for another repository such as a fork. */
+function Keep({ rec }: { rec: Rec }) {
+  const s = useStore();
+  const now = rec.updateFrom?.repoUrl ?? "";
+  const [link, setLink] = useState(now);
+  const [busy, setBusy] = useState(false);
+  const run = async (f: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    await s.attempt(f, done);
+    await s.reload();
+    setBusy(false);
+  };
+  return (
+    <div className="keep">
+      <div className="row">
+        <Switch
+          on={rec.keep}
+          disabled={busy}
+          label={t("Keep this version")}
+          onChange={(v) => void run(() => api.setKeep(rec.id, v), v ? t("Palm keeps this version") : t("Updates for this mod are back on"))}
+        />
+        <b>{t("Keep this version")}</b>
+      </div>
+      <p className="soft">
+        {rec.selfBuilt
+          ? t("Its files changed since Palm installed them, for example a translation or your own build. Palm keeps this version and asks before any update.")
+          : t("Leaves it out of Update all. A new version shows as a hint, and updating asks first.")}
+      </p>
+      <label className="field">
+        {t("Updates come from")}
+        <input value={link} placeholder={rec.info.repoUrl || "https://github.com/owner/name"} aria-label={t("Updates come from")} onChange={(e) => setLink(e.target.value)} />
+      </label>
+      <div className="row">
+        <Button disabled={busy || !link.trim() || link.trim() === now} onClick={() => void run(() => api.setSource(rec.id, link.trim()), t("Updates now come from {link}", { link: link.trim() }))}>
+          {t("Change source")}
+        </Button>
+        {now && (
+          <Button
+            kind="quiet"
+            disabled={busy}
+            onClick={() => {
+              setLink("");
+              void run(() => api.setSource(rec.id, null), t("Updates come from the mod's own listing again"));
+            }}
+          >
+            {t("Use the original source")}
+          </Button>
+        )}
+      </div>
+      <p className="soft">{t("Paste a GitHub link, for example a fork with a translation. Palm then looks for updates there.")}</p>
+    </div>
+  );
+}
+
 /** Switch a whole selection of mods at once. `brief` only offers sets that exist. */
 export function Sets({ brief }: { brief?: boolean }) {
   const s = useStore();
@@ -351,13 +405,24 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
   const vise = r.info.uid === VISE && s.boot.runner?.vise;
   const on = isOn(mod, vise || null);
   const note = s.boot.settings.notes[r.info.uid];
+  const hint = s.updates?.kept?.[r.id];
   return (
     <li className={`mod ${open ? "open" : ""} ${on ? "" : "dim"}`}>
       <div className="line">
         <Art mod={r.info} />
         <div className="who">
           <b>{r.info.name}</b>
-          <small>{[r.version, r.info.author || t("Added by hand"), on && mod.vodka.kind === "none" && t("Not tested on Vodka")].filter(Boolean).join(" · ")}</small>
+          <small>
+            {[
+              r.version,
+              r.info.author || t("Added by hand"),
+              r.selfBuilt ? t("Changed or self-built") : r.keep && t("Version kept"),
+              hint && t("{version} available", { version: hint.tag }),
+              on && mod.vodka.kind === "none" && t("Not tested on Vodka"),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </small>
           {note && <small className="mine">{note}</small>}
         </div>
         {on && health.verdict !== "green" && (
@@ -404,6 +469,7 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
             </Button>
           )}
           <Note uid={r.info.uid} name={r.info.name} />
+          <Keep rec={r} />
           <details>
             <summary>
               {r.files.some((f) => f.game)
@@ -525,7 +591,7 @@ export function InstalledPage() {
   const parts: Record<string, Installed[]> = {
     all: found,
     attention: found.filter((m) => isOn(m, vise) && m.health.verdict !== "green"),
-    updates: found.filter((m) => s.updates?.updates[m.record.id]),
+    updates: found.filter((m) => s.updates?.updates[m.record.id] || s.updates?.kept?.[m.record.id]),
     off: found.filter((m) => !isOn(m, vise)),
     hand: [],
   };

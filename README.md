@@ -41,6 +41,8 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 
 **Mod sets** remember which mods are on, so you can switch between groups. "Turn all mods off" is the quick way to see whether a mod causes a problem. It switches VISE off too. Files that have no on/off switch stay as they are.
 
+**Keep this version** takes a mod out of "Update all". A new version then shows only as a hint, and updating asks first. Palm turns it on by itself when a mod's files changed since install, such as a translation or your own build, so an update never replaces them unasked. **Change source** lets updates come from another GitHub repository, for example a fork.
+
 **Mods that must be downloaded by hand:** after you open the mod's page from Palm, it watches your Downloads folder while that window is open. It installs the file by itself when the file clearly belongs to that mod, and otherwise asks first.
 
 **Share a mod list** as plain text with names, versions and links. Someone else pastes it into their Palm, which installs the newest version of each listed mod that is in Discover, with the usual checks.

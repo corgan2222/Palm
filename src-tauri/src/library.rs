@@ -44,6 +44,15 @@ pub struct Record {
     /// Was already in the folder; Palm only started keeping track of it.
     pub adopted: bool,
     pub report: Option<Report>,
+    /// The user keeps this version: "Update all" leaves it out and an update asks first.
+    #[serde(default)]
+    pub keep: bool,
+    /// Palm found its files changed since install, such as a translation or the user's own build.
+    #[serde(default)]
+    pub self_built: bool,
+    /// Another repository updates come from, such as a fork.
+    #[serde(default)]
+    pub update_from: Option<ModInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -134,6 +143,30 @@ impl Record {
     pub fn owns(&self, path: &Path) -> bool {
         let k = key(path);
         self.files.iter().any(|f| key(&f.path) == k || f.parked().iter().any(|p| key(p) == k))
+    }
+    /// Files that differ from what Palm installed. Settings files and game archives change for other reasons.
+    pub fn changed(&self) -> Vec<PathBuf> {
+        self.files
+            .iter()
+            .filter(|f| !f.game && !is_settings(&f.path))
+            .filter_map(|f| f.locate().map(|(at, _)| (at, f)))
+            .filter(|(at, f)| fsx::sha256_file(at).is_ok_and(|h| h != f.sha256))
+            .map(|(at, _)| at)
+            .collect()
+    }
+    /// Where updates come from: the chosen repository, else the mod's own listing.
+    pub fn source(&self) -> ModInfo {
+        match &self.update_from {
+            Some(f) => ModInfo {
+                source: f.source.clone(),
+                forge: f.forge.clone(),
+                repo: f.repo.clone(),
+                repo_url: f.repo_url.clone(),
+                page: f.page.clone(),
+                ..self.info.clone()
+            },
+            None => self.info.clone(),
+        }
     }
 }
 
@@ -339,10 +372,16 @@ impl Library {
         dirs.extend(old.iter().flat_map(|o| o.dirs.clone()));
         let change = new_id();
         let label = format!("{} {}", if old.is_some() { "Update" } else { "Install" }, job.info.name);
+        let mut info = job.info.clone();
+        // Fetched from the chosen repository, but still the same mod with its own listing.
+        if let Some(o) = old.as_ref().filter(|o| o.update_from.is_some()) {
+            (info.source, info.forge, info.repo, info.repo_url, info.page) =
+                (o.info.source.clone(), o.info.forge.clone(), o.info.repo.clone(), o.info.repo_url.clone(), o.info.page.clone());
+        }
         let mut record = Record {
             id: old.as_ref().map_or_else(|| change.clone(), |o| o.id.clone()),
             change: change.clone(),
-            info: job.info.clone(),
+            info,
             version: job.version,
             asset: job.asset,
             runner_dir: r.dir.clone(),
@@ -357,6 +396,10 @@ impl Library {
             seen_build: job.game_build,
             adopted: false,
             report: Some(job.report),
+            // A choice the user made stays; one Palm made because files had changed is settled by the update.
+            keep: old.as_ref().is_some_and(|o| o.keep && !o.self_built),
+            self_built: false,
+            update_from: old.as_ref().and_then(|o| o.update_from.clone()),
         };
         self.store.run(&change, &label, changes, progress, |steps| {
             for s in steps {
@@ -502,10 +545,57 @@ impl Library {
             seen_build: None,
             adopted: true,
             report: None,
+            keep: false,
+            self_built: false,
+            update_from: None,
         };
         records.push(rec.clone());
         self.save(&records)?;
         Ok(rec)
+    }
+
+    /// Change one record and save it.
+    fn edit(&self, id: &str, f: impl FnOnce(&mut Record) -> Result<()>) -> Result<Record> {
+        let mut records = self.load()?;
+        let rec = records.iter_mut().find(|r| r.id == id).context("This mod is no longer installed")?;
+        f(rec)?;
+        let out = rec.clone();
+        self.save(&records)?;
+        Ok(out)
+    }
+
+    /// "Keep this version". Turning it off also forgets that Palm found the files changed.
+    pub fn set_keep(&self, id: &str, keep: bool) -> Result<Record> {
+        self.edit(id, |r| {
+            r.keep = keep;
+            r.self_built &= keep;
+            Ok(())
+        })
+    }
+
+    /// Take updates from another repository, or from the mod's own listing again.
+    pub fn set_source(&self, id: &str, from: Option<ModInfo>) -> Result<Record> {
+        self.edit(id, |r| {
+            r.update_from = from;
+            Ok(())
+        })
+    }
+
+    /// Mods whose files changed since install are kept from now on, so no update replaces them unasked.
+    /// Returns their names.
+    pub fn note_changes(&self) -> Result<Vec<String>> {
+        let mut records = self.load()?;
+        let mut names = vec![];
+        for r in records.iter_mut().filter(|r| !r.self_built) {
+            if !r.changed().is_empty() {
+                (r.keep, r.self_built) = (true, true);
+                names.push(r.info.name.clone());
+            }
+        }
+        if !names.is_empty() {
+            self.save(&records)?;
+        }
+        Ok(names)
     }
 
     /// Note the game version mods are used with: for these mods, or for all that have none yet.
@@ -836,6 +926,36 @@ mod tests {
         fs::remove_file(c.files[0].backup.as_ref().unwrap()).unwrap();
         f.lib.uninstall(&c.id, true, &|_, _, _| {}).unwrap();
         assert_eq!(now(), "mod 5");
+    }
+
+    #[test]
+    fn a_changed_mod_is_kept_until_an_update_settles_it() {
+        let mut f = Fx::new();
+        let a = f.install("a", &[("mods/a.asi", "MZ1"), ("mods/a.ini", "d")]).unwrap();
+        fs::write(f.p("mods/a.ini"), "my settings").unwrap();
+        assert!(f.lib.note_changes().unwrap().is_empty(), "settings files are the user's anyway");
+        fs::write(f.p("mods/a.asi"), "MZ my own build").unwrap();
+        assert_eq!(f.lib.note_changes().unwrap(), ["a"]);
+        let r = &f.lib.load().unwrap()[0];
+        assert!(r.keep && r.self_built && r.changed() == [f.p("mods/a.asi")]);
+        let fork = ModInfo { source: "link".into(), forge: "github".into(), repo: "me/a".into(), ..Default::default() };
+        f.lib.set_source(&a.id, Some(fork)).unwrap();
+        let b = f.install("a", &[("mods/a.asi", "MZ2"), ("mods/a.ini", "d2")]).unwrap();
+        assert!(!b.keep && !b.self_built && b.changed().is_empty());
+        assert_eq!((b.update_from.as_ref().unwrap().repo.as_str(), b.source().repo.as_str(), b.info.repo.as_str()), ("me/a", "me/a", ""));
+        // A choice the user made outlives the update.
+        f.lib.set_keep(&a.id, true).unwrap();
+        assert!(f.install("a", &[("mods/a.asi", "MZ3")]).unwrap().keep);
+        assert!(!f.lib.set_keep(&a.id, false).unwrap().keep);
+    }
+
+    #[test]
+    fn records_from_an_earlier_palm_still_load() {
+        let old = r#"[{"id":"1","change":"1","info":{"uid":"a"},"version":"v1","asset":"a.zip","runnerDir":"C:\\r","installedAt":"","updatedAt":"",
+            "files":[{"path":"C:\\r\\mods\\a.asi","sha256":"x","slot":"native","backup":null}],"dirs":[],"framework":null,"manifestId":null,
+            "needs":[],"builds":null,"seenBuild":null,"adopted":false,"report":null}]"#;
+        let r: Vec<Record> = serde_json::from_str(old).unwrap();
+        assert!(!r[0].keep && !r[0].self_built && r[0].update_from.is_none());
     }
 
     #[test]

@@ -366,6 +366,7 @@ pub fn full(c: &Candidate, env: &Env) -> Report {
     }
     unreviewed(c.info, &mut out);
     files_overlap(c, r, env, &mut out);
+    kept(c, r, env, &mut out);
     libraries(plan, &mut out);
     frameworks(c, r, &mut out);
     builds(plan, env, &mut out);
@@ -511,6 +512,21 @@ fn files_overlap(c: &Candidate, r: &Runner, env: &Env, out: &mut Report) {
     }
     if !c.plan.files.is_empty() && out.findings.len() == before {
         out.add(Level::Pass, Basis::Checked, "No file conflicts", format!("None of its {} files clash with what is in your mod folders.", c.plan.files.len()));
+    }
+}
+
+/// An update never replaces the user's own version unasked: changed files, or "Keep this version".
+fn kept(c: &Candidate, r: &Runner, env: &Env, out: &mut Report) {
+    let Some(mine) = env.records.iter().find(|o| o.info.uid == c.info.uid && crate::runner::same_path(&o.runner_dir, &r.dir)) else { return };
+    let changed = mine.changed();
+    if !changed.is_empty() {
+        let f = out.add(Level::Warn, Basis::Checked, "Replaces your changed files", "These files differ from the version Palm installed, for example a translation or your own build.");
+        f.files = changed.iter().map(|p| p.display().to_string()).collect();
+        f.risk("The update puts the files from the source in their place.")
+            .advice("Palm backs them up first, so Settings, Backups can undo the update. To keep your version, cancel.");
+    } else if mine.keep {
+        out.add(Level::Warn, Basis::Checked, "You keep this version", "This mod is set to Keep this version, so Palm asks before it updates.")
+            .advice("Go on to update it anyway, or cancel to keep the version you have.");
     }
 }
 
@@ -919,6 +935,28 @@ mod tests {
         assert!(on.findings.iter().any(|f| f.detail.contains("two: F5")));
         fs::rename(dir.join("mods/two.asi"), dir.join("mods/two.asi.disabled")).unwrap();
         assert_eq!(look().verdict, Verdict::Green, "{:#?}", look().findings);
+    }
+
+    #[test]
+    fn an_update_asks_before_replacing_the_users_own_version() {
+        let (t, exe) = fixture();
+        let r = runner::inspect(&exe, None, None).unwrap();
+        let mut recs = two(exe.parent().unwrap(), &r, "", "");
+        let stage = t.path().join("s");
+        fs::create_dir_all(stage.join("mods")).unwrap();
+        fs::write(stage.join("mods/one.asi"), "MZ new").unwrap();
+        let plan = plan::build(&stage, &r, None, Place::Auto).unwrap();
+        let targets = library::targets(&r, &plan, None).unwrap();
+        let info = recs[0].info.clone();
+        let run = |recs: &[Record]| {
+            full(&Candidate { info: &info, plan: &plan, stage: &stage, targets: &targets, integrity: Integrity::Verified }, &Env::new(Some(&r), None, recs, &[]))
+        };
+        assert!(has(&run(&recs), Level::Warn, "Replaces your changed files"));
+        recs[0].files[0].sha256 = fsx::sha256_file(&recs[0].files[0].path).unwrap();
+        let same = run(&recs);
+        assert!(!has(&same, Level::Warn, "Replaces your changed") && !has(&same, Level::Warn, "You keep this version"));
+        recs[0].keep = true;
+        assert!(has(&run(&recs), Level::Warn, "You keep this version"));
     }
 
     #[test]

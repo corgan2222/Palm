@@ -207,12 +207,20 @@ export type Rec = {
   needs: string[];
   adopted: boolean;
   report: Report | null;
+  /** The user keeps this version: left out of "Update all", an update asks first. */
+  keep: boolean;
+  /** Palm found its files changed since install. */
+  selfBuilt: boolean;
+  /** Another repository updates come from, such as a fork. */
+  updateFrom: ModInfo | null;
 };
 export type Installed = { record: Rec; state: "on" | "off" | "partly" | "fixed" | "damaged"; health: Report; vodka: Word };
 export type Preview = { remove: string[]; restore: string[]; changed: string[]; missing: string[]; kept: string[]; dependents: string[] };
 export type Loose = { name: string; path: string; slot: Slot; enabled: boolean; size: number; shadowed: boolean; owner: string | null };
 export type Backup = { id: string; label: string; at: string; files: { target: string; copy: string }[]; record: unknown };
-export type Updates = { updates: Record<string, { tag: string; at: string | null }>; errors: string[] };
+export type Update = { tag: string; at: string | null; kept: boolean };
+/** `updates` waits for "Update all"; `kept` are hints for mods whose version the user keeps. */
+export type Updates = { updates: Record<string, Update>; errors: string[]; kept?: Record<string, Update> };
 export type From = { download: string } | { file: string } | { page: { uid: string; path: string } };
 /** An install that failed, or whose check found something worth asking about. */
 export type Problem = { at: string; uid: string; name: string; version: string | null; source: string; page: string; error: string | null; findings: Finding[] };
@@ -261,6 +269,9 @@ export const api = {
   uninstall: (id: string, removeChanged: boolean) => invoke<string[]>("uninstall", { id, removeChanged }),
   setEnabled: (id: string, on: boolean) => invoke<void>("set_enabled", { id, on }),
   checkUpdates: () => invoke<Updates>("check_updates"),
+  setKeep: (id: string, keep: boolean) => invoke<Rec>("set_keep", { id, keep }),
+  /** A GitHub link, or null for the mod's own listing. */
+  setSource: (id: string, link: string | null) => invoke<Rec>("set_source", { id, link }),
   modFiles: () => invoke<Loose[]>("mod_files"),
   toggleFile: (path: string, on: boolean) => invoke<void>("toggle_file", { path, on }),
   toggleVise: (on: boolean) => invoke<void>("toggle_vise", { on }),
