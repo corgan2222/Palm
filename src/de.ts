@@ -939,6 +939,21 @@ export const de: Record<string, string> = {
   "The sign-in was cancelled.": "Die Anmeldung wurde abgebrochen.",
   "Start the sign-in again.": "Starte die Anmeldung neu.",
   "Sign in with a token instead.": "Melde dich stattdessen mit einem Token an.",
+
+  // AI agents
+  "AI agents": "KI-Agenten",
+  "An AI assistant that supports the Model Context Protocol (MCP) can work with Palm: search mods, read their checks, see your installed mods and find out why an install failed.": "Ein KI-Assistent, der das Model Context Protocol (MCP) beherrscht, kann mit Palm arbeiten: Mods suchen, ihre Prüfungen lesen, deine installierten Mods sehen und herausfinden, warum eine Installation fehlgeschlagen ist.",
+  "AI agents may change mods": "KI-Agenten dürfen Mods ändern",
+  "Lets a connected agent install, update, switch and uninstall mods, with the same checks and backups as your own clicks. It can never install past a conflict. Reading works without this.": "Ein verbundener Agent darf dann Mods installieren, updaten, ein- und ausschalten und deinstallieren, mit denselben Prüfungen und Sicherungen wie bei deinen eigenen Klicks. Über einen Konflikt hinweg installiert er nie. Lesen geht auch ohne diesen Schalter.",
+  "Command": "Befehl",
+  "For an MCP client's settings": "Für die Einstellungen eines MCP-Clients",
+  "Paste this where your assistant lists its MCP servers, often a file named like mcp.json.": "Füg das dort ein, wo dein Assistent seine MCP-Server auflistet, oft in einer Datei wie mcp.json.",
+  "Scripts run the same tools with JSON output:": "Skripte nutzen dieselben Werkzeuge mit JSON-Ausgabe:",
+  "lists them,": "listet sie auf,",
+  "runs one.": "führt eines aus.",
+  "AI agents may not change mods right now. The user can allow it in Palm: Settings, AI agents, \"AI agents may change mods\". Reading works without it.": "KI-Agenten dürfen gerade keine Mods ändern. Erlauben lässt sich das in Palm unter Einstellungen, KI-Agenten, „KI-Agenten dürfen Mods ändern“. Lesen geht auch ohne.",
+  "Palm is busy changing mods. Try again in a moment.": "Palm ändert gerade Mods. Versuch es gleich noch einmal.",
+
 };
 
 /** Texts with variable parts that come from the app's core: the English pattern, then the German with $1, $2. */
