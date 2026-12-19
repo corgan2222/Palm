@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Copy, ExternalLink, FolderOpen } from "lucide-react";
-import { ago, api, day, versionText, pickFolder, pickLauncher, pickRunner, size, type Backup, type SaveCopy, type Settings } from "../api";
+import { ago, api, day, versionText, pickFolder, pickLauncher, pickRunner, size, type Backup, type GitHub, type SaveCopy, type Settings } from "../api";
 import { Button, Head, Link, Modal, Switch, Tabs, useStore } from "../ui";
 import { en, locale, t, tn, tr } from "../i18n";
 
@@ -38,6 +38,102 @@ const KEYS = [
 ];
 
 type Ask = { title: string; text: string; go: string; run: () => Promise<unknown> };
+
+const TOKEN_PAGE = "https://github.com/settings/personal-access-tokens/new";
+
+/** Optional: signed in, GitHub answers 5,000 requests an hour instead of 60. */
+function GitHubSignIn() {
+  const s = useStore();
+  const [gh, setGh] = useState<GitHub | null>(null);
+  const [token, setToken] = useState("");
+  const [code, setCode] = useState<{ userCode: string; uri: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => void api.github().then(setGh, () => {}), [s.tick]);
+  if (!gh) return null;
+  const signIn = async () => {
+    setBusy(true);
+    await s.attempt(async () => {
+      const g = await api.githubSignIn(token);
+      setGh(g);
+      setToken("");
+      s.toast(t("Signed in to GitHub as {login}", { login: g.login ?? "" }));
+    });
+    setBusy(false);
+  };
+  const device = async () => {
+    await s.attempt(async () => {
+      const c = await api.githubDeviceStart();
+      setCode(c);
+      await api.openUrl(c.uri);
+      const g = await api.githubDeviceWait();
+      setGh(g);
+      s.toast(t("Signed in to GitHub as {login}", { login: g.login ?? "" }));
+    });
+    setCode(null);
+  };
+  return (
+    <>
+      <Line
+        name={t("GitHub sign-in")}
+        text={
+          <>
+            {gh.login
+              ? t("Signed in as {login}. GitHub now allows 5,000 requests an hour instead of 60.", { login: gh.login })
+              : t("Optional. GitHub allows Palm 60 requests an hour without it, 5,000 with it. Palm only reads public data.")}{" "}
+            {t("The token is kept in the Windows Credential Manager, not in Palm's settings.")}
+            {gh.dropped && <span className="bad-text"> {tr("GitHub no longer accepts your sign-in, so Palm signed you out. Sign in again in Settings, Mod sources.")}</span>}
+          </>
+        }
+      >
+        {gh.login ? (
+          <Button onClick={() => void s.attempt(async () => setGh(await api.githubSignOut()), t("Signed out of GitHub"))}>{t("Sign out")}</Button>
+        ) : (
+          gh.device &&
+          !code && (
+            <Button kind="main" icon={<ExternalLink size={15} />} onClick={() => void device()}>
+              {t("Sign in with GitHub")}
+            </Button>
+          )
+        )}
+      </Line>
+      {code && (
+        <Line name={t("Enter this code on GitHub")} text={t("GitHub's page opened in your browser. Palm signs in by itself once you have entered the code there.")}>
+          <kbd className="code">{code.userCode}</kbd>
+          <Button icon={<Copy size={15} />} onClick={() => void s.attempt(() => navigator.clipboard.writeText(code.userCode), t("Copied"))}>
+            {t("Copy")}
+          </Button>
+          <Button kind="quiet" onClick={() => void api.githubDeviceCancel()}>
+            {t("Cancel")}
+          </Button>
+        </Line>
+      )}
+      {!gh.login && !code && (
+        <Line
+          name={t("Sign in with a token")}
+          text={
+            <>
+              {t("A token without any permission is enough.")} <Link url={TOKEN_PAGE}>{t("Create one on GitHub")}</Link>
+            </>
+          }
+        >
+          <input
+            type="password"
+            value={token}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={t("Paste the token")}
+            aria-label={t("GitHub token")}
+            onChange={(e) => setToken(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && token.trim() && void signIn()}
+          />
+          <Button busy={busy} disabled={!token.trim()} onClick={() => void signIn()}>
+            {t("Sign in")}
+          </Button>
+        </Line>
+      )}
+    </>
+  );
+}
 
 export function SettingsPage() {
   const s = useStore();
@@ -187,6 +283,7 @@ export function SettingsPage() {
               </Line>
             );
           })}
+          <GitHubSignIn />
           <Line name={t("Saved listings and pictures")} text={t("Palm keeps these so it asks each site as little as possible.")}>
             <Button onClick={() => void s.attempt(api.clearCache, t("Cleared"))}>{t("Clear")}</Button>
           </Line>

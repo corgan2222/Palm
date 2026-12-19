@@ -1190,6 +1190,13 @@ h2 + .mods {
 .set > div:first-child > * {
   display: block;
 }
+/* A code to type or copy elsewhere, such as GitHub's sign-in code. */
+kbd.code {
+  padding: 4px 10px;
+  color: var(--ink);
+  font: 600 18px/24px "Barlow Condensed";
+  letter-spacing: 0.12em;
+}
 
 /* Dialogs, messages, first run */
 dialog {

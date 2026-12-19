@@ -210,6 +210,8 @@ export type Loose = { name: string; path: string; slot: Slot; enabled: boolean; 
 export type Backup = { id: string; label: string; at: string; files: { target: string; copy: string }[]; record: unknown };
 export type Updates = { updates: Record<string, { tag: string; at: string | null }>; errors: string[] };
 export type From = { download: string } | { file: string } | { page: { uid: string; path: string } };
+/** The GitHub sign-in; the token itself never reaches the interface. */
+export type GitHub = { login: string | null; device: boolean; dropped: boolean };
 
 export const api = {
   boot: () => invoke<Boot>("boot"),
@@ -278,6 +280,12 @@ export const api = {
   readOptions: (id: string, path: string) => invoke<string>("options_read", { id, path }),
   writeOptions: (id: string, path: string, was: string, now: string) => invoke<void>("options_write", { id, path, was, now }),
   browserFiles: (uid: string, since: number) => invoke<NewFile[]>("browser_files", { uid, since }),
+  github: () => invoke<GitHub>("github_state"),
+  githubSignIn: (token: string) => invoke<GitHub>("github_sign_in", { token }),
+  githubSignOut: () => invoke<GitHub>("github_sign_out"),
+  githubDeviceStart: () => invoke<{ userCode: string; uri: string }>("github_device_start"),
+  githubDeviceWait: () => invoke<GitHub>("github_device_wait"),
+  githubDeviceCancel: () => invoke<void>("github_device_cancel"),
 };
 
 export const pickFolder = (title: string) => open({ directory: true, title }) as Promise<string | null>;
