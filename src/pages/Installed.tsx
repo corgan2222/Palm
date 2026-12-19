@@ -587,7 +587,7 @@ function Base({ f }: { f: Foundation }) {
   };
   const state = !f.present
     ? f.id === "vicehook" && f.viaVise
-      ? t("Not installed by itself. VISE brings its own copy, so mods that need ViceHook still load.")
+      ? t("Not installed by itself. VISE brings a ViceHook bridge, so mods that need ViceHook still load.")
       : t("Not installed")
     : [f.version ?? t("version unknown"), rec ? t("installed by Palm") : t("installed by hand")].join(" · ");
   return (
@@ -597,6 +597,7 @@ function Base({ f }: { f: Foundation }) {
           <b>{f.name}</b>
           <small>{state}</small>
           <small>{needed ? t("Needed by: {list}", { list: f.neededBy.join(", ") }) : t("No installed mod names it as needed.")}</small>
+          {f.id === "vicehook" && f.present && f.enabled && f.viaVise && <small>{t("Runs side by side with VISE: VISE notices this ViceHook and leaves its own bridge out.")}</small>}
         </div>
         {update && f.present && (
           <Button kind="main" icon={<Download size={15} />} disabled={running || !!s.jobs[f.uid]} onClick={() => s.install({ key: f.uid, name: f.name })}>
@@ -662,9 +663,7 @@ const folderOf = (p: string) => p.replace(/[\\/][^\\/]+$/, "").replace(/^.*[\\/]
 export function Places({ list }: { list: Spot[] }) {
   const s = useStore();
   const [busy, setBusy] = useState(false);
-  const [choose, setChoose] = useState<string | null>(null);
   const run = async (f: () => Promise<unknown>, done: string) => {
-    setChoose(null);
     setBusy(true);
     await s.attempt(f, done);
     await s.reload();
@@ -680,8 +679,6 @@ export function Places({ list }: { list: Spot[] }) {
         return <Button disabled={stop} onClick={() => void run(() => api.moveFile(fix.path), t("Moved"))}>{t("Move to {folder}", { folder: folderOf(fix.to) })}</Button>;
       case "get":
         return <Button kind="main" disabled={stop || !!s.jobs[fix.uid]} onClick={() => s.install({ key: fix.uid, name: fix.name })}>{t("Get {name}", { name: fix.name })}</Button>;
-      case "hosts":
-        return <Button disabled={stop} onClick={() => setChoose(fix.hook)}>{t("Choose one")}</Button>;
     }
   };
   return (
@@ -703,16 +700,6 @@ export function Places({ list }: { list: Spot[] }) {
           </li>
         ))}
       </ul>
-      {choose && (
-        <Modal title={t("Which ViceHook should load?")} onClose={() => setChoose(null)}>
-          <p>{t("Only one ViceHook should be active. Either keeps working mods that need ViceHook.")}</p>
-          <div className="row">
-            <Button onClick={() => void run(() => api.toggleFile(choose, false), t("The ViceHook in mods is off"))}>{t("Use the one VISE brings")}</Button>
-            <Button onClick={() => void run(() => api.toggleVise(false), t("VISE is off"))}>{t("Use ViceHook alone and turn VISE off")}</Button>
-          </div>
-          <p className="soft">{t("Turning VISE off also stops its plugins and scripts. You can switch either back on at the top of Your mods.")}</p>
-        </Modal>
-      )}
     </section>
   );
 }

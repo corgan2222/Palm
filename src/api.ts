@@ -237,11 +237,11 @@ export type Foundation = {
 };
 /** A finding of the folder check, with the one way out Palm offers. */
 export type Spot = {
-  kind: "twice" | "nowhere" | "hosts";
+  kind: "twice" | "nowhere";
   title: string;
   detail: string;
   files: string[];
-  fix: { action: "park"; path: string } | { action: "move"; path: string; to: string } | { action: "get"; uid: string; name: string } | { action: "hosts"; hook: string };
+  fix: { action: "park"; path: string } | { action: "move"; path: string; to: string } | { action: "get"; uid: string; name: string };
 };
 export type Installed = { record: Rec; state: "on" | "off" | "partly" | "fixed" | "damaged"; health: Report; vodka: Word };
 export type Preview = { remove: string[]; restore: string[]; changed: string[]; missing: string[]; kept: string[]; dependents: string[] };

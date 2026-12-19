@@ -77,7 +77,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "folder_check",
-        about: "Palm's standing check of the runner's folders: a file that loads twice (mods and plugins), one that lies where nothing loads it (plugins or scripts without VISE), and two ViceHooks active at once. Each finding names the fix Palm offers.",
+        about: "Palm's standing check of the runner's folders: a file that loads twice (mods and plugins), and one that lies where nothing loads it (plugins or scripts without VISE). Each finding names the fix Palm offers.",
         args: NONE,
         change: false,
         run: |s, _| Box::pin(async move { Ok(json!(app::place_check_now(s)?)) }),

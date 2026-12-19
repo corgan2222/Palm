@@ -16,7 +16,7 @@ const FAQ: [question: string, answer: string][] = [
   ],
   [
     en("I started with one loader, added the other, and now something stopped working. Why?"),
-    en("VISE brings its own copy of ViceHook. If ViceHook is also in mods, two ViceHooks are active and mods attach to either one, which often ends in a crash. Palm checks your folders all the time and shows \"Two loaders for the same files\" with a button to choose which one stays on. It also shows files that lie where nothing loads them, such as plugins without VISE, and offers to move them or to get VISE."),
+    en("The two are built to run side by side. VISE brings a small ViceHook bridge, so that mods written for ViceHook load even without it. If the real ViceHook is in mods, VISE notices it when the game starts, leaves its bridge out and works with the real one. What does go wrong is the same plugin in two folders, or a file that lies where nothing loads it, such as a plugin in plugins without VISE. Palm checks your folders all the time and shows both under Your folders, each with a button that fixes it."),
   ],
   [
     en("What does \"installed by hand\" mean, and what does Manage do?"),

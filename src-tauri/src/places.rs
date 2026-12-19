@@ -8,8 +8,8 @@
 //! | `plugins\*.asi`  | VISE                                                          |
 //! | `scripts\*.luau` | VISE, through its `vise-luau.asi`                             |
 //!
-//! From that follow three findings, each with one way out: the same file loads twice, a file
-//! lies where nothing loads it, and two ViceHooks are active at once.
+//! From that follow two findings, each with one way out: the same file loads twice, and a file
+//! lies where nothing loads it. VISE and ViceHook side by side is fine.
 
 use std::{
     fs,
@@ -29,14 +29,12 @@ pub enum Fix {
     Move { path: PathBuf, to: PathBuf },
     /// Install the loader that would pick it up.
     Get { uid: String, name: String },
-    /// Choose between VISE's ViceHook and the one in the mods folder.
-    Hosts { hook: PathBuf },
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Spot {
-    /// `twice`, `nowhere` or `hosts`.
+    /// `twice` or `nowhere`.
     pub kind: &'static str,
     pub title: String,
     pub detail: String,
@@ -122,18 +120,9 @@ pub fn check(r: &Runner, records: &[Record]) -> Vec<Spot> {
         });
     }
 
-    // ViceHook in the mods folder and VISE's own copy, both active.
-    if vise_on && r.vise.as_ref().is_some_and(|v| v.has_vicehook)
-        && let Some(hook) = native.iter().find(|p| name(p) == "vicehook.dll")
-    {
-        out.push(Spot {
-            kind: "hosts",
-            title: "Two loaders for the same files".into(),
-            detail: "ViceHook in mods and the ViceHook that VISE brings are both active. Mods may attach to either one, which often ends in a crash.".into(),
-            files: vec![hook.clone(), r.dir.join("ViceHook.dll")],
-            fix: Fix::Hosts { hook: hook.clone() },
-        });
-    }
+    // ViceHook in mods beside VISE is no finding: VISE's own ViceHook.dll is a bridge that it leaves out
+    // when a ViceHook is already loaded ("external ViceHook.dll already loaded; skipping VISE bridge
+    // preload" in vise.log), so the two run side by side.
     out
 }
 
@@ -174,14 +163,10 @@ mod tests {
     }
 
     #[test]
-    fn two_vicehooks_at_once_ask_for_a_choice() {
+    fn vicehook_beside_vise_is_fine() {
         let (_t, exe) = fixture();
         let dir = exe.parent().unwrap();
-        assert!(spots(&exe).is_empty(), "VISE alone is fine");
         fs::write(dir.join("mods/ViceHook.dll"), "MZ").unwrap();
-        let s = spots(&exe);
-        assert_eq!((s.len(), s[0].kind), (1, "hosts"));
-        fs::rename(dir.join("mods/ViceHook.dll"), dir.join("mods/ViceHook.dll.disabled")).unwrap();
-        assert!(spots(&exe).is_empty());
+        assert!(spots(&exe).is_empty(), "VISE leaves its bridge out when ViceHook is there");
     }
 }
