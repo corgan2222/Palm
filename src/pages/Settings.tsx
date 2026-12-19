@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Copy, FolderOpen } from "lucide-react";
+import { Copy, ExternalLink, FolderOpen } from "lucide-react";
 import { ago, api, day, versionText, pickFolder, pickLauncher, pickRunner, size, type Backup, type SaveCopy, type Settings } from "../api";
 import { Button, Head, Link, Modal, Switch, Tabs, useStore } from "../ui";
 import { en, locale, t, tn, tr } from "../i18n";
@@ -385,6 +385,16 @@ export function SettingsPage() {
             </Button>
             <Switch on={set.autoUpdate} label={t("Update Palm automatically")} onChange={(v) => void save({ autoUpdate: v })} />
           </Line>
+          {s.boot.repo && (
+            <Line name={t("Source code")} text={<span className="path">{s.boot.repo}</span>}>
+              <Button icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(s.boot.repo))}>
+                {t("Source code")}
+              </Button>
+              <Button icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(`${s.boot.repo}/issues`))}>
+                {t("Report a problem")}
+              </Button>
+            </Line>
+          )}
           <Line name={t("Log and diagnostics")} text={t("For reporting a problem. Your user folder name is left out of the diagnostics text.")}>
             <Button onClick={() => void api.log().then(setLog)}>{t("View log")}</Button>
             <Button
