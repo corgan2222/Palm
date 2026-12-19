@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronDown, Copy, Download, ExternalLink, FolderOpen, Package, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, X } from "lucide-react";
-import { api, CATEGORIES, day, pickMod, size, VISE, type Installed, type Loose, type ModSets, type Preview } from "../api";
+import { Check, ChevronDown, Copy, Download, ExternalLink, FolderOpen, Info, Package, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { api, CATEGORIES, day, pickMod, size, VISE, type Installed, type Loose, type ModSets, type Preview, type Release } from "../api";
 import { Art, Button, Category, Empty, Findings, gameMoved, Get, Head, Modal, Switch, Tabs, useStore, verdictText, VodkaTag } from "../ui";
+import { Text } from "./Details";
 import { Share } from "./Share";
 import { Transfer } from "./Transfer";
 import { en, t, tn, tr } from "../i18n";
@@ -9,6 +10,71 @@ import { en, t, tn, tr } from "../i18n";
 const STATE = { on: en("On"), off: en("Off"), partly: en("Partly on"), fixed: en("Always on"), damaged: en("Files missing") };
 const NEEDS: Record<string, string> = { vise: "VISE", vicehook: "ViceHook", "scripthook-vi": "ScriptHook VI" };
 const base = (p: string) => p.replace(/^.*[\\/]/, "");
+const bare = (v: string | null) => (v ?? "").replace(/^v/i, "");
+
+/** What the waiting update brings: the notes of every version newer than the installed one. */
+function WhatsNew({ mod }: { mod: Installed }) {
+  const s = useStore();
+  const r = mod.record;
+  const to = s.updates?.updates[r.id];
+  const [open, setOpen] = useState(false);
+  const [rels, setRels] = useState<Release[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (open) api.releases(r.info.uid).then(setRels, (e) => setError(String(e)));
+  }, [open, r.info.uid]);
+  if (!to) return null;
+  const first = Math.max(0, rels?.findIndex((x) => bare(x.tag) === bare(to.tag)) ?? 0);
+  const have = rels?.findIndex((x) => bare(x.tag) === bare(r.version)) ?? -1;
+  // Up to the installed version; when that one is not listed, the new version alone.
+  const news = rels?.slice(first, have > first ? have : first + 1) ?? [];
+  const title = t("What is new in {version}", { version: to.tag });
+  return (
+    <>
+      <button type="button" className="icon box" aria-label={title} title={title} onClick={() => setOpen(true)}>
+        <Info size={18} />
+      </button>
+      {open && (
+        <Modal
+          wide
+          title={`${r.info.name}: ${title}`}
+          onClose={() => setOpen(false)}
+          foot={
+            <Button
+              kind="main"
+              disabled={!!s.jobs[r.info.uid]}
+              onClick={() => {
+                setOpen(false);
+                s.install({ key: r.info.uid, name: r.info.name });
+              }}
+            >
+              {t("Update")}
+            </Button>
+          }
+        >
+          <p className="soft">{t("You have {version}.", { version: r.version ?? t("an unknown version") })}</p>
+          {error ? (
+            <p className="bad-text">{error}</p>
+          ) : !rels ? (
+            <p className="soft">{t("Looking up versions.")}</p>
+          ) : !news.length ? (
+            <p className="soft">{t("The source lists no notes for this version.")}</p>
+          ) : (
+            news.map((x) => (
+              <section key={x.tag}>
+                <h2>
+                  {x.tag} {x.at && <small className="soft">{day(x.at)}</small>}
+                </h2>
+                {x.notes ? <Text body={x.notes} mod={r.info} /> : <p className="soft">{t("The source lists no notes for this version.")}</p>}
+              </section>
+            ))
+          )}
+        </Modal>
+      )}
+    </>
+  );
+}
+
 const files = (n: number) => tn(n, "1 file", "{n} files");
 function Remove({ mod, onClose }: { mod: Installed; onClose: () => void }) {
   const s = useStore();
@@ -300,6 +366,7 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
             {verdictText(health)}
           </button>
         )}
+        <WhatsNew mod={mod} />
         {(s.updates?.updates[r.id] || s.jobs[r.info.uid]) && <Get mod={r.info} />}
         {!vise && (state === "fixed" || state === "damaged" || state === "partly") && <small>{t(STATE[state])}</small>}
         {(vise || (state !== "fixed" && state !== "damaged")) && (
