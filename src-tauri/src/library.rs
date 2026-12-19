@@ -511,42 +511,44 @@ impl Library {
         Ok(())
     }
 
-    /// Start tracking a file that was already in a mod folder.
-    pub fn adopt(&self, r: &Runner, found: &FoundMod, info: ModInfo) -> Result<Record> {
+    /// Start tracking files that were already in the mod folders, as one mod. `version` is known when
+    /// their checksums match a release; `keep` is set for a changed or self-built copy.
+    pub fn adopt(&self, r: &Runner, found: &[FoundMod], info: ModInfo, version: Option<String>, keep: bool) -> Result<Record> {
         let mut records = self.load()?;
-        ensure!(!records.iter().any(|x| x.owns(&found.path)), "Palm already tracks this file");
+        ensure!(!found.is_empty(), "Choose a file first");
+        for f in found {
+            ensure!(!records.iter().any(|x| x.owns(&f.path)), "Palm already tracks {}", f.name);
+        }
         ensure!(
             !records.iter().any(|x| x.info.uid == info.uid && x.runner_dir == r.dir),
             "{} is already in your installed list",
             info.name
         );
+        let files = found
+            .iter()
+            .map(|f| Ok(RecFile { path: runner::toggled_path(&f.path, f.slot, true)?, sha256: fsx::sha256_file(&f.path)?, slot: Some(f.slot), backup: None, game: false }))
+            .collect::<Result<Vec<_>>>()?;
         let id = new_id();
         let rec = Record {
             change: id.clone(),
             id,
             info,
-            version: None,
-            asset: found.name.clone(),
+            version,
+            asset: found[0].name.clone(),
             runner_dir: r.dir.clone(),
             installed_at: now(),
             updated_at: now(),
-            files: vec![RecFile {
-                path: runner::toggled_path(&found.path, found.slot, true)?,
-                sha256: fsx::sha256_file(&found.path)?,
-                slot: Some(found.slot),
-                backup: None,
-                game: false,
-            }],
+            files,
             dirs: vec![],
             framework: None,
             manifest_id: None,
-            needs: if found.slot == Slot::Native { vec![] } else { vec!["vise".into()] },
+            needs: if found.iter().all(|f| f.slot == Slot::Native) { vec![] } else { vec!["vise".into()] },
             builds: None,
             seen_build: None,
             adopted: true,
             report: None,
-            keep: false,
-            self_built: false,
+            keep,
+            self_built: keep,
             update_from: None,
         };
         records.push(rec.clone());
@@ -856,11 +858,24 @@ mod tests {
         let r = f.runner();
         let found = runner::scan(&r).into_iter().find(|m| m.name == "radio.asi").unwrap();
         let info = ModInfo { uid: "local:radio.asi".into(), name: "radio".into(), ..Default::default() };
-        let rec = f.lib.adopt(&r, &found, info).unwrap();
+        let rec = f.lib.adopt(&r, &[found], info, None, false).unwrap();
         f.lib.uninstall(&rec.id, false, &|_, _, _| {}).unwrap();
         assert!(!f.p("mods/radio.asi").exists());
         let set = f.lib.store.sets().remove(0);
         assert_eq!(fs::read_to_string(&set.files[0].copy).unwrap(), "MZ radio");
+    }
+
+    #[test]
+    fn several_files_by_hand_become_one_mod_kept_at_its_version_when_changed() {
+        let f = Fx::new();
+        fs::write(f.p("scripts/c.luau"), "x").unwrap();
+        fs::write(f.p("scripts/c_import.luau"), "y").unwrap();
+        let r = f.runner();
+        let found: Vec<FoundMod> = runner::scan(&r).into_iter().filter(|m| m.name.starts_with("c")).collect();
+        let info = ModInfo { uid: "github:a/c".into(), name: "C".into(), ..Default::default() };
+        let rec = f.lib.adopt(&r, &found, info.clone(), None, true).unwrap();
+        assert_eq!((rec.files.len(), rec.keep, rec.self_built, rec.needs.as_slice()), (2, true, true, ["vise".to_string()].as_slice()));
+        assert!(f.lib.adopt(&r, &found, info, None, false).is_err(), "already managed");
     }
 
     #[test]

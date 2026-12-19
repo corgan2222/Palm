@@ -43,6 +43,8 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 
 **Foundations:** VISE and ViceHook are not mods but the loaders mods run on. Your mods shows them at the top, with their version, updates and the mods that need them, whether Palm installed them or you did. Their files no longer count as added by hand. Turning one off first names the mods that stop working, and installing a mod that needs one offers to bring it along.
 
+**Installed by hand:** Palm recognises mod files it finds but did not put there, by file name, confirmed by checksum. Such a file shows as "Leonida-Map-Tracker, installed by hand" with a button "Manage". When the checksum matches a release, Palm knows the version and offers updates once it manages the mod; when it does not, the mod reads "changed or self-built" and is kept at its version. Palm ships the names of known files and learns the names of every mod it installs. It never takes a file over by itself.
+
 **Keep this version** takes a mod out of "Update all". A new version then shows only as a hint, and updating asks first. Palm turns it on by itself when a mod's files changed since install, such as a translation or your own build, so an update never replaces them unasked. **Change source** lets updates come from another GitHub repository, for example a fork.
 
 **Mods that must be downloaded by hand:** after you open the mod's page from Palm, it watches your Downloads folder while that window is open. It installs the file by itself when the file clearly belongs to that mod, and otherwise asks first.
@@ -146,6 +148,7 @@ src-tauri/src/
   policy.rs      what Palm declines to list or install
   library.rs     install, update, uninstall, switch, undo, records
   foundation.rs  VISE and ViceHook as packages, with the mods that need them
+  known.rs       recognises files put there by hand; sources/known_files.json
   txn.rs         journal, backups, crash recovery
   play.rs        finds and starts the launcher
   sets.rs        mod sets, all mods off and back on

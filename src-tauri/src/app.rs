@@ -20,6 +20,7 @@ use crate::{
     defender,
     detect, downloads::{self, Downloads, Item},
     fsx,
+    known,
     library::{self, Install, Library, Preview, Record},
     net::Net,
     plan::{self, Place, Plan},
@@ -1013,6 +1014,10 @@ impl App {
         )?;
         s.drop_stage(token);
         say(&s.data, &format!("Installed {} {} ({} files)", rec.info.name, rec.version.as_deref().unwrap_or(""), rec.files.len()));
+        // So these files are recognised later, for example in another runner or after a reinstall by hand.
+        if let Err(e) = known::learn(&s.data, &rec) {
+            say(&s.data, &format!("Could not note the installed file names: {e:#}"));
+        }
         if let Some(id) = download.filter(|_| s.settings().delete_after_install)
             && let Ok(i) = s.downloads.get(&id)
         {
@@ -1158,7 +1163,7 @@ pub(crate) async fn updates_now(s: &App) -> Result<Updates> {
     }
     // VISE or ViceHook put there by hand still has a version to compare.
     if let Ok(Some(r)) = s.runner() {
-        for f in foundation::list(&r, &s.library.load()?).into_iter().filter(|f| f.present && f.record.is_none()) {
+        for f in s.bases(&r, &s.library.load()?).into_iter().filter(|f| f.present && f.record.is_none()) {
             let Some(have) = f.version.clone() else { continue };
             match newer(s, &s.find(f.uid)?, f.uid, &have, false).await {
                 Ok(Some(u)) => {
@@ -1235,7 +1240,9 @@ pub struct Loose {
     #[serde(flatten)]
     found: FoundMod,
     /// The installed mod or the foundation (VISE, ViceHook) it belongs to, when Palm knows.
-    owner: Option<String>,
+    pub(crate) owner: Option<String>,
+    /// The mod a file nobody manages belongs to, recognised by its name and checksum.
+    known: Option<known::Hit>,
 }
 
 #[tauri::command(async)]
@@ -1245,21 +1252,36 @@ fn mod_files(s: Tauri<App>) -> Res<Vec<Loose>> {
 
 pub(crate) fn mod_files_now(s: &App) -> Result<Vec<Loose>> {
     s.with_env(|env| {
-        let base = env.runner.map(|r| foundation::list(r, env.records)).unwrap_or_default();
+        let base = env.runner.map(|r| s.bases(r, env.records)).unwrap_or_default();
+        let table = known::load(&s.data);
         Ok(env
             .found
             .iter()
-            .map(|f| Loose {
-                found: f.clone(),
-                owner: env
+            .map(|f| {
+                let owner = env
                     .records
                     .iter()
                     .find(|r| r.owns(&f.path))
                     .map(|r| r.info.name.clone())
-                    .or_else(|| foundation::owner(&f.path, &base).map(|b| b.name.to_string())),
+                    .or_else(|| foundation::owner(&f.path, &base).map(|b| b.name.to_string()));
+                let known = if owner.is_none() { known::recognise(&f.path, &f.name, &table) } else { None };
+                Loose { found: f.clone(), owner, known }
             })
             .collect())
     })
+}
+
+impl App {
+    /// VISE and ViceHook here. A ViceHook put there by hand gets its version from its checksum, when Palm knows it.
+    pub(crate) fn bases(&self, r: &Runner, records: &[Record]) -> Vec<foundation::Foundation> {
+        let mut all = foundation::list(r, records);
+        let table = known::load(&self.data);
+        for f in all.iter_mut().filter(|f| f.version.is_none() && f.record.is_none()) {
+            let on = f.files.iter().find(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("vicehook.dll")));
+            f.version = on.and_then(|p| known::recognise(p, "ViceHook.dll", &table)).filter(|h| h.exact && h.uid == f.uid).and_then(|h| h.version);
+        }
+        all
+    }
 }
 
 /// VISE and ViceHook in the current runner, with their files and the mods that need them.
@@ -1270,7 +1292,7 @@ fn foundations(s: Tauri<App>) -> Res<Vec<foundation::Foundation>> {
 
 pub(crate) fn foundations_now(s: &App) -> Result<Vec<foundation::Foundation>> {
     let Some(r) = s.runner()? else { return Ok(vec![]) };
-    Ok(foundation::list(&r, &s.library.load()?))
+    Ok(s.bases(&r, &s.library.load()?))
 }
 
 fn scanned(r: &Runner, path: &Path) -> Result<FoundMod> {
@@ -1291,22 +1313,46 @@ async fn toggle_vise(app: AppHandle, on: bool) -> Res<()> {
     work(app, "Switching VISE", move |s| runner::toggle_vise(&s.idle_runner()?, on)).await
 }
 
+/// Manage files that were put there by hand, as one mod. Only ever on the user's click.
 #[tauri::command]
-async fn adopt(app: AppHandle, path: PathBuf) -> Res<Record> {
-    work(app, "Adding to your list", move |s| {
-        let r = s.runner()?.context("Set your Vodka folder first")?;
-        let f = scanned(&r, &path)?;
-        let stem = f.name.split('.').next().unwrap_or(&f.name).to_string();
-        let info = ModInfo {
-            uid: format!("file:{}", f.name.to_lowercase()),
-            source: "file".into(),
-            name: stem.replace(['_', '-'], " "),
-            category: "unsorted".into(),
-            ..Default::default()
+async fn adopt(app: AppHandle, paths: Vec<PathBuf>) -> Res<Record> {
+    work(app, "Adding to your list", move |s| s.adopt_now(&paths)).await
+}
+
+impl App {
+    /// A recognised mod is managed under its listing, with its version when the checksums match a
+    /// release, and kept at its version when they do not. Anything else becomes a mod of its own.
+    pub(crate) fn adopt_now(&self, paths: &[PathBuf]) -> Result<Record> {
+        let r = self.runner()?.context("Set your Vodka folder first")?;
+        let found = paths.iter().map(|p| scanned(&r, p)).collect::<Result<Vec<_>>>()?;
+        let first = found.first().context("Choose a file first")?;
+        let table = known::load(&self.data);
+        let hits: Vec<Option<known::Hit>> = found.iter().map(|f| known::recognise(&f.path, &f.name, &table)).collect();
+        let one = hits[0].clone().filter(|h| hits.iter().all(|x| x.as_ref().is_some_and(|x| x.uid == h.uid)));
+        let rec = match one {
+            Some(h) => {
+                let mut info = self.find(&h.uid).unwrap_or_else(|_| known::info(&h));
+                if info.name.is_empty() {
+                    info.name = h.name.clone();
+                }
+                let exact = hits.iter().all(|x| x.as_ref().is_some_and(|x| x.exact && x.version == h.version));
+                self.library.adopt(&r, &found, info, h.version.filter(|_| exact), !exact)?
+            }
+            None => {
+                let stem = first.name.split('.').next().unwrap_or(&first.name).to_string();
+                let info = ModInfo {
+                    uid: format!("file:{}", first.name.to_lowercase()),
+                    source: "file".into(),
+                    name: stem.replace(['_', '-'], " "),
+                    category: "unsorted".into(),
+                    ..Default::default()
+                };
+                self.library.adopt(&r, &found, info, None, false)?
+            }
         };
-        s.library.adopt(&r, &f, info)
-    })
-    .await
+        say(&self.data, &format!("Now managing {} ({} files), version {}", rec.info.name, rec.files.len(), rec.version.as_deref().unwrap_or("unknown")));
+        Ok(rec)
+    }
 }
 
 /// Palm's own releases, newest first, with their notes.

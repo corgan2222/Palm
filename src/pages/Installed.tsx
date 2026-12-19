@@ -610,7 +610,7 @@ function Base({ f }: { f: Foundation }) {
   );
 }
 
-/** Mods in Vodka's folders that Palm did not put there. */
+/** Mods in Vodka's folders that Palm did not put there. Files recognised as the same mod form one row. */
 function ByHand({ list }: { list: Loose[] }) {
   const s = useStore();
   const [busy, setBusy] = useState(false);
@@ -622,33 +622,45 @@ function ByHand({ list }: { list: Loose[] }) {
   };
   if (!list.length) return null;
   const stop = busy || s.boot.runner?.running;
+  const by = new Map<string, Loose[]>();
+  for (const f of list) by.set(f.known?.uid ?? f.path, [...(by.get(f.known?.uid ?? f.path) ?? []), f]);
+  const groups = [...by.values()];
   return (
     <section>
       <h2>{t("Added by hand")}</h2>
       <p className="soft">{t("Already in your {name} folder. Manage one to check and uninstall it with Palm.", { name: s.boot.runner?.name ?? "Vodka" })}</p>
       <ul className="mods tight">
-        {list.map((f) => (
-          <li key={f.path} className={`mod ${f.enabled ? "" : "dim"}`}>
-            <div className="line">
-              <div className="who">
-                <b className="path">{f.name}</b>
-                <small>
-                  {size(f.size)}
-                  {f.shadowed ? `. ${t("Skipped, because another file has the same name")}` : ""}
-                </small>
+        {groups.map((g) => {
+          const [f] = g;
+          const k = f.known;
+          const on = g.some((x) => x.enabled);
+          const about = k && (k.exact ? (k.version ? t("Version {version}. Manage it to get updates.", { version: k.version }) : t("Matches a release Palm knows.")) : t("Changed or self-built: it matches no release Palm knows. Managing it keeps this version."));
+          return (
+            <li key={f.path} className={`mod ${on ? "" : "dim"}`}>
+              <div className="line">
+                <div className="who">
+                  <b className={k ? "" : "path"}>{k ? t("{name}, installed by hand", { name: k.name }) : f.name}</b>
+                  <small>
+                    {[about, k && g.map((x) => x.name).join(", "), size(g.reduce((n, x) => n + x.size, 0)), g.some((x) => x.shadowed) && t("Skipped, because another file has the same name")]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </small>
+                </div>
+                <Button kind={k ? "main" : "quiet"} disabled={stop} onClick={() => void run(() => api.adopt(g.map((x) => x.path)), t("Palm now manages it"))}>
+                  {t("Manage")}
+                </Button>
+                <Switch
+                  on={on}
+                  disabled={stop}
+                  label={on ? t("Turn off {name}", { name: k?.name ?? f.name }) : t("Turn on {name}", { name: k?.name ?? f.name })}
+                  onChange={(v) => void run(async () => {
+                    for (const x of g.filter((x) => x.enabled !== v)) await api.toggleFile(x.path, v);
+                  })}
+                />
               </div>
-              <Button kind="quiet" disabled={stop} onClick={() => void run(() => api.adopt(f.path), t("Palm now manages it"))}>
-                {t("Manage")}
-              </Button>
-              <Switch
-                on={f.enabled}
-                disabled={stop}
-                label={f.enabled ? t("Turn off {name}", { name: f.name }) : t("Turn on {name}", { name: f.name })}
-                onChange={(on) => void run(() => api.toggleFile(f.path, on))}
-              />
-            </div>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
@@ -687,7 +699,7 @@ export function InstalledPage() {
   const text = (m: Installed) =>
     [m.record.info.name, m.record.info.author, typeOf(m), s.boot.settings.notes[m.record.info.uid]].join(" ").toLowerCase();
   const found = s.installed.filter((m) => !isBase(m.record) && words.every((w) => text(m).includes(w))).sort((a, b) => order[sort](a, b) || byName(a, b));
-  const hand = loose.filter((f) => words.every((w) => f.name.toLowerCase().includes(w)));
+  const hand = loose.filter((f) => words.every((w) => `${f.name} ${f.known?.name ?? ""}`.toLowerCase().includes(w)));
   const parts: Record<string, Installed[]> = {
     all: found,
     attention: found.filter((m) => isOn(m, vise) && m.health.verdict !== "green"),

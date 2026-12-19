@@ -68,6 +68,13 @@ const TOOLS: &[Tool] = &[
         change: false,
         run: |s, _| Box::pin(async move { Ok(json!(app::foundations_now(s)?)) }),
     },
+    Tool {
+        name: "files_by_hand",
+        about: "Loadable files in the runner's folders that Palm does not manage, each with the mod Palm recognised it as by file name and checksum: exact means it matches a release, otherwise it was changed or self-built.",
+        args: NONE,
+        change: false,
+        run: |s, _| Box::pin(async move { Ok(json!(app::mod_files_now(s)?.into_iter().filter(|l| l.owner.is_none()).collect::<Vec<_>>())) }),
+    },
     Tool { name: "check_updates", about: "Newer versions of the installed mods. Asks each mod's source, so call it rarely.", args: NONE, change: false, run: |s, _| Box::pin(updates(s)) },
     Tool {
         name: "problems",

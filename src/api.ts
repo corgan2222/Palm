@@ -233,7 +233,9 @@ export type Foundation = {
 };
 export type Installed = { record: Rec; state: "on" | "off" | "partly" | "fixed" | "damaged"; health: Report; vodka: Word };
 export type Preview = { remove: string[]; restore: string[]; changed: string[]; missing: string[]; kept: string[]; dependents: string[] };
-export type Loose = { name: string; path: string; slot: Slot; enabled: boolean; size: number; shadowed: boolean; owner: string | null };
+/** The mod a file nobody manages was recognised as. `exact`: its checksum matches a release. */
+export type Hit = { uid: string; name: string; version: string | null; exact: boolean };
+export type Loose = { name: string; path: string; slot: Slot; enabled: boolean; size: number; shadowed: boolean; owner: string | null; known: Hit | null };
 export type Backup = { id: string; label: string; at: string; files: { target: string; copy: string }[]; record: unknown };
 export type Update = { tag: string; at: string | null; kept: boolean };
 /** `updates` waits for "Update all"; `kept` are hints for mods whose version the user keeps. */
@@ -293,7 +295,8 @@ export const api = {
   foundations: () => invoke<Foundation[]>("foundations"),
   toggleFile: (path: string, on: boolean) => invoke<void>("toggle_file", { path, on }),
   toggleVise: (on: boolean) => invoke<void>("toggle_vise", { on }),
-  adopt: (path: string) => invoke<Rec>("adopt", { path }),
+  /** Manage files put there by hand, as one mod. */
+  adopt: (paths: string[]) => invoke<Rec>("adopt", { paths }),
   backups: () => invoke<Backup[]>("backups"),
   restore: (id: string) => invoke<void>("restore_backup", { id }),
   purge: (days: number) => invoke<number>("purge_backups", { days }),
