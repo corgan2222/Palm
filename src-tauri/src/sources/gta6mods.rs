@@ -129,6 +129,7 @@ impl Source for Gta6Mods {
             access: "Reads the site's public mod pages, which its rules allow. Its downloads are for people only, so Palm opens the page and installs the file you get there.",
             browsable: true,
             checked: super::CHECKED,
+            optional: false,
         }
     }
     fn list<'a>(&'a self, net: &'a Net, fresh: bool) -> BoxFuture<'a, Result<Listing>> {

@@ -103,6 +103,7 @@ impl Source for PortWatch {
             access: "Reads the site's public catalogue file, at most every two hours. Downloads come from each mod's own repository.",
             browsable: true,
             checked: super::CHECKED,
+            optional: false,
         }
     }
     fn list<'a>(&'a self, net: &'a Net, fresh: bool) -> BoxFuture<'a, Result<Listing>> {

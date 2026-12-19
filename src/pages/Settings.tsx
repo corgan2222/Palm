@@ -177,11 +177,13 @@ export function SettingsPage() {
                 }
               >
                 <Switch
-                  on={!set.sourcesOff.includes(x.id)}
+                  on={x.optional ? set.sourcesOn.includes(x.id) : !set.sourcesOff.includes(x.id)}
                   label={`Use ${x.name}`}
                   onChange={async (on) => {
-                    const off = set.sourcesOff.filter((i) => i !== x.id);
-                    if (await save({ sourcesOff: on ? off : [...off, x.id] })) await s.refreshCatalogue(false);
+                    // Each list names the sources that differ from how they start out.
+                    const list = x.optional ? "sourcesOn" : "sourcesOff";
+                    const rest = set[list].filter((i) => i !== x.id);
+                    if (await save({ [list]: on === !!x.optional ? [...rest, x.id] : rest })) await s.refreshCatalogue(false);
                   }}
                 />
               </Line>

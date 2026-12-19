@@ -44,6 +44,7 @@ pub type Facts = HashMap<String, Fact>;
 pub const IMAGE_HOSTS: &[&str] = &[
     "raw.githubusercontent.com", "github.com", "user-images.githubusercontent.com",
     "camo.githubusercontent.com", "codeberg.org", "codefloe.com", "gitlab.com", "media.gta6-mods.io",
+    "img.gta6-mods.fr",
 ];
 
 static GTA_VI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:\b|_)(?:gta|grand theft auto)[\s_-]*(?:vi|6)(?:\b|[_-])").unwrap());
@@ -72,6 +73,9 @@ pub fn verified(m: &ModInfo, f: Option<&Fact>) -> bool {
     }
     if m.source == super::gta6mods::ID {
         return true; // the source itself checks the page's GTA 6 label
+    }
+    if m.source == super::gta6modsfr::ID {
+        return true; // the site takes GTA 6 mods only, each with a file
     }
     let vi = names_gta_vi(&format!("{} {} {}", m.name, m.summary, m.repo))
         // Testers only report on builds of GTA VI, so a success there proves the game.
