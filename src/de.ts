@@ -954,6 +954,26 @@ export const de: Record<string, string> = {
   "AI agents may not change mods right now. The user can allow it in Palm: Settings, AI agents, \"AI agents may change mods\". Reading works without it.": "KI-Agenten dürfen gerade keine Mods ändern. Erlauben lässt sich das in Palm unter Einstellungen, KI-Agenten, „KI-Agenten dürfen Mods ändern“. Lesen geht auch ohne.",
   "Palm is busy changing mods. Try again in a moment.": "Palm ändert gerade Mods. Versuch es gleich noch einmal.",
 
+  // Ask an AI
+  "Ask an AI": "KI fragen",
+  "Ask an AI for help": "Eine KI um Hilfe bitten",
+  "I tried to install {name} with Palm.": "Ich wollte {name} mit Palm installieren.",
+  "I looked at {name} in Palm before installing it.": "Ich habe mir {name} vor der Installation in Palm angesehen.",
+  "I use Palm, a mod manager for GTA VI on PC runners such as Vodka. Something went wrong. Please help me understand why and what I can do.": "Ich nutze Palm, einen Mod-Manager für GTA VI auf PC-Runnern wie Vodka. Etwas ist schiefgegangen. Bitte hilf mir zu verstehen, warum, und was ich tun kann.",
+  "What I tried": "Was ich versucht habe",
+  "The mod": "Die Mod",
+  "Source": "Quelle",
+  "The error": "Der Fehler",
+  "What Palm's check found": "Was Palms Prüfung gefunden hat",
+  "My setup": "Mein System",
+  "Game version": "Spielversion",
+  "Palm's diagnostics, with my installed mods:": "Palms Diagnose, mit meinen installierten Mods:",
+  "Palm's last log lines:": "Palms letzte Protokollzeilen:",
+  "Copy this request and paste it into an AI assistant. It says what went wrong, describes your setup and adds Palm's last log lines.": "Kopier diese Anfrage und füg sie bei einem KI-Assistenten ein. Sie sagt, was schiefging, beschreibt dein System und enthält Palms letzte Protokollzeilen.",
+  "Palm sends nothing anywhere: the text leaves your PC only if you paste it somewhere.": "Palm verschickt nichts: Der Text verlässt deinen PC nur, wenn du ihn irgendwo einfügst.",
+  "Request for an AI assistant": "Anfrage für einen KI-Assistenten",
+  "An assistant that supports MCP can also work with Palm directly.": "Ein Assistent mit MCP-Unterstützung kann auch direkt mit Palm arbeiten.",
+  "How to connect it": "So verbindest du ihn",
 };
 
 /** Texts with variable parts that come from the app's core: the English pattern, then the German with $1, $2. */

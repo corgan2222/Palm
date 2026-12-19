@@ -6,6 +6,9 @@ import { api, VISE, type From, type Item, type Review } from "./api";
 import { play } from "./sound";
 import { t, tr } from "./i18n";
 
+/** A failed install, for "Ask an AI". */
+export type Failed = { uid: string; name: string; tag?: string; error: string };
+
 export type Job = { phase: "start" | "download" | "verify" | "ask" | "install" | "done"; pct: number };
 export type Target = { key: string; name: string; tag?: string; asset?: string; from?: From };
 export type Ask = { name: string; review?: Review; manual?: string; uid?: string; answer: (a: Answer) => void };
@@ -14,7 +17,7 @@ export type Answer = { token: string } | { path: string } | { dep: string; name:
 
 class Cancelled extends Error {}
 
-export function useInstaller(onInstalled: (name: string) => Promise<void>, fail: (text: string) => void) {
+export function useInstaller(onInstalled: (name: string) => Promise<void>, fail: (text: string, failed: Failed) => void) {
   const [jobs, setJobs] = useState<Record<string, Job>>({});
   const [asks, setAsks] = useState<Ask[]>([]);
   const running = useRef(new Set<string>());
@@ -120,7 +123,8 @@ export function useInstaller(onInstalled: (name: string) => Promise<void>, fail:
       } catch (e) {
         if (!(e instanceof Cancelled)) {
           play("warn");
-          fail(`${t.name}: ${tr(e instanceof Error ? e.message : String(e))}`);
+          const why = e instanceof Error ? e.message : String(e);
+          fail(`${t.name}: ${tr(why)}`, { uid: t.key, name: t.name, tag: t.tag, error: why });
         }
         return false;
       } finally {
