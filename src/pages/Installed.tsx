@@ -221,6 +221,51 @@ function Options({ id, name, paths, onClose }: { id: string; name: string; paths
   );
 }
 
+/** An own mod, one no source lists: its name, and other own mods to fold into it. */
+function Own({ rec }: { rec: Rec }) {
+  const s = useStore();
+  const [name, setName] = useState(rec.info.name);
+  const others = s.installed.filter((m) => m.record.id !== rec.id && m.record.info.source === "file" && m.record.runnerDir === rec.runnerDir);
+  const after = async (f: () => Promise<unknown>, done: string) => {
+    await s.attempt(f, done);
+    await s.reload();
+  };
+  const save = () => {
+    const now = name.trim();
+    if (now && now !== rec.info.name) void after(() => api.renameMod(rec.id, now), t("Renamed"));
+  };
+  return (
+    <div className="keep">
+      <p className="soft">{t("Your own mod: Palm did not get it from a source. It still has a switch, a note, backups and undo, and updates once you enter where they come from below.")}</p>
+      <label className="field">
+        {t("Name")}
+        <input maxLength={80} value={name} onChange={(e) => setName(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+      </label>
+      {others.length > 0 && (
+        <label className="field">
+          {t("Add the files of another own mod")}
+          <select
+            value=""
+            onChange={(e) => {
+              const o = others.find((m) => m.record.id === e.target.value);
+              if (o) void after(() => api.mergeMods(rec.id, [o.record.id]), t("{name} is now part of {into}", { name: o.record.info.name, into: rec.info.name }));
+            }}
+          >
+            <option value="" disabled>
+              {t("Choose one")}
+            </option>
+            {others.map((m) => (
+              <option key={m.record.id} value={m.record.id}>
+                {m.record.info.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </div>
+  );
+}
+
 /** Who decides about updates: "Keep this version", and "Change source" for another repository such as a fork. */
 function Keep({ rec }: { rec: Rec }) {
   const s = useStore();
@@ -415,7 +460,7 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
           <small>
             {[
               r.version,
-              r.info.author || t("Added by hand"),
+              r.info.author || (r.info.source === "file" ? t("Own mod") : r.adopted && t("installed by hand")),
               r.selfBuilt ? t("Changed or self-built") : r.keep && t("Version kept"),
               hint && t("{version} available", { version: hint.tag }),
               on && mod.vodka.kind === "none" && t("Not tested on Vodka"),
@@ -468,6 +513,7 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
               {t("It still works")}
             </Button>
           )}
+          {r.info.source === "file" && <Own rec={r} />}
           <Note uid={r.info.uid} name={r.info.name} />
           <Keep rec={r} />
           <details>
@@ -671,8 +717,9 @@ export function Places({ list }: { list: Spot[] }) {
   );
 }
 
-/** Mods in Vodka's folders that Palm did not put there. Files recognised as the same mod form one row. */
-function ByHand({ list }: { list: Loose[] }) {
+/** Files in the runner's folders that Palm does not manage yet. Not a list of their own: each is a row in
+ * Your mods with one click to resolve it. Files recognised as the same mod form one row. */
+function Unmanaged({ list }: { list: Loose[] }) {
   const s = useStore();
   const [busy, setBusy] = useState(false);
   const run = async (f: () => Promise<unknown>, done?: string) => {
@@ -687,28 +734,31 @@ function ByHand({ list }: { list: Loose[] }) {
   for (const f of list) by.set(f.known?.uid ?? f.path, [...(by.get(f.known?.uid ?? f.path) ?? []), f]);
   const groups = [...by.values()];
   return (
-    <section>
-      <h2>{t("Added by hand")}</h2>
-      <p className="soft">{t("Already in your {name} folder. Manage one to check and uninstall it with Palm.", { name: s.boot.runner?.name ?? "Vodka" })}</p>
-      <ul className="mods tight">
+    <ul className="mods" aria-label={t("Not managed yet")}>
         {groups.map((g) => {
           const [f] = g;
           const k = f.known;
           const on = g.some((x) => x.enabled);
-          const about = k && (k.exact ? (k.version ? t("Version {version}. Manage it to get updates.", { version: k.version }) : t("Matches a release Palm knows.")) : t("Changed or self-built: it matches no release Palm knows. Managing it keeps this version."));
+          const about = k
+            ? k.exact
+              ? k.version
+                ? t("Version {version}. Manage it to get updates.", { version: k.version })
+                : t("Matches a release Palm knows.")
+              : t("Changed or self-built: it matches no release Palm knows. Managing it keeps this version.")
+            : t("Not managed yet. One click makes it your own mod, with a name, a note, a switch and backups.");
           return (
             <li key={f.path} className={`mod ${on ? "" : "dim"}`}>
               <div className="line">
                 <div className="who">
-                  <b className={k ? "" : "path"}>{k ? t("{name}, installed by hand", { name: k.name }) : f.name}</b>
+                  <b>{k ? t("{name}, installed by hand", { name: k.name }) : f.name.replace(/\.[^.]+$/, "")}</b>
                   <small>
-                    {[about, k && g.map((x) => x.name).join(", "), size(g.reduce((n, x) => n + x.size, 0)), g.some((x) => x.shadowed) && t("Skipped, because another file has the same name")]
+                    {[about, g.map((x) => x.name).join(", "), size(g.reduce((n, x) => n + x.size, 0)), g.some((x) => x.shadowed) && t("Skipped, because another file has the same name")]
                       .filter(Boolean)
                       .join(" · ")}
                   </small>
                 </div>
                 <Button kind={k ? "main" : "quiet"} disabled={stop} onClick={() => void run(() => api.adopt(g.map((x) => x.path)), t("Palm now manages it"))}>
-                  {t("Manage")}
+                  {k ? t("Manage") : t("Make it my own mod")}
                 </Button>
                 <Switch
                   on={on}
@@ -722,8 +772,7 @@ function ByHand({ list }: { list: Loose[] }) {
             </li>
           );
         })}
-      </ul>
-    </section>
+    </ul>
   );
 }
 
@@ -768,7 +817,6 @@ export function InstalledPage() {
     attention: found.filter((m) => isOn(m, vise) && m.health.verdict !== "green"),
     updates: found.filter((m) => s.updates?.updates[m.record.id] || s.updates?.kept?.[m.record.id]),
     off: found.filter((m) => !isOn(m, vise)),
-    hand: [],
   };
   const view = s.views.installed && s.views.installed in parts ? s.views.installed : "all";
   const list = parts[view];
@@ -778,7 +826,6 @@ export function InstalledPage() {
     attention: [spots.length ? t("No mod needs a look") : t("Nothing needs a look"), t("Palm found no problem with the mods that are on.")],
     updates: [t("No updates waiting"), t("Press Check for updates to ask again.")],
     off: [t("No mods are off"), t("Mods you switch off show up here.")],
-    hand: [t("No loose files"), t("Mods you put in Vodka's folders yourself show up here.")],
   };
   const fromFile = async () => {
     const p = await pickMod();
@@ -837,10 +884,9 @@ export function InstalledPage() {
         onChange={(v) => s.setView("installed", v)}
         items={[
           ["all", t("All mods"), parts.all.length],
-          ["attention", t("Needs a look"), parts.attention.length + spots.length],
+          ["attention", t("Needs a look"), parts.attention.length + spots.length + hand.length],
           ["updates", t("Updates"), parts.updates.length],
           ["off", t("Turned off"), parts.off.length],
-          ["hand", t("Added by hand"), hand.length],
         ]}
       />
       {(view === "all" || view === "attention") && !words.length && <Places list={spots} />}
@@ -875,6 +921,7 @@ export function InstalledPage() {
           </select>
         </div>
       )}
+      {(view === "all" || view === "attention") && <Unmanaged list={hand} />}
       {groups.map(([title, mods]) => (
         <section key={title} hidden={!mods.length}>
           {title && <h2>{title}</h2>}
@@ -885,9 +932,8 @@ export function InstalledPage() {
           </ul>
         </section>
       ))}
-      {(view === "all" || view === "hand") && <ByHand list={hand} />}
       {!list.length &&
-        !(hand.length && (view === "all" || view === "hand")) &&
+        !(hand.length && (view === "all" || view === "attention")) &&
         (q ? (
           <Empty title={t("No mods match")} text={t("Try fewer words or another tab.")}>
             <Button onClick={() => setQ("")}>{t("Clear search")}</Button>

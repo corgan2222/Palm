@@ -1,5 +1,17 @@
 // German texts, keyed by the English. Keep each entry's {placeholders}; scripts/check-i18n.mjs checks them.
 export const de: Record<string, string> = {
+  // Own mods
+  "Own mod": "Eigener Mod",
+  "Not managed yet": "Noch nicht verwaltet",
+  "Not managed yet. One click makes it your own mod, with a name, a note, a switch and backups.": "Noch nicht verwaltet. Ein Klick macht daraus deinen eigenen Mod, mit Namen, Notiz, Schalter und Sicherungen.",
+  "Make it my own mod": "Zu meinem Mod machen",
+  "Your own mod: Palm did not get it from a source. It still has a switch, a note, backups and undo, and updates once you enter where they come from below.": "Dein eigener Mod: Palm hat ihn nicht aus einer Quelle geholt. Er hat trotzdem Schalter, Notiz, Sicherungen und Rückgängig, und Updates, sobald du unten einträgst, woher sie kommen.",
+  "Renamed": "Umbenannt",
+  "Add the files of another own mod": "Dateien eines anderen eigenen Mods hinzufügen",
+  "{name} is now part of {into}": "{name} gehört jetzt zu {into}",
+  "Give it a name of up to 80 letters": "Gib ihm einen Namen mit bis zu 80 Zeichen",
+  "Only your own mods can be renamed. This one keeps the name from its source.": "Nur eigene Mods lassen sich umbenennen. Dieser behält den Namen aus seiner Quelle.",
+  "Choose another of your own mods to add": "Wähl einen anderen eigenen Mod zum Hinzufügen",
   // One place per file
   "Your folders": "Deine Ordner",
   "Loads twice": "Lädt doppelt",
