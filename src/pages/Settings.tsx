@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Copy, FolderOpen } from "lucide-react";
-import { ago, api, day, pickFolder, pickLauncher, pickRunner, size, type Backup, type SaveCopy, type Settings } from "../api";
+import { ago, api, day, versionText, pickFolder, pickLauncher, pickRunner, size, type Backup, type SaveCopy, type Settings } from "../api";
 import { Button, Head, Link, Modal, Switch, Tabs, useStore } from "../ui";
 import { en, locale, t, tn, tr } from "../i18n";
 
@@ -370,7 +370,7 @@ export function SettingsPage() {
 
       {view === "about" && (
         <section className="panel">
-          <h2>Palm {s.boot.version}</h2>
+          <h2>Palm {versionText(s.boot)}</h2>
           <Line name={t("Update Palm automatically")} text={t("Checked when Palm starts. New versions come from Palm's own GitHub releases.")}>
             <Button
               onClick={() =>

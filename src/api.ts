@@ -131,6 +131,8 @@ export type SourceInfo = { id: string; name: string; home: string; access: strin
 export type Boot = {
   settings: Settings;
   version: string;
+  /** The short git commit of this build, empty without git. */
+  commit: string;
   dataDir: string;
   runner: Runner | null;
   runnerError: string | null;
@@ -319,3 +321,5 @@ export const CATEGORIES: Record<string, string> = {
 };
 export const SOURCES: Record<string, string> = { portwatch: "PortWatch", github: "GitHub", gta6mods: "GTA6-Mods.io", gta6modsfr: "GTA6-Mods.fr", link: en("Your link"), file: en("From your PC") };
 export const VISE = "github:letilav0/vise";
+/** "0.7.6 · 428925b": the commit tells a self-built copy from an official one. */
+export const versionText = (b: Boot) => (b.commit ? `${b.version} · ${b.commit}` : b.version);
