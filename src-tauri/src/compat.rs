@@ -887,6 +887,13 @@ mod tests {
         assert_ne!(check(|_| {}, &files, Some("1.0.2.1"), ModInfo::default()).verdict, Verdict::Red);
         let r = check(|d| fs::write(d.join("xinput1_4.dll"), "MZ other").unwrap(), &files, None, ModInfo::default());
         assert!(has(&r, Level::Block, "Another loader"));
+
+        // VISE-Kelvaroq: a script hook for another runner, no xinput1_4.dll.
+        let hook = r#"{"schema":"vise.bundle_manifest.v1","platform":"windows-x64","target_build":"1.0.2.1","entry_hook":"vise_kelvaroq_hook.dll"}"#;
+        let sums = format!("{}  vise-bundle.json\n{}  vise_core.dll\n", sum(hook), sum("MZc"));
+        let files = [("V/vise-bundle.json", hook), ("V/vise_core.dll", "MZc"), ("V/SHA256SUMS.txt", sums.as_str())];
+        let r = check(|_| {}, &files, Some("1.0.2.1"), ModInfo::default());
+        assert_eq!(r.verdict, Verdict::Red, "{:#?}", r.findings.iter().map(|f| &f.title).collect::<Vec<_>>());
     }
 
     /// Two installed mods, each one library with a settings file, in a real folder.

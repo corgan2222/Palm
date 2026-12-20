@@ -448,6 +448,11 @@ fn vise_bundle(stage: &Path, files: &[String], root: &str, r: &Runner, plan: &mu
         plan.problems.push("This VISE download is not for Windows.".into());
         return Ok(());
     }
+    // VISE-Kelvaroq: a script hook for the Kelvaroq runner, with no xinput1_4.dll that Vodka or Shadder would load.
+    if bundle["entry_hook"].is_string() && bundle["entry_proxy"].is_null() {
+        plan.problems.push("This VISE download is for the Kelvaroq runner. Vodka and Shadder need VISE-Runner-Bundle.".into());
+        return Ok(());
+    }
     if let Some(b) = bundle["target_build"].as_str() {
         plan.needs.builds = Some((vec![b.into()], "VISE's bundle file".into()));
     }
