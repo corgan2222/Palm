@@ -388,6 +388,12 @@ fn loose(stage: &Path, files: &[String], r: &Runner, variant: Option<&str>, plac
         }
         return Ok(());
     }
+    // ViceHook's own release packs tools in folders beside the loader. The folder with ViceHook.dll
+    // is the release; the others are not versions to choose from.
+    let hosts: Vec<String> = dirs.iter().filter(|d| usable.iter().any(|f| parent(f) == d.as_str() && base(f) == "vicehook.dll")).cloned().collect();
+    if hosts.len() == 1 && dirs.len() > 1 {
+        dirs = hosts.into_iter().collect();
+    }
     let Some(dir) = choose(dirs.into_iter().collect(), variant, plan) else { return Ok(()) };
 
     // Libraries in one folder travel together: a plugin finds its helper DLLs beside it.
@@ -683,6 +689,15 @@ mod tests {
         assert_eq!(rels(&plan_for(&files, Some("VIctory"))), ["Native:x.asi"]);
         let p = plan_for(&[("LarpCity/x.asi", "MZ"), ("Vodka/x.asi", "MZ")], None);
         assert_eq!(p.variant.as_deref(), Some("Vodka"));
+    }
+
+    #[test]
+    fn vicehooks_release_installs_without_a_question() {
+        let files = [("bin/ViceHook.dll", "MZ"), ("bin/ViceMenu.asi", "MZ"), ("vicerpf/vicerpf_mods.dll", "MZ"), ("vicerpf/vicerpf.exe", "MZ"), ("install.bat", "x")];
+        let p = plan_for(&files, None);
+        assert!(p.variants.is_empty(), "{:?}", p.variants);
+        assert_eq!(p.framework.as_deref(), Some("vicehook"));
+        assert_eq!(rels(&p), ["Native:ViceHook.dll", "Native:ViceMenu.asi"]);
     }
 
     #[test]
