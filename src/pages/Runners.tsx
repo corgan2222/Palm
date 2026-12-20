@@ -60,7 +60,7 @@ function status(t: RunnerTarget | undefined) {
   return ["ok", t.current ? "In use" : "Ready"];
 }
 
-function Card({ kind, file, hint, t, onCopy }: { kind: string; file: RegExp; hint: string; t?: RunnerTarget; onCopy: (to: string) => void }) {
+function Card({ kind, file, hint, t, onCopy }: { kind: string; file: RegExp; hint: string; t?: RunnerTarget; onCopy: (from: string, to: string) => void }) {
   const s = useStore();
   const [busy, setBusy] = useState("");
   const busyAny = !!busy || !!s.boot.runner?.running;
@@ -68,8 +68,10 @@ function Card({ kind, file, hint, t, onCopy }: { kind: string; file: RegExp; hin
   const add = async (exe: string | null) => {
     if (!exe) return;
     if (!file.test(exe)) return s.toast(hint, true);
-    await s.attempt(async () => s.setBoot(await api.addTarget(exe)), `${kind} set up`);
+    const ok = await s.attempt(async () => s.setBoot(await api.addTarget(exe)), `${kind} set up`);
     await s.reload();
+    // The new one replaces the old in the list, so offer its mods now, while Palm still knows where it was.
+    if (ok && t && t.exe.toLowerCase() !== exe.toLowerCase() && t.mods > 0 && !t.error) onCopy(t.exe, exe);
   };
   const find = async () => {
     setBusy("find");
@@ -119,7 +121,7 @@ function Card({ kind, file, hint, t, onCopy }: { kind: string; file: RegExp; hin
               </Button>
             )}
             {other && (
-              <Button icon={<Copy size={15} />} disabled={busyAny} onClick={() => onCopy(other.exe)}>
+              <Button icon={<Copy size={15} />} disabled={busyAny} onClick={() => onCopy(t.exe, other.exe)}>
                 Copy mods to {other.name}
               </Button>
             )}
@@ -376,7 +378,7 @@ export function Runners() {
         {tab === "saves" ? (
           <Saves />
         ) : tab === "official" ? (
-          KINDS.map(([kind, file, hint]) => <Card key={kind} kind={kind} file={file} hint={hint} t={s.boot.targets.find((t) => t.name === kind)} onCopy={(to) => setCopying({ from: s.boot.targets.find((t) => t.name === kind)!.exe, to })} />)
+          KINDS.map(([kind, file, hint]) => <Card key={kind} kind={kind} file={file} hint={hint} t={s.boot.targets.find((t) => t.name === kind)} onCopy={(from, to) => setCopying({ from, to })} />)
         ) : (
           <Custom />
         )}

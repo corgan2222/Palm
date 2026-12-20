@@ -214,7 +214,8 @@ impl App {
         let extra = if s.runner_exe.as_deref().is_some_and(|e| runner::same_path(e, exe)) {
             s.mods_dir
         } else {
-            s.targets.iter().find(|t| runner::same_path(&t.exe, exe)).context("Palm does not know that runner. Set it up in Settings first.")?.mods_dir.clone()
+            // A runner just replaced in the list (the old Vodka) can still be copied from.
+            s.targets.iter().find(|t| runner::same_path(&t.exe, exe)).and_then(|t| t.mods_dir.clone())
         };
         runner::inspect(exe, extra.as_deref(), launcher().as_ref())
     }
@@ -251,11 +252,12 @@ impl App {
         Ok(r)
     }
     /// The game folder, if it really holds the game.
+    /// Falls back to the Vodka launcher's game folder when the saved one moved.
     fn game_dir(&self) -> Option<PathBuf> {
-        self.settings().game_dir.filter(|d| runner::validate_game(d).is_ok())
+        self.settings().game_dir.into_iter().chain(launcher().and_then(|l| l.game)).find(|d| runner::validate_game(d).is_ok())
     }
     fn game_build(&self) -> Option<String> {
-        runner::game_build(self.settings().game_dir.as_deref()?)
+        runner::game_build(&self.game_dir()?)
     }
     /// A mod from the catalogue, the user's links or the installed list.
     fn find(&self, uid: &str) -> Result<ModInfo> {
@@ -282,7 +284,7 @@ impl App {
     }
     fn launcher(&self, r: &Runner) -> Option<play::Launcher> {
         let s = self.settings();
-        play::find(s.launcher_exe.as_deref(), r, launcher().as_ref(), &local(), s.game_dir.as_deref())
+        play::find(s.launcher_exe.as_deref(), r, launcher().as_ref(), &local(), self.game_dir().as_deref())
     }
     fn titles(&self, r: &Runner) -> Vec<PathBuf> {
         saves::folders(r, launcher().as_ref(), &local())
@@ -400,7 +402,7 @@ fn boot_now(s: &App) -> Boot {
         runner,
         runner_error,
         game_build: s.game_build(),
-        game_error: settings.game_dir.as_deref().and_then(|d| runner::validate_game(d).err()).map(text),
+        game_error: s.game_dir().is_none().then(|| settings.game_dir.as_deref().and_then(|d| runner::validate_game(d).err()).map(text)).flatten(),
         sources: sources::all().iter().map(|x| x.info()).collect(),
         notice: lock(&s.notice).clone(),
         targets: s.targets(),
