@@ -2481,3 +2481,12 @@ body {
 .safe svg {
   flex: none;
 }
+
+nav > .mine-btn.waiting {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+}
+nav > .mine-btn i {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Check, Compass, Cpu, Download, House, ScrollText, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
+import { ArrowUpCircle, Check, Compass, Cpu, Download, House, ScrollText, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
 import { api, MOD_FILES, pickLauncher, versionText, type Boot, type Catalogue, type Installed, type Item, type Updates } from "./api";
 import { useInstaller, type Failed } from "./install";
 import { en, resolve, setLang, t, tn, tr } from "./i18n";
@@ -349,7 +349,10 @@ export function App() {
   if (!store || !boot) return <Titlebar />;
 
   const active = items.filter((i) => i.state === "active" || i.state === "queued").length;
-  const count: Partial<Record<Page, number>> = { downloads: active, installed: installed.filter((m) => live?.updates[m.record.id]).length };
+  const count: Partial<Record<Page, number>> = { downloads: active, 
+    // Every update that waits: mods, mods kept at their version, and VISE or ViceHook put there by hand.
+    installed: Object.keys(live?.updates ?? {}).length + Object.keys(live?.kept ?? {}).length,
+  };
 
   return (
     <Ctx.Provider value={store}>
@@ -395,7 +398,7 @@ export function App() {
             )}
             <button
               type="button"
-              className="mine-btn"
+              className={`mine-btn ${count.installed ? "waiting" : ""}`}
               aria-current={page === "installed" && !mod ? "page" : undefined}
               title={t("Your installed mods: switch on or off, update, uninstall (Ctrl I)")}
               onClick={() => {
@@ -407,7 +410,11 @@ export function App() {
               <span>
                 {t("Your mods")} <small>{installed.length}</small>
               </span>
-              {!!count.installed && <i aria-label={tn(count.installed, "1 update waiting", "{n} updates waiting")}>{count.installed}</i>}
+              {!!count.installed && (
+                <i aria-label={tn(count.installed, "1 update waiting", "{n} updates waiting")} title={tn(count.installed, "1 update waiting", "{n} updates waiting")}>
+                  <ArrowUpCircle size={12} aria-hidden /> {count.installed}
+                </i>
+              )}
             </button>
             <button type="button" className="notes-btn" onClick={() => setNotes("asked")}>
               <ScrollText size={17} />
