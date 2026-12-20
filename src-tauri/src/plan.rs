@@ -492,7 +492,15 @@ fn vise_bundle(stage: &Path, files: &[String], root: &str, r: &Runner, plan: &mu
         }
         ensure!(listed.contains(&low), "{rel} is not covered by VISE's checksum list");
         // Upgrading while VISE is switched off must not switch it back on.
-        let dest = if low == "xinput1_4.dll" && off { "xinput1_4.dll.off".into() } else { rel.to_string() };
+        // Nor may it switch a plugin of VISE back on that the user parked, such as its menu.
+        let parked = rel.rsplit_once('/').filter(|(dir, _)| dir.eq_ignore_ascii_case("plugins")).map(|(dir, name)| format!("{dir}/.disabled/{name}"));
+        let dest = if low == "xinput1_4.dll" && off {
+            "xinput1_4.dll.off".into()
+        } else if let Some(p) = parked.filter(|p| r.dir.join(p).is_file() && !r.dir.join(rel).exists()) {
+            p
+        } else {
+            rel.to_string()
+        };
         push(stage, plan, f, Root::Runner, dest, None);
         let last = plan.files.last_mut().expect("just pushed");
         last.keep_existing = top == "mods" || keep.iter().any(|k| low == *k || (k.ends_with('/') && low.starts_with(k)));
