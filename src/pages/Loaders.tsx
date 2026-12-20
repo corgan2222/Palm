@@ -30,6 +30,8 @@ export function Loaders() {
           const mod = s.installed.find((m) => m.record.id === f.record);
           const update = mod ? s.updates?.updates[mod.record.id] ?? s.updates?.kept?.[mod.record.id] : s.updates?.updates[`foundation:${f.id}`];
           const bridge = f.id === "vicehook" && f.viaVise;
+          // VISE is there, but the file the runner loads it through is gone: it cannot be switched on.
+          const broken = f.id === "vise" && f.present && !f.files.some((p) => /xinput1_4\.dll/i.test(p));
           const state = !f.present
             ? bridge
               ? t("Not installed by itself. VISE brings a ViceHook bridge, so mods that need ViceHook still load.")
@@ -37,7 +39,7 @@ export function Loaders() {
             : [
                 f.version ?? t("version unknown"),
                 mod ? (mod.record.adopted ? t("managed by Palm") : t("installed by Palm")) : t("installed by hand"),
-                !f.enabled && t("Turned off"),
+                broken ? t("Its loader file xinput1_4.dll is missing, so it cannot load") : !f.enabled && t("Turned off"),
                 update && t("{version} available", { version: update.tag }),
               ]
                 .filter(Boolean)
@@ -56,6 +58,11 @@ export function Loaders() {
                 <Get mod={{ uid: f.uid, name: f.name }} />
               ) : (
                 <>
+                  {broken && (
+                    <Button kind="fix" icon={<Wrench size={15} />} disabled={stop} onClick={() => s.install({ key: f.uid, name: f.name })}>
+                      {t("Repair")}
+                    </Button>
+                  )}
                   {update && (
                     <Button kind="main" icon={<Download size={15} />} disabled={stop} onClick={() => s.install({ key: f.uid, name: f.name })}>
                       {t("Update to {version}", { version: update.tag })}
