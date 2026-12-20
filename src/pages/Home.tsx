@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Compass, Download, FolderOpen, Layers, Play, RefreshCw } from "lucide-react";
+import { ArrowRight, Compass, Download, ExternalLink, FolderOpen, Layers, Play, RefreshCw } from "lucide-react";
 import { ago, api, type Crash, type Settings, type Spot } from "../api";
-import { Button, gameMoved, playLabel, Switch, useStore } from "../ui";
+import { Button, gameMoved, playLabel, SourceMark, Switch, useStore } from "../ui";
 import logo from "../logo.svg";
 import { Sets } from "./Installed";
 import { COLOURS } from "./Settings";
@@ -274,6 +274,31 @@ export function Home() {
             <button type="button" disabled={!runner} onClick={() => runner && void s.attempt(() => api.reveal(runner.nativeDir))}>
               <FolderOpen size={18} aria-hidden /> {t("Mods folder")}
             </button>
+          </div>
+        </section>
+
+        <section className="panel ctl-sources" aria-labelledby="ctl-sources">
+          <div className="bar">
+            <h2 id="ctl-sources">{t("Where the mods come from")}</h2>
+            <Button kind="quiet" onClick={() => s.go("settings", "sources")}>
+              {t("Choose sources")} <ArrowRight size={15} />
+            </Button>
+          </div>
+          <div className="sites">
+            {s.boot.sources.map((x) => {
+              const used = x.optional ? settings.sourcesOn.includes(x.id) : !settings.sourcesOff.includes(x.id);
+              const n = s.catalogue?.mods.filter((m) => m.source === x.id).length ?? 0;
+              return (
+                <button key={x.id} type="button" className={used ? "" : "off"} title={x.home} onClick={() => void s.attempt(() => api.openUrl(x.home))}>
+                  <SourceMark id={x.id} />
+                  <span>
+                    <b>{x.name}</b>
+                    <small className="num">{used ? tn(n, "1 mod", "{n} mods") : t("Turned off")}</small>
+                  </span>
+                  <ExternalLink size={15} aria-hidden />
+                </button>
+              );
+            })}
           </div>
         </section>
       </div>
