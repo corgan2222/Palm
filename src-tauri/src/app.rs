@@ -1430,9 +1430,11 @@ impl App {
         ensure!(f.present && f.record.is_none(), "{} is already in your installed list", f.name);
         ensure!(f.enabled, "Turn {} on first", f.name);
         let scan = runner::scan(&r);
+        // VISE's settings stay the user's own: a file Palm never recorded is left alone by every update.
         let files = f
             .files
             .iter()
+            .filter(|p| !p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("vise.ini")))
             .map(|p| Ok(RecFile { path: p.clone(), sha256: fsx::sha256_file(p)?, slot: scan.iter().find(|x| x.path == *p).map(|x| x.slot), backup: None, game: false }))
             .collect::<Result<Vec<_>>>()?;
         let rec = self.library.adopt_files(&r, files, f.name.to_string(), self.find(f.uid)?, f.version.clone(), false, Some(f.id.to_string()), vec![])?;
