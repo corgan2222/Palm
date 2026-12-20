@@ -849,6 +849,8 @@ export function InstalledPage() {
   useEffect(() => void api.modFiles().then((f) => setLoose(f.filter((x) => !x.owner)), () => setLoose([])), [s.tick]);
   useEffect(() => void api.foundations().then(setBases, () => setBases([])), [s.tick]);
   const shownBases = bases.filter((f) => f.present || f.neededBy.length > 0 || f.id === "vise");
+  // Loaders put there by hand that have an update: part of the Updates tab too.
+  const baseUpdates = bases.filter((f) => f.present && !f.record && s.updates?.updates[`foundation:${f.id}`]);
 
   const vise = s.boot.runner?.vise;
   const byName = (a: Installed, b: Installed) => a.record.info.name.localeCompare(b.record.info.name);
@@ -936,16 +938,16 @@ export function InstalledPage() {
         items={[
           ["all", t("All mods"), parts.all.length],
           ["attention", t("Needs a look"), parts.attention.length + spots.length + hand.length],
-          ["updates", t("Updates"), parts.updates.length],
+          ["updates", t("Updates"), parts.updates.length + baseUpdates.length],
           ["off", t("Turned off"), parts.off.length],
         ]}
       />
       {(view === "all" || view === "attention") && !words.length && <Places list={spots} />}
-      {view === "all" && !words.length && shownBases.length > 0 && (
+      {((view === "all" && shownBases.length > 0) || (view === "updates" && baseUpdates.length > 0)) && !words.length && (
         <section>
           <h2>{t("Foundations")}</h2>
           <ul className="mods">
-            {shownBases.map((f) => (
+            {(view === "all" ? shownBases : baseUpdates).map((f) => (
               <Base key={f.id} f={f} />
             ))}
           </ul>
@@ -990,7 +992,7 @@ export function InstalledPage() {
             <Button onClick={() => setQ("")}>{t("Clear search")}</Button>
           </Empty>
         ) : view !== "all" ? (
-          <Empty title={none[view][0]} text={none[view][1]} />
+          !(view === "updates" && baseUpdates.length) && <Empty title={none[view][0]} text={none[view][1]} />
         ) : (
           <Empty title={t("Nothing installed yet")} text={t("Mods you install appear here, where you can switch them off or remove them. You can also drop a mod file on this window.")}>
             <Button kind="main" onClick={() => s.go("discover")}>

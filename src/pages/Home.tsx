@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Compass, Download, ExternalLink, FolderOpen, Layers, Play, RefreshCw } from "lucide-react";
-import { ago, api, type Crash, type Settings, type Spot } from "../api";
+import { ago, api, VICEHOOK, VISE, type Crash, type Settings, type Spot } from "../api";
 import { Button, gameMoved, playLabel, SourceMark, Switch, useStore } from "../ui";
 import logo from "../logo.svg";
 import { Sets } from "./Installed";
@@ -54,7 +54,12 @@ export function Home() {
   const { runner, notice, settings, targets } = s.boot;
   const [switching, setSwitching] = useState("");
   const on = s.installed.filter((i) => i.state === "on" || i.state === "fixed").length;
-  const updates = s.installed.filter((i) => s.updates?.updates[i.record.id] && !s.jobs[i.record.info.uid]);
+  // VISE or ViceHook put there by hand has no record, but its update counts all the same.
+  const updates = [
+    ...s.installed.filter((i) => s.updates?.updates[i.record.id]).map((i) => ({ key: i.record.info.uid, name: i.record.info.name })),
+    ...(s.updates?.updates["foundation:vise"] ? [{ key: VISE, name: "VISE" }] : []),
+    ...(s.updates?.updates["foundation:vicehook"] ? [{ key: VICEHOOK, name: "ViceHook" }] : []),
+  ].filter((m) => !s.jobs[m.key]);
   const trouble = s.installed.filter((i) => i.state !== "off" && i.health.verdict === "red");
   const careful = s.installed.filter((i) => i.state !== "off" && i.health.verdict !== "green").length;
   const moved = s.installed.filter(gameMoved);
@@ -211,7 +216,7 @@ export function Home() {
                 kind="main"
                 icon={<Download size={15} />}
                 disabled={runner?.running}
-                onClick={() => updates.forEach((m) => s.install({ key: m.record.info.uid, name: m.record.info.name }))}
+                onClick={() => updates.forEach((m) => s.install(m))}
               >
                 {updates.length > 1 ? t("Update all ({n})", { n: updates.length }) : t("Update")}
               </Button>
