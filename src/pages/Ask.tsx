@@ -8,6 +8,7 @@ import { t, tn, tr } from "../i18n";
 const OVERLAP = ["Another mod uses the same files", "Replaces files already there", "Would replace part of Vodka"];
 const CHOOSE = "Choose a version";
 const GAME = "Replaces game files";
+const MENU = "You already have a mod menu";
 
 export function AskDialog({ ask }: { ask: Ask }) {
   return ask.review ? <Problem ask={ask} first={ask.review} /> : <ByHand ask={ask} />;
@@ -113,6 +114,21 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
   // Blocked only until the user says whether the game's own files may be replaced.
   const game = !pick && !vise && !hook && findings.some((f) => f.title === GAME && f.level === "block");
   const needs = !pick && !vise && !hook && !game && (depIds.length > 0 || programs.length > 0);
+  // Other mod menus that are on: each can be switched off right here instead of leaving that to the user.
+  const rivals = serious
+    .filter((f) => f.title === MENU)
+    .flatMap((f) => f.mods)
+    .map((name) => s.installed.find((m) => m.record.info.name === name && m.state !== "off" && m.state !== "fixed"))
+    .filter((m) => !!m);
+  const turnOff = (id: string, name: string) =>
+    void s.attempt(async () => {
+      await api.setEnabled(id, false);
+      await s.reload();
+      const next = await api.choose(r.token, r.plan.variant, place, r.plan.replaceGame);
+      // With nothing else to decide, the install goes on.
+      if (next.report.verdict === "green") ask.answer({ token: next.token });
+      else setR(next);
+    }, t("{name} is off", { name }));
   const stop = () => ask.answer(null);
   const go = () => ask.answer({ token: r.token });
   const choose = (variant: string | null, p: Place) => {
@@ -150,6 +166,12 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
               {t("Ask an AI")}
             </Button>
           )}
+          {!vise && !hook && !needs && !game && !pick &&
+            rivals.map((m) => (
+              <Button key={m.record.id} disabled={s.boot.runner?.running} onClick={() => turnOff(m.record.id, m.record.info.name)}>
+                {t("Turn off {name} and install", { name: m.record.info.name })}
+              </Button>
+            ))}
           {vise ? (
             <Button kind="main" onClick={() => ask.answer("vise")}>
               {t("Install VISE too")}
