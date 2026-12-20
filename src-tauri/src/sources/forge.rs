@@ -64,7 +64,7 @@ fn judge(name: &str) -> (Option<String>, i32) {
         score += 20;
     } else if has(&["larp"]) {
         score += 8;
-    } else if has(&["victory", "darner", "foxhound", "revictory", "vesper"]) {
+    } else if has(&["victory", "darner", "foxhound", "revictory", "vesper", "kelvaroq"]) {
         score -= 8;
     }
     if has(&["x64", "win64", "windows"]) {
@@ -202,6 +202,11 @@ mod tests {
         assert_eq!(
             best(&["VISE-Developer-SDK-0.6.2-windows-x64.zip", "VISE-Linux-Runner-Bundle-0.6.2-linux-x64.tar.gz", "VISE-Runner-Bundle-0.6.2-windows-x64.zip", "SHA256SUMS.txt"]).unwrap(),
             "VISE-Runner-Bundle-0.6.2-windows-x64.zip"
+        );
+        // Since 0.9.0 VISE also ships a build for the Kelvaroq launcher, listed before the Runner Bundle.
+        assert_eq!(
+            best(&["SHA256SUMS.txt", "VISE-Developer-SDK-0.9.1-windows-x64.zip", "VISE-Kelvaroq-0.9.1-windows-x64.zip", "VISE-Linux-Runner-Bundle-0.9.1-linux-x64.tar.gz", "VISE-Runner-Bundle-0.9.1-windows-x64.zip"]).unwrap(),
+            "VISE-Runner-Bundle-0.9.1-windows-x64.zip"
         );
         assert_eq!(best(&["mktrainervi.dll", "MKTrainerV0.1.1.zip"]).unwrap(), "MKTrainerV0.1.1.zip");
         assert_eq!(best(&["LeonidaPatrolLauncher.exe"]), None);
