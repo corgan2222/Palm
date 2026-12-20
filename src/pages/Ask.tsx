@@ -120,6 +120,17 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
     .flatMap((f) => f.mods)
     .map((name) => s.installed.find((m) => m.record.info.name === name && m.state !== "off" && m.state !== "fixed"))
     .filter((m) => !!m);
+  // Menus a loader brings are switched off by their own file.
+  const rivalFiles = serious.filter((f) => f.title === MENU).flatMap((f) => f.files);
+  const fileName = (p: string) => p.replace(/^.*[\\/]/, "").replace(/\.asi$/i, "");
+  const parkFile = (path: string) =>
+    void s.attempt(async () => {
+      await api.toggleFile(path, false);
+      await s.reload();
+      const next = await api.choose(r.token, r.plan.variant, place, r.plan.replaceGame);
+      if (next.report.verdict === "green") ask.answer({ token: next.token });
+      else setR(next);
+    }, t("{name} is off", { name: fileName(path) }));
   const turnOff = (id: string, name: string) =>
     void s.attempt(async () => {
       await api.setEnabled(id, false);
@@ -172,6 +183,12 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
                 {t("Turn off {name} and install", { name: m.record.info.name })}
               </Button>
             ))}
+          {!vise && !hook && !needs && !game && !pick &&
+            rivalFiles.map((p) => (
+              <Button key={p} disabled={s.boot.runner?.running} onClick={() => parkFile(p)}>
+                {t("Turn off {name} and install", { name: fileName(p) })}
+              </Button>
+            ))}
           {vise ? (
             <Button kind="main" onClick={() => ask.answer("vise")}>
               {t("Install VISE too")}
@@ -201,7 +218,7 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
             </Button>
           ) : verdict === "yellow" ? (
             <Button kind="danger" onClick={go}>
-              {t("Install anyway")}
+              {serious.every((f) => f.title === MENU) ? t("Keep both menus") : t("Install anyway")}
             </Button>
           ) : null}
         </>

@@ -1,9 +1,59 @@
 import { useEffect, useState } from "react";
-import { Check, CircleDashed, Download, RefreshCw, ShieldCheck, Trash2, Wrench } from "lucide-react";
+import { Check, CircleDashed, Download, Keyboard, RefreshCw, ShieldCheck, Trash2, Wrench } from "lucide-react";
 import { api, type Foundation, type Installed } from "../api";
-import { Button, Get, useStore } from "../ui";
+import { Button, Get, Switch, useStore } from "../ui";
 import { Remove } from "./Installed";
-import { en, t } from "../i18n";
+import { en, locale, t } from "../i18n";
+
+const KEYS_DE: Record<string, string> = { Insert: "Einfg", Delete: "Entf", Home: "Pos1", End: "Ende", "Page Up": "Bild auf", "Page Down": "Bild ab", "Scroll Lock": "Rollen" };
+/** The name printed on the key, which differs on a German keyboard. */
+const keyLabel = (k: string) => (locale().startsWith("de") ? KEYS_DE[k] ?? k : k);
+
+/** The menus a loader brings: which key opens each, and a switch for the ones that have a file. */
+export function Menus({ f }: { f: Foundation }) {
+  const s = useStore();
+  const [busy, setBusy] = useState(false);
+  if (!f.present || !f.menus.length) return null;
+  const running = s.boot.runner?.running;
+  return (
+    <ul className="menus">
+      {f.menus.map((m) => (
+        <li key={m.name} className={m.enabled ? "" : "dim"}>
+          <Keyboard size={15} aria-hidden />
+          <span>
+            <b>{t(m.name)}</b> {m.file ? (m.enabled ? t("opens with") : t("is off; would open with")) : t("is on")} <kbd>{keyLabel(m.key)}</kbd>
+            {!m.chosen && <small> {t("(default)")}</small>}
+          </span>
+          {m.file && (
+            <Switch
+              on={m.enabled}
+              disabled={busy || running || !f.enabled}
+              label={m.enabled ? t("Turn off {name}", { name: t(m.name) }) : t("Turn on {name}", { name: t(m.name) })}
+              onChange={async (on) => {
+                setBusy(true);
+                await s.attempt(() => api.toggleFile(m.file!, on), on ? t("{name} is on", { name: t(m.name) }) : t("{name} is off", { name: t(m.name) }));
+                await s.reload();
+                setBusy(false);
+              }}
+            />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Two things on one key, across both loaders. */
+export function KeyClash({ list }: { list: Foundation[] }) {
+  const on = list.filter((f) => f.present && f.enabled).flatMap((f) => f.menus.filter((m) => m.enabled));
+  const twice = [...new Set(on.map((m) => m.key))].filter((k) => on.filter((m) => m.key === k).length > 1);
+  if (!twice.length) return null;
+  return (
+    <p className="warn-text">
+      {twice.map((k) => t("{names} share the key {key}. Change one of them in its own menu, or switch one off.", { names: on.filter((m) => m.key === k).map((m) => t(m.name)).join(", "), key: keyLabel(k) })).join(" ")}
+    </p>
+  );
+}
 
 const WHAT = { vise: en("loads plugins and scripts"), vicehook: en("loads .asi files in mods") };
 
@@ -47,6 +97,7 @@ export function Loaders() {
           const stop = busy || running || !!s.jobs[f.uid];
           return (
             <li key={f.id}>
+              <div className="row">
               {f.present ? <Check size={20} className="ok" aria-hidden /> : <CircleDashed size={20} aria-hidden />}
               <div className="who">
                 <b>
@@ -85,10 +136,13 @@ export function Loaders() {
                   )}
                 </>
               )}
+              </div>
+              <Menus f={f} />
             </li>
           );
         })}
       </ul>
+      <KeyClash list={list} />
       <p className="soft safe">
         <ShieldCheck size={16} aria-hidden /> {t("Palm takes only the author's own release and checks it before installing. It backs up what is there first, and you can undo the step in Settings.")}
       </p>

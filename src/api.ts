@@ -238,7 +238,11 @@ export type Foundation = {
   neededBy: string[];
   /** ViceHook only: VISE brings its own copy. */
   viaVise: boolean;
+  /** The in-game menus and keys this loader brings. */
+  menus: LoaderMenu[];
 };
+/** A menu or key a loader brings. `file` is null for a key without a file, such as plugin reload. `chosen`: read from its settings, not the default. */
+export type LoaderMenu = { name: string; file: string | null; enabled: boolean; key: string; chosen: boolean };
 /** A finding of the folder check, with the one way out Palm offers. */
 export type Spot = {
   kind: "twice" | "nowhere";
