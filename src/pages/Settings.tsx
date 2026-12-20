@@ -4,6 +4,7 @@ import { ago, api, day, versionText, pickFolder, pickLauncher, pickRunner, size,
 import { Button, Head, Link, Modal, Switch, Tabs, useStore } from "../ui";
 import { en, locale, t, tn, tr } from "../i18n";
 import { Faq } from "./Faq";
+import { Loaders } from "./Loaders";
 
 const Line = ({ name, text, children }: { name: string; text?: ReactNode; children?: ReactNode }) => (
   <div className="set">
@@ -18,6 +19,7 @@ const Line = ({ name, text, children }: { name: string; text?: ReactNode; childr
 /** The tabs, in order. Also read by quick search. */
 export const SETTINGS: [id: string, name: string][] = [
   ["folders", en("Folders")],
+  ["loaders", en("Foundations")],
   ["sources", en("Mod sources")],
   ["look", en("Look and sound")],
   ["behaviour", en("Behaviour")],
@@ -198,7 +200,7 @@ export function SettingsPage() {
     const p = await pickFolder(title);
     if (p) await save({ [k]: p });
   };
-  const toggle = (k: "reduceMotion" | "sounds" | "refreshOnStart" | "deleteAfterInstall" | "saveCopies" | "startupNotice", name: string, text?: string) => (
+  const toggle = (k: "reduceMotion" | "sounds" | "refreshOnStart" | "deleteAfterInstall" | "saveCopies" | "startupNotice" | "loadersByHand" | "fetchLoaders", name: string, text?: string) => (
     <Line name={name} text={text}>
       <Switch on={set[k]} label={name} onChange={(v) => void save({ [k]: v })} />
     </Line>
@@ -288,6 +290,16 @@ export function SettingsPage() {
           <Line name={t("Search again")} text={t("Look for Vodka and your game on every drive.")}>
             <Button onClick={() => void save({ onboarded: false })}>{t("Open setup")}</Button>
           </Line>
+        </section>
+      )}
+
+      {view === "loaders" && (
+        <section className="panel">
+          <h2>{s.boot.runner ? t("Foundations in {name}", { name: s.boot.runner.name }) : t("Foundations")}</h2>
+          <p className="soft">{t("Most mods run on VISE or ViceHook. Both can be installed side by side.")}</p>
+          <Loaders />
+          {toggle("loadersByHand", t("Update VISE and ViceHook only on their own button"), t("Update all leaves them out, because a new loader can break mods that worked before."))}
+          {toggle("fetchLoaders", t("Get a missing VISE or ViceHook with the mod that needs it"), t("Without this, Palm asks before it installs one."))}
         </section>
       )}
 

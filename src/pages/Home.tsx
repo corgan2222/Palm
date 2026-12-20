@@ -60,6 +60,8 @@ export function Home() {
     ...(s.updates?.updates["foundation:vise"] ? [{ key: VISE, name: "VISE" }] : []),
     ...(s.updates?.updates["foundation:vicehook"] ? [{ key: VICEHOOK, name: "ViceHook" }] : []),
   ].filter((m) => !s.jobs[m.key]);
+  // The loaders update on their own button, unless the user wants them in Update all.
+  const bulk = updates.filter((m) => !settings.loadersByHand || (m.key !== VISE && m.key !== VICEHOOK));
   const trouble = s.installed.filter((i) => i.state !== "off" && i.health.verdict === "red");
   const careful = s.installed.filter((i) => i.state !== "off" && i.health.verdict !== "green").length;
   const moved = s.installed.filter(gameMoved);
@@ -211,14 +213,14 @@ export function Home() {
             {updates.length ? tn(updates.length, "1 update ready", "{n} updates ready") : s.updates ? t("Your mods are up to date") : t("Not checked yet")}
           </p>
           <div className="row">
-            {updates.length > 0 && (
+            {bulk.length > 0 && (
               <Button
                 kind="main"
                 icon={<Download size={15} />}
                 disabled={runner?.running}
-                onClick={() => updates.forEach((m) => s.install(m))}
+                onClick={() => bulk.forEach((m) => s.install(m))}
               >
-                {updates.length > 1 ? t("Update all ({n})", { n: updates.length }) : t("Update")}
+                {bulk.length > 1 ? t("Update all ({n})", { n: bulk.length }) : t("Update")}
               </Button>
             )}
             <Button icon={<RefreshCw size={15} />} disabled={!s.installed.length} onClick={() => void s.checkUpdates()}>

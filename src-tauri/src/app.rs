@@ -83,6 +83,10 @@ pub struct Settings {
     pub language: String,
     /// AI agents connected through `palm --mcp` may install, update, switch and uninstall mods.
     pub agents_may_change: bool,
+    /// VISE and ViceHook update only on their own button: Update all leaves them out.
+    pub loaders_by_hand: bool,
+    /// Get a missing VISE or ViceHook together with the mod that needs it, without asking.
+    pub fetch_loaders: bool,
 }
 
 impl Settings {
@@ -151,6 +155,8 @@ impl Default for Settings {
             startup_notice: true,
             language: "auto".into(),
             agents_may_change: false,
+            loaders_by_hand: true,
+            fetch_loaders: false,
         }
     }
 }
