@@ -2449,7 +2449,7 @@ body {
 .loaders {
   display: grid;
   gap: 10px;
-  margin: 0;
+  margin: 12px 0;
   padding: 0;
   list-style: none;
 }
