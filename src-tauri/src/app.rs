@@ -306,6 +306,11 @@ impl App {
     }
     /// A mod from the catalogue, the user's links or the installed list.
     pub(crate) fn find(&self, uid: &str) -> Result<ModInfo> {
+        // A mod whose updates come from another repository, such as a fork, is fetched from there.
+        // ponytail: the first record with this uid wins; per-runner sources if one mod gets two.
+        if let Some(r) = self.library.load().unwrap_or_default().into_iter().find(|r| r.info.uid == uid && r.update_from.is_some()) {
+            return Ok(r.source());
+        }
         if let Some(m) = lock(&self.catalogue).iter().find(|m| m.uid == uid) {
             return Ok(m.clone());
         }
@@ -1116,6 +1121,8 @@ impl App {
 pub struct Update {
     pub(crate) tag: String,
     at: Option<String>,
+    /// The user keeps the installed version, so this is a hint and "Update all" leaves it out.
+    pub(crate) kept: bool,
 }
 
 #[derive(Serialize)]
@@ -1132,6 +1139,14 @@ async fn check_updates(s: Tauri<'_, App>) -> Res<Updates> {
 
 pub(crate) async fn updates_now(s: &App) -> Result<Updates> {
     let mut out = Updates { updates: BTreeMap::new(), errors: vec![] };
+    // Files changed since install, such as a translation, are kept from now on. Skipped while files are being changed.
+    if let Ok(_one) = s.claim(false) {
+        match s.library.note_changes() {
+            Ok(names) if !names.is_empty() => say(&s.data, &format!("Changed since install, so kept at their version: {}", names.join(", "))),
+            Ok(_) => {}
+            Err(e) => say(&s.data, &format!("Could not compare installed files: {e:#}")),
+        }
+    }
     for r in s.library.load()? {
         match newer_for(s, &r).await {
             Ok(Some(u)) => {
@@ -1146,20 +1161,27 @@ pub(crate) async fn updates_now(s: &App) -> Result<Updates> {
 
 /// A newer version of an installed mod, if its source has one.
 pub(crate) async fn newer_for(s: &App, r: &Record) -> Result<Option<Update>> {
-    let Some(have) = &r.version else { return Ok(None) };
-    if r.info.repo.is_empty() {
+    // A mod with a chosen repository but no known version, such as an own mod, takes that repository's newest.
+    let have = match (&r.version, &r.update_from) {
+        (Some(v), _) => v.clone(),
+        (None, Some(_)) => String::new(),
+        (None, None) => return Ok(None),
+    };
+    let have = &have;
+    let src = r.source();
+    if src.repo.is_empty() {
         // Its site gives the version in the listing; there are no releases to ask for.
         let mut listed = lock(&s.catalogue).iter().find(|m| m.uid == r.info.uid).cloned();
         if let Some(m) = listed.as_mut().filter(|m| m.source == gta6modsfr::ID) {
             m.version = gta6modsfr::page(&s.net, m, false).await?.version;
         }
         let tag = listed.as_ref().and_then(|m| m.version.clone()).filter(|v| is_newer(v, have));
-        return Ok(tag.map(|tag| Update { tag, at: listed.and_then(|m| m.updated) }));
+        return Ok(tag.map(|tag| Update { tag, at: listed.and_then(|m| m.updated), kept: r.keep }));
     }
-    let list = forge::releases(&s.net, &r.info, true).await?;
+    let list = forge::releases(&s.net, &src, true).await?;
     let pre = list.iter().any(|x| x.tag == *have && x.prerelease);
     let newest = list.into_iter().find(|x| (pre || !x.prerelease) && x.assets.iter().any(|a| a.unusable.is_none()));
-    Ok(newest.filter(|n| is_newer(&n.tag, have)).map(|n| Update { tag: n.tag, at: n.at }))
+    Ok(newest.filter(|n| is_newer(&n.tag, have)).map(|n| Update { tag: n.tag, at: n.at, kept: r.keep }))
 }
 
 /// Tags with numbers compare by number; anything else counts as new when it differs.
@@ -1168,6 +1190,28 @@ fn is_newer(tag: &str, have: &str) -> bool {
         (Some(a), Some(b)) => plan::cmp_version(&a, &b).is_gt(),
         _ => tag != have,
     }
+}
+
+/// "Keep this version" on or off.
+#[tauri::command]
+async fn set_keep(app: AppHandle, id: String, keep: bool) -> Res<Record> {
+    work(app, "Keeping a version", move |s| s.library.set_keep(&id, keep)).await
+}
+
+/// Take updates from another GitHub repository, such as a fork, or from the mod's own listing again.
+#[tauri::command]
+async fn set_source(app: AppHandle, id: String, link: Option<String>) -> Res<Record> {
+    let from = match link.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+        Some(l) => {
+            let m = forge::from_link(&app.state::<App>().net, l).await.map_err(text)?;
+            if policy::unlisted(&m) {
+                return Err("Palm does not support this repository.".into());
+            }
+            Some(m)
+        }
+        None => None,
+    };
+    work(app, "Changing the source", move |s| s.library.set_source(&id, from)).await
 }
 
 #[derive(Serialize)]
@@ -2106,7 +2150,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
-            uninstall, set_enabled, check_updates, mod_files, toggle_file, toggle_vise, adopt, backups, restore_backup,
+            uninstall, set_enabled, check_updates, set_keep, set_source, mod_files, toggle_file, toggle_vise, adopt, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves,

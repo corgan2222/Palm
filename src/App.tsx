@@ -239,7 +239,9 @@ export function App() {
     if (!updates) return null;
     const bare = (v: string | null) => (v ?? "").replace(/^v/i, "");
     const left = Object.entries(updates.updates).filter(([id, u]) => !installed.some((i) => i.record.id === id && bare(i.record.version) === bare(u.tag)));
-    return { ...updates, updates: Object.fromEntries(left) };
+    // A mod whose version the user keeps only shows its update as a hint, so nothing updates it in passing.
+    const kept = (id: string) => installed.find((i) => i.record.id === id)?.record.keep;
+    return { ...updates, updates: Object.fromEntries(left.filter(([id]) => !kept(id))), kept: Object.fromEntries(left.filter(([id]) => kept(id))) };
   }, [updates, installed]);
 
   const store = useMemo<Store | null>(
@@ -252,7 +254,7 @@ export function App() {
           await attempt(async () => {
             const u = await api.checkUpdates();
             setUpdates(u);
-            const n = Object.keys(u.updates).length;
+            const n = Object.values(u.updates).filter((x) => !x.kept).length;
             toast(u.errors.length ? t("Could not check: {why}", { why: u.errors.map(tr).join("; ") }) : n ? tn(n, "1 update available", "{n} updates available") : t("No updates found"), u.errors.length > 0);
           });
         },
