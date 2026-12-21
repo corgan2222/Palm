@@ -44,6 +44,10 @@ function Row({ i }: { i: Item }) {
             {t("Resume")}
           </Button>
         )}
+        {i.state === "failed" && i.error?.startsWith("Windows Security") && (
+          // The user decides in Windows Security itself; Palm never changes it.
+          <Button onClick={() => void s.attempt(() => api.openProtectionHistory())}>{t("Open Protection history")}</Button>
+        )}
         {i.state === "failed" && (
           <Button icon={<RotateCcw size={15} />} onClick={() => act("start")}>
             {t("Retry")}
