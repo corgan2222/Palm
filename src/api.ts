@@ -90,6 +90,8 @@ export type Settings = {
   startupNotice: boolean;
   /** "auto" follows the Windows language. */
   language: "auto" | "en" | "de";
+  /** Agents connected through palm --mcp may change mods. */
+  agentsMayChange: boolean;
 };
 /** A runner set up in Palm. The current one comes first. */
 export type RunnerTarget = {
@@ -147,6 +149,8 @@ export type Boot = {
   showNotes: boolean;
   /** The Windows account name, for the welcome on Home. */
   userName: string | null;
+  /** This palm.exe, for connecting an AI agent. */
+  exe: string;
 };
 export type Candidate = { path: string; foundBy: string; version: string | null };
 export type SourceState = { id: string; count: number; fetchedAt: number | null; stale: string | null; error: string | null };

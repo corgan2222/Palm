@@ -57,7 +57,7 @@ const RUN: u8 = 0;
 const PAUSE: u8 = 1;
 const CANCEL: u8 = 2;
 
-type Notify = Box<dyn Fn(&[Item]) + Send + Sync>;
+pub type Notify = Box<dyn Fn(&[Item]) + Send + Sync>;
 
 pub struct Downloads {
     file: PathBuf,

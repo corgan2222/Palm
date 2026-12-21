@@ -77,6 +77,8 @@ pub struct Settings {
     pub startup_notice: bool,
     /// "auto" follows the Windows language; otherwise "en" or "de".
     pub language: String,
+    /// AI agents connected through `palm --mcp` may install, update, switch and uninstall mods.
+    pub agents_may_change: bool,
 }
 
 impl Settings {
@@ -143,6 +145,7 @@ impl Default for Settings {
             seen_notes: String::new(),
             startup_notice: true,
             language: "auto".into(),
+            agents_may_change: false,
         }
     }
 }
@@ -160,10 +163,10 @@ struct Staged {
 }
 
 pub struct App {
-    data: PathBuf,
-    net: Arc<Net>,
-    downloads: Arc<Downloads>,
-    library: Library,
+    pub(crate) data: PathBuf,
+    pub(crate) net: Arc<Net>,
+    pub(crate) downloads: Arc<Downloads>,
+    pub(crate) library: Library,
     settings: Mutex<Settings>,
     catalogue: Mutex<Vec<ModInfo>>,
     facts: Mutex<Facts>,
@@ -192,18 +195,46 @@ fn say(data: &Path, text: &str) {
     }
 }
 
+/// Said when another Palm, such as the one an AI agent started, is changing mods.
+pub const BUSY: &str = "Palm is busy changing mods. Try again in a moment.";
+
+/// Held for the length of a change.
+pub(crate) struct Claim<'a> {
+    _one: MutexGuard<'a, ()>,
+    _file: fs::File,
+}
+
+impl App {
+    /// One change at a time: in this process through `busy`, and between the window and an AI
+    /// agent's `palm --mcp` through a lock on a file, which Windows releases even when Palm is killed.
+    /// `wait` queues behind a change in this process; another process's change is refused at once.
+    pub(crate) fn claim(&self, wait: bool) -> Result<Claim<'_>> {
+        let one = match self.busy.try_lock() {
+            Ok(g) => g,
+            Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) if wait => lock(&self.busy),
+            Err(std::sync::TryLockError::WouldBlock) => bail!(BUSY),
+        };
+        let file = fs::OpenOptions::new().create(true).truncate(false).write(true).open(self.data.join("busy.lock"))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Claim { _one: one, _file: file }),
+            Err(fs::TryLockError::WouldBlock) => bail!(BUSY),
+            Err(fs::TryLockError::Error(e)) => Err(e.into()),
+        }
+    }
+
+    /// Run a change under the claim, and log a failure.
+    pub(crate) fn change<T>(&self, what: &str, f: impl FnOnce(&App) -> Result<T>) -> Result<T> {
+        let _held = self.claim(true)?;
+        f(self).inspect_err(|e| say(&self.data, &format!("{what} failed: {e:#}")))
+    }
+}
+
 /// Run file work off the interface thread, one change at a time, and log failures.
 async fn work<T: Send + 'static>(app: AppHandle, what: &'static str, f: impl FnOnce(&App) -> Result<T> + Send + 'static) -> Res<T> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let s = app.state::<App>();
-        let _one = lock(&s.busy);
-        f(&s).map_err(|e| {
-            say(&s.data, &format!("{what} failed: {e:#}"));
-            format!("{e:#}")
-        })
-    })
-    .await
-    .map_err(|e| format!("{what} stopped unexpectedly: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || app.state::<App>().change(what, f).map_err(text))
+        .await
+        .map_err(|e| format!("{what} stopped unexpectedly: {e}"))?
 }
 
 fn text(e: anyhow::Error) -> String {
@@ -211,7 +242,7 @@ fn text(e: anyhow::Error) -> String {
 }
 
 impl App {
-    fn settings(&self) -> Settings {
+    pub(crate) fn settings(&self) -> Settings {
         lock(&self.settings).clone()
     }
     fn save_settings(&self, s: Settings) -> Result<()> {
@@ -219,7 +250,7 @@ impl App {
         *lock(&self.settings) = s;
         Ok(())
     }
-    fn runner(&self) -> Result<Option<Runner>> {
+    pub(crate) fn runner(&self) -> Result<Option<Runner>> {
         let s = self.settings();
         let Some(exe) = &s.runner_exe else { return Ok(None) };
         runner::inspect(exe, s.mods_dir.as_deref(), launcher().as_ref()).map(Some)
@@ -261,7 +292,7 @@ impl App {
         }).collect()
     }
     /// The runner, ready to be changed.
-    fn idle_runner(&self) -> Result<Runner> {
+    pub(crate) fn idle_runner(&self) -> Result<Runner> {
         let r = self.runner()?.context("Set your Vodka folder first")?;
         ensure!(!r.running, "Vodka is running. Close the game first.");
         Ok(r)
@@ -270,11 +301,11 @@ impl App {
     fn game_dir(&self) -> Option<PathBuf> {
         self.settings().game_dir.filter(|d| runner::validate_game(d).is_ok())
     }
-    fn game_build(&self) -> Option<String> {
+    pub(crate) fn game_build(&self) -> Option<String> {
         runner::game_build(self.settings().game_dir.as_deref()?)
     }
     /// A mod from the catalogue, the user's links or the installed list.
-    fn find(&self, uid: &str) -> Result<ModInfo> {
+    pub(crate) fn find(&self, uid: &str) -> Result<ModInfo> {
         if let Some(m) = lock(&self.catalogue).iter().find(|m| m.uid == uid) {
             return Ok(m.clone());
         }
@@ -314,7 +345,7 @@ impl App {
             say(&self.data, &format!("Copying the saves failed: {e:#}"));
         }
     }
-    fn drop_stage(&self, token: &str) {
+    pub(crate) fn drop_stage(&self, token: &str) {
         if let Some(s) = lock(&self.staged).remove(token) {
             let _ = fs::remove_dir_all(s.dir);
         }
@@ -364,13 +395,13 @@ fn launcher() -> Option<runner::LauncherConfig> {
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Review {
-    token: String,
+    pub(crate) token: String,
     info: ModInfo,
     version: Option<String>,
     asset: String,
     plan: Plan,
     targets: Vec<String>,
-    report: Report,
+    pub(crate) report: Report,
     /// Version already installed, when this is an update or reinstall.
     installed: Option<String>,
 }
@@ -397,6 +428,8 @@ pub struct Boot {
     show_notes: bool,
     /// The Windows account name, for the welcome on Home. Shown only inside the app.
     user_name: Option<String>,
+    /// This palm.exe, for the command that connects an AI agent.
+    exe: PathBuf,
 }
 
 /// The Windows account name with a capital first letter, so "josiah" greets as "Josiah".
@@ -405,6 +438,27 @@ fn user_name() -> Option<String> {
     let mut c = n.trim().chars();
     let first = c.next()?;
     Some(first.to_uppercase().chain(c).collect())
+}
+
+/// Where Palm stands, for an agent: versions, the runner, and whether the game runs.
+pub(crate) fn status_now(s: &App) -> serde_json::Value {
+    let (runner, error) = match s.runner() {
+        Ok(r) => (r, None),
+        Err(e) => (None, Some(text(e))),
+    };
+    serde_json::json!({
+        "palm": env!("CARGO_PKG_VERSION"),
+        "runner": runner.as_ref().map(|r| serde_json::json!({
+            "name": r.name, "version": r.version, "folder": r.dir, "modsFolder": r.native_dir,
+            "vise": r.vise.as_ref().map(|v| v.version.clone().unwrap_or_else(|| "unknown version".into())),
+            "warnings": r.warnings,
+        })),
+        "runnerError": error,
+        "gameBuild": s.game_build(),
+        "gameRunning": runner.as_ref().is_some_and(|r| r.running),
+        "agentsMayChange": s.settings().agents_may_change,
+        "signedInToGitHub": s.net.login().is_some(),
+    })
 }
 
 fn boot_now(s: &App) -> Boot {
@@ -428,6 +482,7 @@ fn boot_now(s: &App) -> Boot {
         targets: s.targets(),
         show_notes: settings.onboarded && settings.seen_notes != env!("CARGO_PKG_VERSION"),
         user_name: user_name(),
+        exe: std::env::current_exe().unwrap_or_default(),
         settings,
     }
 }
@@ -507,24 +562,24 @@ async fn find_folders() -> Res<detect::Found> {
 #[derive(Serialize, Clone)]
 pub struct Listed {
     #[serde(flatten)]
-    info: ModInfo,
-    vodka: VodkaWord,
+    pub(crate) info: ModInfo,
+    pub(crate) vodka: VodkaWord,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceState {
-    id: &'static str,
+    pub(crate) id: &'static str,
     count: usize,
     fetched_at: Option<u64>,
     stale: Option<String>,
-    error: Option<String>,
+    pub(crate) error: Option<String>,
 }
 
 #[derive(Serialize)]
 pub struct Catalogue {
-    mods: Vec<Listed>,
-    sources: Vec<SourceState>,
+    pub(crate) mods: Vec<Listed>,
+    pub(crate) sources: Vec<SourceState>,
 }
 
 /// Everything the active sources list, before the GTA VI check.
@@ -560,7 +615,11 @@ async fn gather(s: &App, fresh: bool) -> (Vec<ModInfo>, Vec<SourceState>) {
 /// What Discover shows: only listings proven to be GTA VI mods with a file Palm can install.
 #[tauri::command]
 async fn catalogue(s: Tauri<'_, App>, fresh: bool) -> Res<Catalogue> {
-    let (mut mods, mut states) = gather(&s, fresh).await;
+    Ok(catalogue_now(&s, fresh).await)
+}
+
+pub(crate) async fn catalogue_now(s: &App, fresh: bool) -> Catalogue {
+    let (mut mods, mut states) = gather(s, fresh).await;
     {
         let facts = lock(&s.facts);
         mods.retain(|m| facts::verified(m, facts.get(&m.uid)));
@@ -576,10 +635,10 @@ async fn catalogue(s: Tauri<'_, App>, fresh: bool) -> Res<Catalogue> {
         st.count = mods.iter().filter(|m| m.source == st.id).count();
     }
     lock(&s.catalogue).clone_from(&mods);
-    Ok(Catalogue {
+    Catalogue {
         mods: mods.into_iter().map(|info| Listed { vodka: compat::vodka_word(&info), info }).collect(),
         sources: states,
-    })
+    }
 }
 
 /// Check listings that are new or changed. Returns whether the catalogue may look different.
@@ -602,28 +661,44 @@ async fn verify_listings(s: Tauri<'_, App>) -> Res<bool> {
 
 #[tauri::command]
 async fn releases(s: Tauri<'_, App>, uid: String, fresh: bool) -> Res<Vec<forge::Release>> {
-    let m = s.find(&uid).map_err(text)?;
+    releases_now(&s, &uid, fresh).await.map_err(text)
+}
+
+pub(crate) async fn releases_now(s: &App, uid: &str, fresh: bool) -> Result<Vec<forge::Release>> {
+    let m = s.find(uid)?;
     if m.repo.is_empty() && m.source == gta6mods::ID {
-        return gta6mods::versions(&s.net, &m, fresh).await.map_err(text);
+        return gta6mods::versions(&s.net, &m, fresh).await;
     }
     if m.source == gta6modsfr::ID {
-        return gta6modsfr::versions(&s.net, &m, fresh).await.map_err(text);
+        return gta6modsfr::versions(&s.net, &m, fresh).await;
     }
-    forge::releases(&s.net, &m, fresh).await.map_err(text)
+    forge::releases(&s.net, &m, fresh).await
 }
+
 #[tauri::command]
 async fn readme(s: Tauri<'_, App>, uid: String) -> Res<String> {
-    let m = s.find(&uid).map_err(text)?;
+    readme_now(&s, &uid).await.map_err(text)
+}
+
+pub(crate) async fn readme_now(s: &App, uid: &str) -> Result<String> {
+    let m = s.find(uid)?;
     if m.source == gta6modsfr::ID {
-        return gta6modsfr::page(&s.net, &m, false).await.map(|p| p.about).map_err(text);
+        return gta6modsfr::page(&s.net, &m, false).await.map(|p| p.about);
     }
-    forge::readme(&s.net, &m).await.map_err(text)
+    forge::readme(&s.net, &m).await
 }
 
 #[tauri::command(async)]
 fn precheck(s: Tauri<App>, uid: String) -> Res<Report> {
-    let m = s.find(&uid).map_err(text)?;
-    s.with_env(|env| Ok(compat::before_download(&m, env))).map_err(text)
+    s.precheck(&uid).map_err(text)
+}
+
+impl App {
+    /// The checks Palm shows on a mod's page, before anything is downloaded.
+    pub(crate) fn precheck(&self, uid: &str) -> Result<Report> {
+        let m = self.find(uid)?;
+        self.with_env(|env| Ok(compat::before_download(&m, env)))
+    }
 }
 
 #[tauri::command]
@@ -655,14 +730,19 @@ fn remove_link(s: Tauri<App>, uid: String) -> Res<()> {
 #[serde(rename_all = "camelCase")]
 pub struct Started {
     /// The queued download, or nothing when it has to be done by hand.
-    id: Option<String>,
-    manual: Option<String>,
+    pub(crate) id: Option<String>,
+    pub(crate) manual: Option<String>,
 }
 
 /// Queue a mod's download: the named file, or the best one for Vodka when none is named.
 /// The address is always looked up here; the interface never supplies one.
 #[tauri::command]
 async fn download(s: Tauri<'_, App>, uid: String, tag: Option<String>, asset: Option<String>) -> Res<Started> {
+    download_now(&s, uid, tag, asset).await
+}
+
+/// A tag without a file name picks the best file of that release.
+pub(crate) async fn download_now(s: &App, uid: String, tag: Option<String>, asset: Option<String>) -> Res<Started> {
     let m = s.find(&uid).map_err(text)?;
     if policy::unlisted(&m) {
         return Err(policy::refused(&m).unwrap_or("Palm does not support this mod.").into());
@@ -686,8 +766,9 @@ async fn download(s: Tauri<'_, App>, uid: String, tag: Option<String>, asset: Op
             let rel = all.into_iter().find(|r| r.tag == tag).ok_or("That release is gone. Refresh and try again.")?;
             (tag, rel.assets.into_iter().find(|a| a.name == asset).ok_or("That file is gone. Refresh and try again.")?)
         }
-        _ => match forge::best(&all) {
+        (tag, _) => match forge::best(&all.iter().filter(|r| tag.as_ref().is_none_or(|t| &r.tag == t)).cloned().collect::<Vec<_>>()) {
             Some((r, a)) => (r.tag.clone(), a.clone()),
+            None if tag.is_some() && !all.iter().any(|r| Some(&r.tag) == tag.as_ref()) => return Err("That release is gone. Refresh and try again.".into()),
             None => {
                 let why = match all.iter().flat_map(|r| &r.assets).next() {
                     Some(_) => "Its author only shares it in a form Palm cannot install by itself, such as a setup program.",
@@ -727,7 +808,7 @@ async fn download_action(s: Tauri<'_, App>, id: String, action: String) -> Res<(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum From {
+pub(crate) enum From {
     Download(String),
     File(PathBuf),
     /// A file the user got from a listed mod's own page.
@@ -737,7 +818,14 @@ enum From {
 /// Unpack into a private staging folder and report on what is inside. Changes nothing else.
 #[tauri::command]
 async fn prepare(app: AppHandle, from: From) -> Res<Review> {
-    work(app, "Reading the mod", move |s| {
+    work(app, "Reading the mod", move |s| s.prepare_now(from)).await
+}
+
+impl App {
+    /// Unpack and check a mod. Run under `change`. A failure, and a check that found something
+    /// worth asking about, are kept for "Ask an AI" and for a connected agent.
+    pub(crate) fn prepare_now(&self, from: From) -> Result<Review> {
+        let s = self;
         let (path, mut info, version, integrity, download) = match from {
             From::Download(id) => {
                 let i = s.downloads.get(&id)?;
@@ -775,6 +863,8 @@ async fn prepare(app: AppHandle, from: From) -> Res<Review> {
                 (path, info, version, Integrity::Local, None)
             }
         };
+        let (what, was) = (info.clone(), version.clone());
+        let got = (|| {
         if let Some(threat) = defender::scan(&path) {
             say(&s.data, &format!("{} flagged by Windows Security: {threat}", info.name));
             if let Some(id) = &download {
@@ -808,8 +898,18 @@ async fn prepare(app: AppHandle, from: From) -> Res<Review> {
             s.take_off_list(&r.info.uid, r.version.clone())?;
         }
         Ok(r)
-    })
-    .await
+        })();
+        match &got {
+            Ok(r) if r.report.verdict != compat::Verdict::Green => s.note_problem(&r.info, r.version.clone(), None, &r.report),
+            Err(e) => s.note_problem(&what, was, Some(text_of(e)), &Report::default()),
+            Ok(_) => {}
+        }
+        got
+    }
+}
+
+fn text_of(e: &anyhow::Error) -> String {
+    format!("{e:#}")
 }
 
 /// A file picked from disk says little; its mod.json or first heading may say more. The
@@ -867,8 +967,16 @@ fn progress(app: &AppHandle) -> impl Fn(usize, usize, &str) + use<> {
 #[tauri::command]
 async fn install(app: AppHandle, token: String, accepted: bool) -> Res<Record> {
     let tell = progress(&app);
-    work(app, "Install", move |s| {
-        let (review, r) = s.review(&token)?;
+    work(app, "Install", move |s| s.install_now(&token, accepted, &tell)).await
+}
+
+impl App {
+    /// Put a checked mod in place. `accepted` means the user read the warnings. Run under `change`.
+    pub(crate) fn install_now(&self, token: &str, accepted: bool, tell: &dyn Fn(usize, usize, &str)) -> Result<Record> {
+        let s = self;
+        let (review, r) = s.review(token)?;
+        let (what, was, report) = (review.info.clone(), review.version.clone(), review.report.clone());
+        let got = (|| {
         ensure!(!r.running, "Vodka is running. Close the game first.");
         // A missing mod it needs may have been added by hand under another name, so the user may go on.
         if let Some(b) = review.report.findings.iter().find(|f| f.level == Level::Block && !(accepted && f.fix.as_deref() == Some("mods"))) {
@@ -880,7 +988,7 @@ async fn install(app: AppHandle, token: String, accepted: bool) -> Res<Record> {
         );
         let (dir, download) = {
             let st = lock(&s.staged);
-            let st = st.get(&token).context("This review has expired")?;
+            let st = st.get(token).context("This review has expired")?;
             (st.dir.clone(), st.download.clone())
         };
         s.keep_saves(&r, &format!("Before installing {}", review.info.name));
@@ -896,9 +1004,9 @@ async fn install(app: AppHandle, token: String, accepted: bool) -> Res<Record> {
                 report: review.report,
                 game_build: s.game_build(),
             },
-            &tell,
+            tell,
         )?;
-        s.drop_stage(&token);
+        s.drop_stage(token);
         say(&s.data, &format!("Installed {} {} ({} files)", rec.info.name, rec.version.as_deref().unwrap_or(""), rec.files.len()));
         if let Some(id) = download.filter(|_| s.settings().delete_after_install)
             && let Ok(i) = s.downloads.get(&id)
@@ -907,23 +1015,31 @@ async fn install(app: AppHandle, token: String, accepted: bool) -> Res<Record> {
             s.downloads.cancel(&id);
         }
         Ok(rec)
-    })
-    .await
+        })();
+        if let Err(e) = &got {
+            s.note_problem(&what, was, Some(text_of(e)), &report);
+        }
+        got
+    }
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstalledMod {
-    record: Record,
-    state: library::State,
-    health: Report,
+    pub(crate) record: Record,
+    pub(crate) state: library::State,
+    pub(crate) health: Report,
     vodka: VodkaWord,
 }
 
 #[tauri::command(async)]
 fn installed(s: Tauri<App>) -> Res<Vec<InstalledMod>> {
+    installed_now(&s).map_err(text)
+}
+
+pub(crate) fn installed_now(s: &App) -> Result<Vec<InstalledMod>> {
     // Mods without a noted game version get the present one. Skipped while files are being changed.
-    if let (Some(build), Ok(_one)) = (s.game_build(), s.busy.try_lock())
+    if let (Some(build), Ok(_one)) = (s.game_build(), s.claim(false))
         && let Err(e) = s.library.note_build(&build, None)
     {
         say(&s.data, &format!("Could not note the game version: {e:#}"));
@@ -947,9 +1063,7 @@ fn installed(s: Tauri<App>) -> Res<Vec<InstalledMod>> {
             .collect())
     };
     // A missing Vodka folder must not hide the list.
-    s.with_env(make)
-        .or_else(|_| make(&Env::new(None, None, &s.library.load()?, &[])))
-        .map_err(text)
+    s.with_env(make).or_else(|_| make(&Env::new(None, None, &s.library.load()?, &[])))
 }
 
 /// The user says these mods still work after the game changed.
@@ -970,71 +1084,82 @@ fn uninstall_preview(s: Tauri<App>, id: String) -> Res<Preview> {
 #[tauri::command]
 async fn uninstall(app: AppHandle, id: String, remove_changed: bool) -> Res<Vec<PathBuf>> {
     let tell = progress(&app);
-    work(app, "Uninstall", move |s| {
-        // The folder may be gone; the mod can still be taken off the list then.
-        if let Ok(Some(r)) = s.runner() {
-            ensure!(!r.running, "Vodka is running. Close the game first.");
-            s.keep_saves(&r, "Before uninstalling a mod");
-        }
-        let kept = s.library.uninstall(&id, remove_changed, &tell)?;
-        say(&s.data, &format!("Uninstalled {id}, {} changed files kept", kept.len()));
-        Ok(kept)
-    })
-    .await
+    work(app, "Uninstall", move |s| s.uninstall_now(&id, remove_changed, &tell)).await
 }
 
 #[tauri::command]
 async fn set_enabled(app: AppHandle, id: String, on: bool) -> Res<()> {
-    work(app, "Switching the mod", move |s| {
-        s.idle_runner()?;
-        s.library.set_enabled(&id, on)
-    })
-    .await
+    work(app, "Switching the mod", move |s| s.set_enabled_now(&id, on)).await
+}
+
+impl App {
+    /// Run under `change`. Returns the changed files that were kept.
+    pub(crate) fn uninstall_now(&self, id: &str, remove_changed: bool, tell: &dyn Fn(usize, usize, &str)) -> Result<Vec<PathBuf>> {
+        // The folder may be gone; the mod can still be taken off the list then.
+        if let Ok(Some(r)) = self.runner() {
+            ensure!(!r.running, "Vodka is running. Close the game first.");
+            self.keep_saves(&r, "Before uninstalling a mod");
+        }
+        let kept = self.library.uninstall(id, remove_changed, tell)?;
+        say(&self.data, &format!("Uninstalled {id}, {} changed files kept", kept.len()));
+        Ok(kept)
+    }
+
+    /// Run under `change`.
+    pub(crate) fn set_enabled_now(&self, id: &str, on: bool) -> Result<()> {
+        self.idle_runner()?;
+        self.library.set_enabled(id, on)
+    }
 }
 
 #[derive(Serialize)]
 pub struct Update {
-    tag: String,
+    pub(crate) tag: String,
     at: Option<String>,
 }
 
 #[derive(Serialize)]
 pub struct Updates {
-    updates: BTreeMap<String, Update>,
-    errors: Vec<String>,
+    /// By installed record id.
+    pub(crate) updates: BTreeMap<String, Update>,
+    pub(crate) errors: Vec<String>,
 }
 
 #[tauri::command]
 async fn check_updates(s: Tauri<'_, App>) -> Res<Updates> {
+    updates_now(&s).await.map_err(text)
+}
+
+pub(crate) async fn updates_now(s: &App) -> Result<Updates> {
     let mut out = Updates { updates: BTreeMap::new(), errors: vec![] };
-    for r in s.library.load().map_err(text)? {
-        let Some(have) = &r.version else { continue };
-        if r.info.repo.is_empty() {
-            // Its site gives the version in the listing; there are no releases to ask for.
-            let mut listed = lock(&s.catalogue).iter().find(|m| m.uid == r.info.uid).cloned();
-            if let Some(m) = listed.as_mut().filter(|m| m.source == gta6modsfr::ID) {
-                match gta6modsfr::page(&s.net, m, false).await {
-                    Ok(p) => m.version = p.version,
-                    Err(e) => out.errors.push(format!("{}: {e:#}", m.name)),
-                }
+    for r in s.library.load()? {
+        match newer_for(s, &r).await {
+            Ok(Some(u)) => {
+                out.updates.insert(r.id, u);
             }
-            if let Some(tag) = listed.as_ref().and_then(|m| m.version.clone()).filter(|v| is_newer(v, have)) {
-                out.updates.insert(r.id, Update { tag, at: listed.and_then(|m| m.updated) });
-            }
-            continue;
-        }
-        match forge::releases(&s.net, &r.info, true).await {
-            Ok(list) => {
-                let pre = list.iter().any(|x| x.tag == *have && x.prerelease);
-                let newest = list.into_iter().find(|x| (pre || !x.prerelease) && x.assets.iter().any(|a| a.unusable.is_none()));
-                if let Some(n) = newest.filter(|n| is_newer(&n.tag, have)) {
-                    out.updates.insert(r.id, Update { tag: n.tag, at: n.at });
-                }
-            }
+            Ok(None) => {}
             Err(e) => out.errors.push(format!("{}: {e:#}", r.info.name)),
         }
     }
     Ok(out)
+}
+
+/// A newer version of an installed mod, if its source has one.
+pub(crate) async fn newer_for(s: &App, r: &Record) -> Result<Option<Update>> {
+    let Some(have) = &r.version else { return Ok(None) };
+    if r.info.repo.is_empty() {
+        // Its site gives the version in the listing; there are no releases to ask for.
+        let mut listed = lock(&s.catalogue).iter().find(|m| m.uid == r.info.uid).cloned();
+        if let Some(m) = listed.as_mut().filter(|m| m.source == gta6modsfr::ID) {
+            m.version = gta6modsfr::page(&s.net, m, false).await?.version;
+        }
+        let tag = listed.as_ref().and_then(|m| m.version.clone()).filter(|v| is_newer(v, have));
+        return Ok(tag.map(|tag| Update { tag, at: listed.and_then(|m| m.updated) }));
+    }
+    let list = forge::releases(&s.net, &r.info, true).await?;
+    let pre = list.iter().any(|x| x.tag == *have && x.prerelease);
+    let newest = list.into_iter().find(|x| (pre || !x.prerelease) && x.assets.iter().any(|a| a.unusable.is_none()));
+    Ok(newest.filter(|n| is_newer(&n.tag, have)).map(|n| Update { tag: n.tag, at: n.at }))
 }
 
 /// Tags with numbers compare by number; anything else counts as new when it differs.
@@ -1574,16 +1699,32 @@ async fn purge_backups(app: AppHandle, days: u32) -> Res<usize> {
 
 #[tauri::command(async)]
 fn log_tail(s: Tauri<App>) -> String {
-    let all = fs::read_to_string(s.data.join("palm.log")).unwrap_or_default();
-    let lines: Vec<_> = all.lines().collect();
-    lines[lines.len().saturating_sub(300)..].join("\n")
+    s.log_tail(300).join("\n")
+}
+
+impl App {
+    pub(crate) fn log_tail(&self, n: usize) -> Vec<String> {
+        let all = fs::read_to_string(self.data.join("palm.log")).unwrap_or_default();
+        let lines: Vec<_> = all.lines().map(str::to_owned).collect();
+        lines[lines.len().saturating_sub(n)..].to_vec()
+    }
+}
+
+/// The user's profile folder as `%USERPROFILE%`, so a text that leaves the app holds no name.
+pub(crate) fn scrub(text: &str) -> String {
+    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    if home.is_empty() { text.into() } else { text.replace(&home, "%USERPROFILE%") }
 }
 
 /// Plain text for bug reports. The user's profile folder is shortened so it holds no name.
 #[tauri::command(async)]
 fn diagnostics(s: Tauri<App>) -> String {
+    diagnostics_now(&s)
+}
+
+pub(crate) fn diagnostics_now(s: &App) -> String {
     use std::fmt::Write;
-    let b = boot_now(&s);
+    let b = boot_now(s);
     let mut o = format!("Palm {}\n", b.version);
     let show = |p: &Option<PathBuf>| p.as_ref().map_or("not set".into(), |p| p.display().to_string());
     let _ = writeln!(o, "Vodka: {} {}", show(&b.settings.runner_exe), b.runner_error.unwrap_or_default());
@@ -1611,8 +1752,7 @@ fn diagnostics(s: Tauri<App>) -> String {
             let _ = writeln!(o, "Installed list: {e:#}");
         }
     }
-    let home = std::env::var("USERPROFILE").unwrap_or_default();
-    if home.is_empty() { o } else { o.replace(&home, "%USERPROFILE%") }
+    scrub(&o)
 }
 
 #[derive(Serialize)]
@@ -1683,6 +1823,66 @@ async fn github_device_wait(s: Tauri<'_, App>) -> Res<GitHubState> {
 #[tauri::command(async)]
 fn github_device_cancel(s: Tauri<App>) {
     *lock(&s.device) = None;
+}
+
+/// An install that failed, or whose check found something worth asking about.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Problem {
+    pub at: String,
+    pub uid: String,
+    pub name: String,
+    pub version: Option<String>,
+    pub source: String,
+    pub page: String,
+    pub error: Option<String>,
+    /// Warnings and conflicts only.
+    pub findings: Vec<compat::Finding>,
+}
+
+/// Kept in a file, not in memory: the window and an agent's `palm --mcp` are two processes.
+const PROBLEMS_KEPT: usize = 5;
+
+impl App {
+    fn note_problem(&self, info: &ModInfo, version: Option<String>, error: Option<String>, report: &Report) {
+        let path = self.data.join("problems.json");
+        let mut all: Vec<Problem> = fsx::read_json(&path).unwrap_or_default();
+        all.push(Problem {
+            at: chrono::Utc::now().to_rfc3339(),
+            uid: info.uid.clone(),
+            name: info.name.clone(),
+            version,
+            source: info.source.clone(),
+            page: info.page.clone(),
+            error: error.map(|e| scrub(&e)),
+            findings: report.findings.iter().filter(|f| f.level >= Level::Warn).cloned().collect(),
+        });
+        let extra = all.len().saturating_sub(PROBLEMS_KEPT);
+        all.drain(..extra);
+        let _ = fsx::write_json(&path, &all);
+    }
+
+    /// The last install problems, newest first.
+    pub(crate) fn problems(&self) -> Vec<Problem> {
+        let mut all: Vec<Problem> = fsx::read_json(&self.data.join("problems.json")).unwrap_or_default();
+        all.reverse();
+        all
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiContext {
+    diagnostics: String,
+    log: Vec<String>,
+    problems: Vec<Problem>,
+}
+
+/// What "Ask an AI" puts in its request: the diagnostics text, the last log lines and install
+/// problems, all with the user's folder name left out. Nothing here is sent anywhere.
+#[tauri::command(async)]
+fn ai_context(s: Tauri<App>) -> AiContext {
+    AiContext { diagnostics: diagnostics_now(&s), log: s.log_tail(40).iter().map(|l| scrub(l)).collect(), problems: s.problems() }
 }
 
 #[tauri::command(async)]
@@ -1760,75 +1960,119 @@ async fn thumb(net: &Net, url: &str) -> Result<(Vec<u8>, &'static str)> {
     Ok((b, kind))
 }
 
+impl App {
+    /// Read the data folder and get ready. `agent` is set for `palm --mcp` and `--json`, which may run
+    /// beside the window: it leaves the window's settings and downloads alone.
+    pub(crate) fn open(data: PathBuf, agent: bool, notify: &dyn Fn() -> downloads::Notify) -> Result<App> {
+        fs::create_dir_all(&data)?;
+        let mut notes = vec![];
+        let mut settings: Settings = fsx::read_json(&data.join("settings.json")).unwrap_or_else(|e| {
+            if !agent {
+                let _ = fs::rename(data.join("settings.json"), data.join("settings.damaged.json"));
+                notes.push(format!("Your settings file was damaged and has been reset. The old one is kept as settings.damaged.json. ({e:#})"));
+            }
+            Settings::default()
+        });
+        if settings.download_dir.as_os_str().is_empty() {
+            settings.download_dir = data.join("downloads");
+        }
+        // A new install has nothing to catch up on; release notes show after updates only.
+        if !agent && !settings.onboarded && settings.seen_notes.is_empty() {
+            settings.seen_notes = env!("CARGO_PKG_VERSION").into();
+            let _ = fsx::write_json(&data.join("settings.json"), &settings);
+        }
+        let net = Arc::new(Net::new(data.join("cache"), Some(signin::Vault::new(&data)))?);
+        let list = data.join(if agent { "agent-downloads.json" } else { "downloads.json" });
+        let downloads = Downloads::new(list.clone(), net.clone(), notify()).or_else(|e| {
+            say(&data, &format!("Download list reset: {e:#}"));
+            let _ = fs::rename(&list, list.with_extension("damaged.json"));
+            Downloads::new(list, net.clone(), notify())
+        })?;
+        let app = App {
+            net,
+            downloads,
+            library: Library::new(&data),
+            settings: Mutex::new(settings),
+            catalogue: Mutex::default(),
+            facts: Mutex::new(facts::load(&data.join("facts.json"))),
+            learning: tokio::sync::Mutex::default(),
+            staged: Mutex::default(),
+            busy: Mutex::default(),
+            notice: Mutex::default(),
+            device: Mutex::default(),
+            data,
+        };
+        // Undoing an interrupted change is only safe while no other Palm is in the middle of one.
+        if let Ok(_held) = app.claim(false) {
+            if !agent {
+                // The window's reviews; an agent's never outlive the change it holds the claim for.
+                let _ = fs::remove_dir_all(app.data.join("staging"));
+            }
+            match app.library.recover() {
+                Ok(Some(what)) => notes.push(format!("\"{what}\" was interrupted last time. Palm put every file back as it was.")),
+                Ok(None) => {}
+                Err(e) => notes.push(format!("An interrupted change could not be undone yet: {e:#}. Close the game and restart Palm.")),
+            }
+            let days = app.settings().backup_days;
+            if !agent
+                && days > 0
+                && let Err(e) = app.library.purge(i64::from(days))
+            {
+                say(&app.data, &format!("Deleting old backups failed: {e:#}"));
+            }
+        }
+        for n in &notes {
+            say(&app.data, n);
+        }
+        say(&app.data, &format!("Palm {} started{}", env!("CARGO_PKG_VERSION"), if agent { " for an AI agent" } else { "" }));
+        *lock(&app.notice) = (!notes.is_empty()).then(|| notes.join("\n"));
+        Ok(app)
+    }
+
+    /// Settings and listing facts as the window last saved them. An agent reads them before each tool call.
+    pub(crate) fn reread(&self) {
+        if let Ok(mut set) = fsx::read_json::<Settings>(&self.data.join("settings.json")) {
+            if set.download_dir.as_os_str().is_empty() {
+                set.download_dir = self.data.join("downloads");
+            }
+            *lock(&self.settings) = set;
+        }
+        *lock(&self.facts) = facts::load(&self.data.join("facts.json"));
+    }
+
+    pub(crate) fn settings_now(&self) -> Settings {
+        self.settings()
+    }
+
+    pub(crate) fn say(&self, text: &str) {
+        say(&self.data, text);
+    }
+}
+
+/// The data folder: PALM_DATA keeps a second, separate set of data, for testing or a portable copy.
+pub(crate) fn data_dir(standard: impl FnOnce() -> Result<PathBuf>) -> Result<PathBuf> {
+    std::env::var_os("PALM_DATA").map(PathBuf::from).map_or_else(standard, Ok)
+}
+
 fn setup(app: &AppHandle) -> Result<()> {
-    // PALM_DATA keeps a second, separate set of data, for testing or a portable copy.
-    let data = match std::env::var_os("PALM_DATA") {
-        Some(d) => PathBuf::from(d),
-        None => app.path().app_data_dir()?,
-    };
-    fs::create_dir_all(&data)?;
-    let _ = fs::remove_dir_all(data.join("staging"));
-    let mut notes = vec![];
-    let mut settings: Settings = fsx::read_json(&data.join("settings.json")).unwrap_or_else(|e| {
-        let _ = fs::rename(data.join("settings.json"), data.join("settings.damaged.json"));
-        notes.push(format!("Your settings file was damaged and has been reset. The old one is kept as settings.damaged.json. ({e:#})"));
-        Settings::default()
-    });
-    if settings.download_dir.as_os_str().is_empty() {
-        settings.download_dir = data.join("downloads");
-    }
-    // A new install has nothing to catch up on; release notes show after updates only.
-    if !settings.onboarded && settings.seen_notes.is_empty() {
-        settings.seen_notes = env!("CARGO_PKG_VERSION").into();
-        let _ = fsx::write_json(&data.join("settings.json"), &settings);
-    }
-    let library = Library::new(&data);
-    match library.recover() {
-        Ok(Some(what)) => notes.push(format!("\"{what}\" was interrupted last time. Palm put every file back as it was.")),
-        Ok(None) => {}
-        Err(e) => notes.push(format!("An interrupted change could not be undone yet: {e:#}. Close the game and restart Palm.")),
-    }
-    if settings.backup_days > 0
-        && let Err(e) = library.purge(i64::from(settings.backup_days))
-    {
-        say(&data, &format!("Deleting old backups failed: {e:#}"));
-    }
-    for n in &notes {
-        say(&data, n);
-    }
-    let net = Arc::new(Net::new(data.join("cache"), Some(signin::Vault::new(&data)))?);
+    let data = data_dir(|| Ok(app.path().app_data_dir()?))?;
     let out = app.clone();
-    let notify = Box::new(move |items: &[Item]| {
-        let _ = out.emit("downloads", items);
-    });
-    let list = data.join("downloads.json");
-    let downloads = Downloads::new(list.clone(), net.clone(), notify).or_else(|e| {
-        say(&data, &format!("Download list reset: {e:#}"));
-        let _ = fs::rename(&list, data.join("downloads.damaged.json"));
-        let out = app.clone();
-        Downloads::new(list, net.clone(), Box::new(move |i: &[Item]| {
-            let _ = out.emit("downloads", i);
-        }))
-    })?;
-    say(&data, concat!("Palm ", env!("CARGO_PKG_VERSION"), " started"));
-    app.manage(App {
-        net,
-        downloads,
-        library,
-        settings: Mutex::new(settings),
-        catalogue: Mutex::default(),
-        facts: Mutex::new(facts::load(&data.join("facts.json"))),
-        learning: tokio::sync::Mutex::default(),
-        staged: Mutex::default(),
-        busy: Mutex::default(),
-        notice: Mutex::new((!notes.is_empty()).then(|| notes.join("\n"))),
-        device: Mutex::default(),
-        data,
-    });
+    let notify = move || -> downloads::Notify {
+        let out = out.clone();
+        Box::new(move |items: &[Item]| {
+            let _ = out.emit("downloads", items);
+        })
+    };
+    app.manage(App::open(data, false, &notify)?);
     Ok(())
 }
 
 pub fn run() {
+    let context = tauri::generate_context!();
+    // `palm --mcp` and `palm --json` serve AI agents and scripts: no window, no single-instance check.
+    if let Some(code) = crate::agent::main(&context.config().identifier) {
+        std::process::exit(code);
+    }
     let mut app = tauri::Builder::default();
     // Two copies writing the same records would damage them. A test build with its own data
     // may run beside the installed Palm.
@@ -1866,9 +2110,9 @@ pub fn run() {
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves,
-            github_state, github_sign_in, github_sign_out, github_device_start, github_device_wait, github_device_cancel
+            github_state, github_sign_in, github_sign_out, github_device_start, github_device_wait, github_device_cancel, ai_context
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("Palm could not start");
 }
 
