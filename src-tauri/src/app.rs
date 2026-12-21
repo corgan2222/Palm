@@ -1211,6 +1211,8 @@ pub(crate) async fn newer_for(s: &App, r: &Record) -> Result<Option<Update>> {
     let have = match (&r.version, &r.update_from) {
         (Some(v), _) => v.clone(),
         (None, Some(_)) => String::new(),
+        // A listed mod whose version nobody knows, such as one linked by hand: any release is news.
+        (None, None) if !r.info.repo.is_empty() => String::new(),
         (None, None) => return Ok(None),
     };
     newer(s, &r.source(), &r.info.uid, &have, r.keep).await
@@ -1245,6 +1247,27 @@ fn is_newer(tag: &str, have: &str) -> bool {
 #[tauri::command]
 async fn rename_mod(app: AppHandle, id: String, name: String) -> Res<Record> {
     work(app, "Renaming the mod", move |s| s.library.rename(&id, &name)).await
+}
+
+/// Listed mods that go by the name of this own mod or of its files, for the user to confirm.
+#[tauri::command(async)]
+fn own_matches(s: Tauri<App>, id: String) -> Res<Vec<ModInfo>> {
+    let rec = s.library.load().map_err(text)?.into_iter().find(|r| r.id == id).ok_or("This mod is no longer installed")?;
+    let mut names: Vec<String> = rec.files.iter().filter(|f| f.slot.is_some()).filter_map(|f| f.path.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
+    names.push(rec.info.name.clone());
+    Ok(known::guess(&names, &lock(&s.catalogue)))
+}
+
+/// An own mod becomes the listed mod the user says it is.
+#[tauri::command]
+async fn link_mod(app: AppHandle, id: String, uid: String) -> Res<Record> {
+    work(app, "Linking the mod", move |s| {
+        let info = s.find(&uid)?;
+        let rec = s.library.relink(&id, info)?;
+        say(&s.data, &format!("{} is now managed as the listed mod {}", rec.info.name, rec.info.uid));
+        Ok(rec)
+    })
+    .await
 }
 
 /// Several own mods become one.
@@ -2487,7 +2510,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
-            uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, backups, restore_backup,
+            uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, own_matches, link_mod, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, open_protection_history, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, set_runner_test, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves,

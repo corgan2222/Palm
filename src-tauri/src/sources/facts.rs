@@ -57,10 +57,19 @@ pub fn names_gta_vi(text: &str) -> bool {
 }
 
 pub fn load(path: &Path) -> Facts {
-    let mut all: Facts = serde_json::from_str(include_str!("seed.json")).expect("seed.json is checked by a test");
+    let shipped: Facts = serde_json::from_str(include_str!("seed.json")).expect("seed.json is checked by a test");
+    let mut all = shipped.clone();
     for (uid, f) in fsx::read_json::<Facts>(path).unwrap_or_default() {
         if all.get(&uid).is_none_or(|s| s.at <= f.at) {
             all.insert(uid, f);
+        }
+    }
+    // The shipped answers say "no file" for every mod that is not on GitHub, also for ones whose
+    // releases do hold a file. Such an answer, shipped or saved from the shipped one, is dropped,
+    // so Palm asks the forge itself. An answer Palm found later has a time of its own and stays.
+    for (uid, f) in all.iter_mut() {
+        if !uid.starts_with("github:") && f.files == Some(false) && shipped.get(uid).is_some_and(|s| s.at == f.at) {
+            f.files = None;
         }
     }
     all
@@ -180,6 +189,19 @@ mod tests {
         assert!(!verified(&m, None));
         assert!(verified(&m, Some(&Fact { vi: true, ..Default::default() })));
         assert!(!verified(&m, Some(&Fact { vi: true, files: Some(false), ..Default::default() })));
+        // What ships with Palm never rules out a mod on another forge: Palm looks there itself.
+        let t = tempfile::tempdir().unwrap();
+        let shipped = load(&t.path().join("none.json"));
+        assert!(shipped.iter().all(|(uid, f)| uid.starts_with("github:") || f.files != Some(false)));
+        assert!(shipped.iter().any(|(uid, f)| uid.starts_with("github:") && f.files == Some(false)), "GitHub answers stay");
+        // The same answer saved to the PC from the shipped one is dropped too; one Palm found later stays.
+        let seed: Facts = serde_json::from_str(include_str!("seed.json")).unwrap();
+        let (uid, old) = seed.iter().find(|(uid, f)| !uid.starts_with("github:") && f.files == Some(false)).unwrap();
+        let file = t.path().join("facts.json");
+        fsx::write_json(&file, &Facts::from([(uid.clone(), old.clone())])).unwrap();
+        assert_eq!(load(&file)[uid].files, None);
+        fsx::write_json(&file, &Facts::from([(uid.clone(), Fact { at: old.at + 60, ..old.clone() })])).unwrap();
+        assert_eq!(load(&file)[uid].files, Some(false));
         let tested = ModInfo { works: vec![Works { yes: 1, n: 1, ..Default::default() }], ..m.clone() };
         assert!(verified(&tested, None));
         assert!(!verified(&ModInfo { version: None, ..tested }, None));
