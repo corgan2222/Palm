@@ -1,5 +1,9 @@
 // German texts, keyed by the English. Keep each entry's {placeholders}; scripts/check-i18n.mjs checks them.
 export const de: Record<string, string> = {
+  "What is new in {version}": "Neu in {version}",
+  "You have {version}.": "Du hast {version}.",
+  "an unknown version": "eine unbekannte Version",
+  "The source lists no notes for this version.": "Die Quelle nennt zu dieser Version keine Hinweise.",
   // Navigation and frame
   "Home": "Start",
   "Discover": "Entdecken",

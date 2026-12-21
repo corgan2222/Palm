@@ -22,7 +22,7 @@ const absolute = (url: string | undefined, base: string) => {
 };
 
 /** Text written by mod authors: no HTML, links open in the browser, pictures go through the cache. */
-function Text({ body, mod }: { body: string; mod: ModInfo }) {
+export function Text({ body, mod }: { body: string; mod: ModInfo }) {
   return (
     <div className="prose">
       <Markdown
