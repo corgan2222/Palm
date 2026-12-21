@@ -3123,6 +3123,30 @@ button.pill:not(:disabled):hover {
   text-align: center;
 }
 
+.art-btn {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.art-btn:hover .art {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.who b .out {
+  margin-left: 6px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--soft);
+  vertical-align: -2px;
+  cursor: pointer;
+}
+.who b .out:hover {
+  color: var(--accent);
+}
 .keys-list .uses .src-link {
   flex: none;
   margin-left: auto;
@@ -3153,6 +3177,26 @@ button.pill:not(:disabled):hover {
   font-size: 1em;
 }
 
+.health.as-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: 99px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-weight: 600;
+  cursor: pointer;
+}
+.health.as-btn:hover {
+  background: color-mix(in srgb, currentColor 20%, transparent);
+}
+.health.as-btn svg {
+  transition: rotate 0.15s;
+}
+.health.as-btn[aria-expanded="true"] svg {
+  rotate: 180deg;
+}
 /* A Vodka test build, beside its name on Runners. */
 .tag.test {
   margin-left: 10px;
