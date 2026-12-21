@@ -904,6 +904,8 @@ export const de: Record<string, string> = {
   "Vodka might stop starting.": "Vodka startet dann vielleicht nicht mehr.",
   "Look for a version of this mod made for Vodka.": "Such nach einer Version dieser Mod für Vodka.",
   "Replaces files already there": "Ersetzt vorhandene Dateien",
+  "Its loader file xinput1_4.dll is missing, so it cannot load": "Die Lader-Datei xinput1_4.dll fehlt, deshalb lädt es nicht",
+  "Repair": "Reparieren",
   "This VISE download is built for another launcher and would not load here. Take VISE's Runner Bundle instead.": "Dieser VISE-Download ist für einen anderen Launcher gebaut und würde hier nicht laden. Nimm stattdessen das Runner-Bundle von VISE.",
   "Replaces the older version": "Ersetzt die ältere Version",
   "These files belong to the version that is already there. Palm backs them up first and puts them back when you uninstall.": "Diese Dateien gehören zur Version, die schon da ist. Palm sichert sie vorher und legt sie beim Deinstallieren zurück.",

@@ -625,6 +625,11 @@ function Base({ f }: { f: Foundation }) {
           </Button>
         )}
         {!f.present && (needed || f.id === "vise") && !(f.id === "vicehook" && f.viaVise) && <Get mod={{ uid: f.uid, name: f.name }} />}
+        {f.id === "vise" && f.present && !f.files.some((p) => /xinput1_4\.dll/i.test(p)) && (
+          <Button kind="fix" icon={<Wrench size={15} />} disabled={busy || running || !!s.jobs[f.uid]} title={t("Its loader file xinput1_4.dll is missing, so it cannot load")} onClick={() => s.install({ key: f.uid, name: f.name })}>
+            {t("Repair")}
+          </Button>
+        )}
         {f.present && !rec && f.enabled && (
           <Button kind="fix" icon={<Wrench size={15} />} disabled={busy || running} title={t("Palm then manages {name} like a mod it installed: with uninstall, backups and undo. No file is changed.", { name: f.name })} onClick={() => void adopt()}>
             {t("Let Palm manage it")}
