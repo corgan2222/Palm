@@ -454,6 +454,12 @@ fn vise_bundle(stage: &Path, files: &[String], root: &str, r: &Runner, plan: &mu
         plan.problems.push("This VISE download is not for Windows.".into());
         return Ok(());
     }
+    // Vodka loads VISE through xinput1_4.dll. A bundle without it is built for another launcher, such as
+    // Kelvaroq, and installing it over a working VISE would take the loader away.
+    if !files.iter().any(|f| under(f, root).is_some_and(|rel| rel.eq_ignore_ascii_case("xinput1_4.dll"))) {
+        plan.problems.push("This VISE download is built for another launcher and would not load here. Take VISE's Runner Bundle instead.".into());
+        return Ok(());
+    }
     if let Some(b) = bundle["target_build"].as_str() {
         plan.needs.builds = Some((vec![b.into()], "VISE's bundle file".into()));
     }
@@ -689,6 +695,14 @@ mod tests {
         assert_eq!(rels(&plan_for(&files, Some("VIctory"))), ["Native:x.asi"]);
         let p = plan_for(&[("LarpCity/x.asi", "MZ"), ("Vodka/x.asi", "MZ")], None);
         assert_eq!(p.variant.as_deref(), Some("Vodka"));
+    }
+
+    #[test]
+    fn a_vise_bundle_for_another_launcher_is_refused() {
+        let bundle = r#"{"schema":"vise.bundle_manifest.v1","platform":"windows-x64","entry_hook":"vise_kelvaroq_hook.dll"}"#;
+        let files = [("V/vise-bundle.json", bundle), ("V/vise_core.dll", "MZ"), ("V/vise_kelvaroq_hook.dll", "MZ"), ("V/plugins/vise-luau.asi", "MZ"), ("V/SHA256SUMS.txt", "x")];
+        let p = plan_for(&files, None);
+        assert!(p.files.is_empty() && p.problems[0].contains("another launcher"), "{:?}", p.problems);
     }
 
     #[test]
