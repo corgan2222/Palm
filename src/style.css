@@ -3197,6 +3197,23 @@ button.pill:not(:disabled):hover {
 .health.as-btn[aria-expanded="true"] svg {
   rotate: 180deg;
 }
+.match {
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--green) 40%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--green) 7%, transparent);
+}
+.match > * + * {
+  margin-top: 8px;
+}
+
+.health.as-btn.found {
+  color: var(--green);
+}
+.health.as-btn.found > svg:first-child {
+  rotate: none;
+}
+
 /* A Vodka test build, beside its name on Runners. */
 .tag.test {
   margin-left: 10px;

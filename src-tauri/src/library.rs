@@ -630,6 +630,20 @@ impl Library {
         })
     }
 
+    /// An own mod turns out to be a listed one: it takes that listing, so it gets its page, its
+    /// checks and its updates. Its files stay as they are and its version stays unknown.
+    pub fn relink(&self, id: &str, info: ModInfo) -> Result<Record> {
+        let records = self.load()?;
+        let me = records.iter().find(|r| r.id == id).context("This mod is no longer installed")?;
+        ensure!(me.is_own(), "Only your own mods can be linked to a listing");
+        ensure!(!records.iter().any(|r| r.id != id && r.info.uid == info.uid && r.runner_dir == me.runner_dir), "{} is already in your installed list", info.name);
+        self.edit(id, |r| {
+            r.info = info;
+            (r.version, r.keep, r.self_built, r.update_from) = (None, false, false, None);
+            Ok(())
+        })
+    }
+
     /// Put the files of other own mods into this one, so several files become one mod.
     pub fn merge(&self, into: &str, from: &[String]) -> Result<Record> {
         let mut records = self.load()?;

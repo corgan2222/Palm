@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowUpCircle, Check, ChevronDown, Copy, Download, ExternalLink, FolderOpen, Info, Package, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, Wrench, X } from "lucide-react";
-import { api, CATEGORIES, day, pickMod, size, VISE, type Foundation, type Installed, type Loose, type ModSets, type Preview, type Rec, type Release, type Spot } from "../api";
+import { api, CATEGORIES, day, pickMod, size, SOURCES, VISE, type ModInfo, type Foundation, type Installed, type Loose, type ModSets, type Preview, type Rec, type Release, type Spot } from "../api";
 import { Art, Button, Category, Empty, Findings, gameMoved, Get, Head, Modal, Switch, Tabs, useStore, verdictText, VodkaTag } from "../ui";
 import { Text } from "./Details";
 import { fields, IniForm } from "./IniForm";
@@ -234,7 +234,7 @@ export function Options({ id, name, paths, onClose }: { id: string; name: string
 }
 
 /** An own mod, one no source lists: its name, and other own mods to fold into it. */
-function Own({ rec }: { rec: Rec }) {
+function Own({ rec, matches }: { rec: Rec; matches: ModInfo[] }) {
   const s = useStore();
   const [name, setName] = useState(rec.info.name);
   const others = s.installed.filter((m) => m.record.id !== rec.id && m.record.info.source === "file" && m.record.runnerDir === rec.runnerDir);
@@ -249,6 +249,29 @@ function Own({ rec }: { rec: Rec }) {
   return (
     <div className="keep">
       <p className="soft">{t("Your own mod: Palm did not get it from a source. It still has a switch, a note, backups and undo, and updates once you enter where they come from below.")}</p>
+      {matches.length > 0 && (
+        <div className="match">
+          <b>{t("Palm lists a mod by this name")}</b>
+          <p className="soft">{t("If this is it, link them: the mod then has its page, its checks and its updates. Your files stay as they are, and the next update check offers the newest version.")}</p>
+          <div className="row">
+            {matches.map((m) => (
+              <Button
+                key={m.uid}
+                kind="fix"
+                icon={<Wrench size={15} />}
+                title={m.repoUrl || m.page}
+                onClick={() =>
+                  void after(() => api.linkMod(rec.id, m.uid), t("Linked to {name}", { name: m.name }))
+                    // Its version is unknown, so its source is asked at once: the row then shows what is out.
+                    .then(() => s.checkUpdates())
+                }
+              >
+                {t("This is {name} ({source})", { name: m.name, source: t(SOURCES[m.source] ?? m.source) })}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
       <label className="field">
         {t("Name")}
         <input maxLength={80} value={name} onChange={(e) => setName(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
@@ -454,6 +477,14 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const { record: r, state, health, options } = mod;
+  // An own mod may be a listed one: Palm looks for a listing by its name, and the row says so.
+  const own = r.info.source === "file";
+  const [matches, setMatches] = useState<ModInfo[]>([]);
+  useEffect(() => {
+    // Once it is linked it is no longer an own mod, and the offer goes with that.
+    if (own) void api.ownMatches(r.id).then(setMatches, () => setMatches([]));
+    else setMatches([]);
+  }, [own, r.id, s.catalogue]);
   const running = s.boot.runner?.running;
   const vise = r.info.uid === VISE && s.boot.runner?.vise;
   const on = isOn(mod, vise || null);
@@ -486,7 +517,8 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
           </b>
           <small>
             {[
-              r.version,
+              // A listed mod whose version nobody knows, such as one linked by hand, says so.
+              r.version ?? (r.info.repo ? t("version unknown") : null),
               r.info.author || (r.info.source === "file" ? t("Own mod") : r.adopted && t("installed by hand")),
               r.selfBuilt ? t("Changed or self-built") : r.keep && t("Version kept"),
               on && mod.vodka.kind === "none" && t("Not tested on Vodka"),
@@ -496,6 +528,13 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
           </small>
           {note && <small className="mine">{note}</small>}
         </div>
+        {matches.length > 0 && (
+          <button type="button" className="health as-btn found" aria-expanded={open} title={t("Palm lists a mod by this name. Open to link them.")} onClick={() => setOpen(!open)}>
+            <Wrench size={14} aria-hidden />
+            {t("Mod recognised")}
+            <ChevronDown size={14} aria-hidden />
+          </button>
+        )}
         {on && health.verdict !== "green" && (
           <button type="button" className={`health as-btn ${health.verdict}`} aria-expanded={open} title={open ? t("Hide what Palm found") : t("Show what Palm found")} onClick={() => setOpen(!open)}>
             <span className={`dot ${health.verdict === "red" ? "bad" : "warn"}`} />
@@ -551,7 +590,7 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
               {t("It still works")}
             </Button>
           )}
-          {r.info.source === "file" && <Own rec={r} />}
+          {own && <Own rec={r} matches={matches} />}
           <Note uid={r.info.uid} name={r.info.name} />
           <Keep rec={r} />
           <details>
@@ -880,6 +919,11 @@ export function InstalledPage() {
   kept.sort = sort;
   useEffect(() => void api.modFiles().then((f) => setLoose(f.filter((x) => !x.owner)), () => setLoose([])), [s.tick]);
   useEffect(() => void api.foundations().then(setBases, () => setBases([])), [s.tick]);
+  // An own mod may be a listed one. Finding that out needs the catalogue, which Discover loads; here it is asked for.
+  const anyOwn = s.installed.some((m) => m.record.info.source === "file");
+  useEffect(() => {
+    if (anyOwn && !s.catalogue && !s.loading) void s.refreshCatalogue(false);
+  }, [anyOwn, s.catalogue, s.loading]);
   // Keys two mods share: the number on the Key bindings tab.
   const [shared, setShared] = useState(0);
   useEffect(() => void api.keybindings().then((k) => setShared(clashes(k).length), () => setShared(0)), [s.tick, s.catalogue]);
