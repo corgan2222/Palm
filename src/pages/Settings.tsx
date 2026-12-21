@@ -3,6 +3,7 @@ import { Copy, ExternalLink, FolderOpen } from "lucide-react";
 import { ago, api, day, versionText, pickFolder, pickLauncher, pickRunner, size, type Backup, type GitHub, type SaveCopy, type Settings } from "../api";
 import { Button, Head, Link, Modal, Switch, Tabs, useStore } from "../ui";
 import { en, locale, t, tn, tr } from "../i18n";
+import { Faq } from "./Faq";
 
 const Line = ({ name, text, children }: { name: string; text?: ReactNode; children?: ReactNode }) => (
   <div className="set">
@@ -23,6 +24,7 @@ export const SETTINGS: [id: string, name: string][] = [
   ["saves", en("Game saves")],
   ["backups", en("Backups")],
   ["agents", en("AI agents")],
+  ["questions", en("Questions")],
   ["about", en("About Palm")],
 ];
 export const COLOURS = [
@@ -503,6 +505,7 @@ export function SettingsPage() {
       )}
 
       {view === "agents" && <Agents save={save} />}
+      {view === "questions" && <Faq />}
 
       {view === "about" && (
         <section className="panel">

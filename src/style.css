@@ -2299,4 +2299,15 @@ body {
 }
 .note.stack > p + p {
   margin-top: 8px;
+}.faq details {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.faq summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.faq p {
+  margin: 8px 0 0;
+  max-width: 75ch;
 }
