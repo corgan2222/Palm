@@ -9,6 +9,7 @@ pub mod downloads;
 pub mod foundation;
 pub mod fsx;
 pub mod keys;
+pub mod known;
 pub mod library;
 pub mod net;
 pub mod pe;

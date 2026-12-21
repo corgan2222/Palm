@@ -1,5 +1,10 @@
 // German texts, keyed by the English. Keep each entry's {placeholders}; scripts/check-i18n.mjs checks them.
 export const de: Record<string, string> = {
+  // Recognising files put there by hand
+  "{name}, installed by hand": "{name}, von Hand eingebaut",
+  "Version {version}. Manage it to get updates.": "Version {version}. Lass Palm ihn verwalten, dann bekommst du Updates.",
+  "Matches a release Palm knows.": "Passt zu einer Version, die Palm kennt.",
+  "Changed or self-built: it matches no release Palm knows. Managing it keeps this version.": "Geändert oder selbst gebaut: passt zu keiner Version, die Palm kennt. Verwaltet behält Palm diese Fassung.",
   // Foundations
   "Foundations": "Grundlagen",
   "Not installed": "Nicht installiert",

@@ -1,0 +1,50 @@
+{
+ "achievements.dll": [
+  {
+   "uid": "github:sumo1433/sumonoir-achievements",
+   "name": "GTA VI Achievements",
+   "version": "v3.2.0",
+   "sha256": "94c71b8af22d12e646711d6f0393858861db40ce66957f572eeabf21513e64d1"
+  }
+ ],
+ "completionist.luau": [
+  {
+   "uid": "github:bigfloofster/completionistvi",
+   "name": "CompletionistVI",
+   "version": "v1.3.1",
+   "sha256": "1442f6df0edbdc6c8cefe907067b2d0946dae9cd0376151edebf1ee6cc643170"
+  }
+ ],
+ "completionist_import.luau": [
+  {
+   "uid": "github:bigfloofster/completionistvi",
+   "name": "CompletionistVI",
+   "version": "v1.3.1",
+   "sha256": "680e97690e2325531197346b5a0aaed207959447f14f76f8ba3de984c12d5d97"
+  }
+ ],
+ "leonidanativemap.asi": [
+  {
+   "uid": "github:dimouch-design/leonida-map-tracker",
+   "name": "Leonida-Map-Tracker",
+   "version": "v1.28",
+   "sha256": "ad27fef03bed2bfd44e0b06c906e75abc9e894d0ba4ba50cd97fbb7f3dc7685a"
+  }
+ ],
+ "nativequit.asi": [
+  {
+   "uid": "github:0xauro/nativequit",
+   "name": "Native Quit",
+   "version": "v0.1.2",
+   "sha256": "f59b721b05b660cdba0bcaa16c679ff1333b1ba537c8b0f20df3595bf8707f61"
+  }
+ ],
+ "quicksave_ring.dll": [
+  {
+   "uid": "github:jiggsnephron/rotating-quicksave",
+   "name": "Rotating Quicksave & Autosave",
+   "version": "v0.1.9",
+   "sha256": "c497552a7d34db93159b26b3660ddd1fae3dad49e62bbdc9f550dc0ad4f4c5a7"
+  }
+ ]
+}
