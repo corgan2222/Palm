@@ -331,6 +331,7 @@ export const api = {
   adopt: (paths: string[]) => invoke<Rec>("adopt", { paths }),
   adoptBase: (id: string) => invoke<Rec>("adopt_base", { id }),
   keybindings: () => invoke<ModKeys[]>("keybindings"),
+  restart: () => invoke<void>("restart_app"),
   backups: () => invoke<Backup[]>("backups"),
   restore: (id: string) => invoke<void>("restore_backup", { id }),
   purge: (days: number) => invoke<number>("purge_backups", { days }),

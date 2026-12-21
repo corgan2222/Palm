@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Check, CircleHelp, Download, Heart, ListPlus, Loader2, Palmtree, Star, ThumbsUp, Trash2, TriangleAlert, X } from "lucide-react";
+import { Ban, Check, RotateCw, CircleHelp, Download, Heart, ListPlus, Loader2, Palmtree, Star, ThumbsUp, Trash2, TriangleAlert, X } from "lucide-react";
 import { ago, api, CATEGORIES, day, SOURCES, thumb, VICEHOOK, VISE, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
 import type { Job, Target } from "./install";
 import type { AiCase } from "./pages/AskAi";
@@ -64,6 +64,19 @@ export function Button({
       {busy ? <Loader2 size={16} className="spin" /> : icon}
       {children}
     </button>
+  );
+}
+
+/** Closes Palm and starts it again. Off while something is being installed, so no change is cut short. */
+export function Restart() {
+  const s = useStore();
+  const busy = Object.keys(s.jobs).length > 0;
+  return (
+    <div className="restart">
+      <Button icon={<RotateCw size={15} />} disabled={busy} title={busy ? t("Wait until the running install is done") : undefined} onClick={() => void api.restart()}>
+        {t("Restart Palm")}
+      </Button>
+    </div>
   );
 }
 

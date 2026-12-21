@@ -2338,6 +2338,13 @@ async fn app_update_install(app: AppHandle) -> Res<()> {
     .await
 }
 
+/// Close Palm and start it again, for example after a change that only a fresh start picks up.
+#[tauri::command]
+fn restart_app(app: AppHandle) {
+    say(&app.state::<App>().data, "Restarting on request");
+    app.restart();
+}
+
 #[tauri::command(async)]
 fn open_url(url: String) -> Res<()> {
     let u = reqwest::Url::parse(&url).map_err(|_| "Not a web address")?;
@@ -2511,7 +2518,7 @@ pub fn run() {
             boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
             uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, own_matches, link_mod, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, backups, restore_backup,
-            purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, open_protection_history, reveal,
+            purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, open_protection_history, restart_app, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, set_runner_test, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves,
             github_state, github_sign_in, github_sign_out, github_device_start, github_device_wait, github_device_cancel, ai_context
