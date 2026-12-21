@@ -4,6 +4,7 @@ import { api, CATEGORIES, day, pickMod, size, VISE, type Foundation, type Instal
 import { Art, Button, Category, Empty, Findings, gameMoved, Get, Head, Modal, Switch, Tabs, useStore, verdictText, VodkaTag } from "../ui";
 import { Text } from "./Details";
 import { fields, IniForm } from "./IniForm";
+import { clashes, Keys } from "./Keys";
 import { KeyClash, Menus } from "./Loaders";
 import { Share } from "./Share";
 import { Transfer } from "./Transfer";
@@ -153,7 +154,7 @@ export function Remove({ mod, onClose }: { mod: Installed; onClose: () => void }
 }
 
 /** Edit the text files a mod keeps its options in. */
-function Options({ id, name, paths, onClose }: { id: string; name: string; paths: string[]; onClose: () => void }) {
+export function Options({ id, name, paths, onClose }: { id: string; name: string; paths: string[]; onClose: () => void }) {
   const s = useStore();
   const [path, setPath] = useState(paths[0]);
   const [was, setWas] = useState<string | null>(null);
@@ -451,12 +452,8 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
   const s = useStore();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [options, setOptions] = useState<string[]>([]);
   const [editing, setEditing] = useState(false);
-  const { record: r, state, health } = mod;
-  useEffect(() => {
-    if (open) void api.optionFiles(r.id).then(setOptions, () => setOptions([]));
-  }, [open, r.id, s.tick]);
+  const { record: r, state, health, options } = mod;
   const running = s.boot.runner?.running;
   const vise = r.info.uid === VISE && s.boot.runner?.vise;
   const on = isOn(mod, vise || null);
@@ -497,6 +494,17 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
         <WhatsNew mod={mod} />
         {(s.updates?.updates[r.id] || s.jobs[r.info.uid]) && <Get mod={r.info} />}
         {!vise && (state === "fixed" || state === "damaged" || state === "partly") && <small>{t(STATE[state])}</small>}
+        {/* Always there, so the rows line up: a mod without a settings file has it greyed out. */}
+        <button
+          type="button"
+          className="icon box"
+          disabled={!options.length}
+          aria-label={t("Settings of {name}", { name: r.info.name })}
+          title={options.length ? t("Mod settings") : t("This mod has no settings file")}
+          onClick={() => setEditing(true)}
+        >
+          <SlidersHorizontal size={17} />
+        </button>
         {(vise || (state !== "fixed" && state !== "damaged")) && (
           <Switch
             on={on}
@@ -550,11 +558,6 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
             </ul>
           </details>
           <div className="row">
-            {options.length > 0 && (
-              <Button icon={<SlidersHorizontal size={15} />} onClick={() => setEditing(true)}>
-                {t("Mod settings")}
-              </Button>
-            )}
             {r.info.repo && <Button onClick={() => s.openMod(r.info.uid)}>{t("Details")}</Button>}
             {r.info.page && (
               <Button icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(r.info.page))}>
@@ -865,6 +868,9 @@ export function InstalledPage() {
   kept.sort = sort;
   useEffect(() => void api.modFiles().then((f) => setLoose(f.filter((x) => !x.owner)), () => setLoose([])), [s.tick]);
   useEffect(() => void api.foundations().then(setBases, () => setBases([])), [s.tick]);
+  // Keys two mods share: the number on the Key bindings tab.
+  const [shared, setShared] = useState(0);
+  useEffect(() => void api.keybindings().then((k) => setShared(clashes(k).length), () => setShared(0)), [s.tick, s.catalogue]);
   const shownBases = bases.filter((f) => f.present || f.neededBy.length > 0 || f.id === "vise");
   // Loaders put there by hand that have an update: part of the Updates tab too.
   const baseUpdates = bases.filter((f) => f.present && !f.record && s.updates?.updates[`foundation:${f.id}`]);
@@ -887,6 +893,7 @@ export function InstalledPage() {
     attention: found.filter((m) => isOn(m, vise) && m.health.verdict !== "green"),
     updates: found.filter((m) => s.updates?.updates[m.record.id] || s.updates?.kept?.[m.record.id]),
     off: found.filter((m) => !isOn(m, vise)),
+    keys: [],
   };
   const view = s.views.installed && s.views.installed in parts ? s.views.installed : "all";
   const list = parts[view];
@@ -957,8 +964,10 @@ export function InstalledPage() {
           ["attention", t("Needs a look"), parts.attention.length + spots.length + hand.length],
           ["updates", t("Updates"), parts.updates.length + baseUpdates.length],
           ["off", t("Turned off"), parts.off.length],
+          ["keys", t("Key bindings"), shared],
         ]}
       />
+      {view === "keys" && <Keys />}
       {(view === "all" || view === "attention") && !words.length && <Places list={spots} />}
       {((view === "all" && shownBases.length > 0) || (view === "updates" && baseUpdates.length > 0)) && !words.length && (
         <section>
@@ -972,7 +981,7 @@ export function InstalledPage() {
         </section>
       )}
       {(view === "all" || view === "off") && <Sets />}
-      {(s.installed.length > 0 || loose.length > 0) && (
+      {view !== "keys" && (s.installed.length > 0 || loose.length > 0) && (
         <div className="tools slim">
           <label className="search">
             <Search size={17} aria-hidden />
@@ -1004,6 +1013,7 @@ export function InstalledPage() {
         </section>
       ))}
       {!list.length &&
+        view !== "keys" &&
         !(hand.length && (view === "all" || view === "attention")) &&
         (q ? (
           <Empty title={t("No mods match")} text={t("Try fewer words or another tab.")}>

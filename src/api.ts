@@ -243,6 +243,10 @@ export type Foundation = {
 };
 /** A menu or key a loader brings. `file` is null for a key without a file, such as plugin reload. `chosen`: read from its settings, not the default. */
 export type LoaderMenu = { name: string; file: string | null; enabled: boolean; key: string; chosen: boolean };
+/** One key a mod uses. `origin`: read from its settings, a loader's menu, or named in its description. */
+export type KeyUse = { key: string; action: string; origin: "settings" | "loader" | "text" | "runner"; file: string | null; path: string | null; editable: boolean; off: boolean };
+/** `uid` and `record` are "runner" for the runner's own keys. `idleFile`: its bindings.ini while keyboard and mouse controls are off. */
+export type ModKeys = { uid: string; name: string; record: string | null; on: boolean; keys: KeyUse[]; idleFile: string | null };
 /** A finding of the folder check, with the one way out Palm offers. */
 export type Spot = {
   kind: "twice" | "nowhere";
@@ -251,7 +255,7 @@ export type Spot = {
   files: string[];
   fix: { action: "park"; path: string } | { action: "move"; path: string; to: string } | { action: "get"; uid: string; name: string };
 };
-export type Installed = { record: Rec; state: "on" | "off" | "partly" | "fixed" | "damaged"; health: Report; vodka: Word };
+export type Installed = { record: Rec; state: "on" | "off" | "partly" | "fixed" | "damaged"; health: Report; vodka: Word; options: string[] };
 export type Preview = { remove: string[]; restore: string[]; changed: string[]; missing: string[]; kept: string[]; dependents: string[] };
 /** The mod a file nobody manages was recognised as. `exact`: its checksum matches a release. */
 export type Hit = { uid: string; name: string; version: string | null; exact: boolean };
@@ -324,6 +328,7 @@ export const api = {
   /** Manage files put there by hand, as one mod. */
   adopt: (paths: string[]) => invoke<Rec>("adopt", { paths }),
   adoptBase: (id: string) => invoke<Rec>("adopt_base", { id }),
+  keybindings: () => invoke<ModKeys[]>("keybindings"),
   backups: () => invoke<Backup[]>("backups"),
   restore: (id: string) => invoke<void>("restore_backup", { id }),
   purge: (days: number) => invoke<number>("purge_backups", { days }),

@@ -186,15 +186,39 @@ pub fn option_files(rec: &Record) -> Vec<PathBuf> {
     let opts = |p: &Path| is_settings(p) && !name(p).ends_with(".txt") && name(p) != "mod.json" && name(p) != "vise-bundle.json";
     let mut out: Vec<PathBuf> = rec.files.iter().filter(|f| !f.game && opts(&f.path) && f.path.is_file()).map(|f| f.path.clone()).collect();
     for f in rec.files.iter().filter(|f| f.slot.is_some()) {
-        // Beside it, or in its own folder: plugins\ExtendedShops.asi writes plugins\ExtendedShops\ExtendedShops.ini.
-        let dirs = f.path.parent().map(|d| [d.to_path_buf(), d.join(f.path.file_stem().unwrap_or_default())]);
-        for e in dirs.into_iter().flatten().filter_map(|d| fs::read_dir(d).ok()).flatten().flatten() {
+        // Beside it, or in a folder next to it: plugins\ExtendedShops.asi writes plugins\ExtendedShops\ExtendedShops.ini,
+        // mods\LeonidaNativeMap.asi writes mods\LeonidaMap\LeonidaNativeMap.ini, a script writes scripts\.data\name.json.
+        // A mod's settings file carries the mod's name, so any folder beside it may hold it.
+        let Some(parent) = f.path.parent() else { continue };
+        let mut dirs = vec![parent.to_path_buf()];
+        dirs.extend(fs::read_dir(parent).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).take(200));
+        for e in dirs.into_iter().filter_map(|d| fs::read_dir(d).ok()).flatten().flatten() {
             let p = e.path();
             if p.is_file() && opts(&p) && stem(&p) == stem(&f.path) && !out.iter().any(|o| name(o) == name(&p)) {
                 out.push(p);
             }
         }
     }
+    out
+}
+
+/// Settings a mod keeps in the runner's data folder, away from its own files: `<data>\achievements\config.ini`
+/// for `Achievements.dll`. The folder carries the mod's name; what the game changes there is read from there.
+pub fn data_option_files(rec: &Record, roots: &[PathBuf]) -> Vec<PathBuf> {
+    let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    let mut out: Vec<PathBuf> = vec![];
+    for f in rec.files.iter().filter(|f| f.slot.is_some()) {
+        let Some(stem) = f.path.file_stem() else { continue };
+        for dir in roots.iter().map(|r| r.join(stem)).filter(|d| d.is_dir()) {
+            for p in fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()) {
+                let small = fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() <= 64 << 10);
+                if small && is_settings(&p) && !name(&p).ends_with(".txt") && !out.contains(&p) {
+                    out.push(p);
+                }
+            }
+        }
+    }
+    out.sort();
     out
 }
 
@@ -933,6 +957,26 @@ mod tests {
         let rec = f.lib.adopt(&r, &found, info.clone(), None, true).unwrap();
         assert_eq!((rec.files.len(), rec.keep, rec.self_built, rec.needs.as_slice()), (2, true, true, ["vise".to_string()].as_slice()));
         assert!(f.lib.adopt(&r, &found, info, None, false).is_err(), "already managed");
+    }
+
+    #[test]
+    fn settings_are_found_in_a_folder_beside_the_mod_and_in_the_runners_data_folder() {
+        let mut f = Fx::new();
+        let rec = f.install("map", &[("mods/NativeMap.asi", "MZ"), ("mods/Other.asi", "MZ")]).unwrap();
+        fs::create_dir_all(f.p("mods/MapData")).unwrap();
+        fs::write(f.p("mods/MapData/NativeMap.ini"), "[keys]\nmenu_key=N\n").unwrap();
+        fs::write(f.p("mods/MapData/progress.json"), "{}").unwrap();
+        let found = option_files(&rec);
+        assert_eq!(found, [f.p("mods/MapData/NativeMap.ini")], "the file with the mod's name, not its other data");
+        let data = f.t.path().join("data");
+        fs::create_dir_all(data.join("nativemap")).unwrap();
+        fs::create_dir_all(data.join("someone-else")).unwrap();
+        fs::write(data.join("nativemap/config.ini"), "key = F11\n").unwrap();
+        fs::write(data.join("nativemap/progress.txt"), "1").unwrap();
+        fs::write(data.join("someone-else/config.ini"), "key = F1\n").unwrap();
+        // The folder is found whatever its case; the path is spelled after the mod's file.
+        assert_eq!(data_option_files(&rec, &[data.clone()]), [data.join("NativeMap").join("config.ini")]);
+        assert!(data_option_files(&rec, &[]).is_empty());
     }
 
     #[test]

@@ -1,0 +1,201 @@
+import { useEffect, useState } from "react";
+import { Pencil } from "lucide-react";
+import { api, type KeyUse, type ModKeys } from "../api";
+import { Button, Modal, useStore } from "../ui";
+import { fields, setValue } from "../ini";
+import { keyText } from "../keyname";
+import { Options } from "./Installed";
+import { keyLabel } from "./Loaders";
+import { t, tr } from "../i18n";
+
+const from = (k: KeyUse) =>
+  k.origin === "settings" ? t("from {file}", { file: k.file ?? "" }) : k.origin === "loader" ? t("menu of the loader") : k.origin === "runner" ? t("built into the runner") : t("from the description");
+
+/** Change one key in the mod's own settings file: press the new key, or type it. Only that line changes. */
+function KeyEdit({ mod, use, onClose }: { mod: ModKeys; use: KeyUse; onClose: () => void }) {
+  const s = useStore();
+  const [was, setWas] = useState<string | null>(null);
+  const [value, setVal] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.readOptions(mod.record!, use.path!).then(
+      (text) => {
+        setWas(text);
+        setVal(fields(text.replace(/\r\n/g, "\n")).find((f) => f.name === use.action)?.value ?? "");
+      },
+      (e) => setError(String(e)),
+    );
+  }, [mod.record, use.path, use.action]);
+  const unix = was?.replace(/\r\n/g, "\n") ?? "";
+  const field = fields(unix).find((f) => f.name === use.action);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const now = setValue(unix, field!, value.trim());
+      await api.writeOptions(mod.record!, use.path!, was!, was!.includes("\r\n") ? now.replace(/\n/g, "\r\n") : now);
+      s.toast(t("{name} saved", { name: use.file ?? "" }));
+      onClose();
+      await s.reload();
+    } catch (e) {
+      setError(String(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title={t("Key for {option} in {name}", { option: use.action, name: mod.name })}
+      onClose={onClose}
+      locked={busy}
+      foot={
+        <>
+          <Button onClick={onClose} disabled={busy}>
+            {t("Cancel")}
+          </Button>
+          <Button kind="main" busy={busy} disabled={!field || !value.trim() || value.trim() === field.value} onClick={save}>
+            {t("Save")}
+          </Button>
+        </>
+      }
+    >
+      {error && (
+        <p className="bad-text" role="alert">
+          {tr(error)}
+        </p>
+      )}
+      {was !== null && !field && <p className="bad-text">{t("Palm no longer finds this option in the file. Open Mod settings instead.")}</p>}
+      {field && (
+        <>
+          <label className="field">
+            {t("Press the new key here, or type it")}
+            <input
+              autoFocus
+              className="keybox"
+              value={value}
+              spellCheck={false}
+              onChange={(e) => setVal(e.target.value)}
+              onKeyDown={(e) => {
+                // Editing keys and Escape keep their meaning; everything that names a key is taken as the key.
+                if (["Backspace", "Tab", "Escape", "Enter", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
+                const key = keyText(e, field.value);
+                if (!key) return;
+                e.preventDefault();
+                setVal(key);
+              }}
+            />
+          </label>
+          {field.hint && <p className="soft">{t("The file says: {hint}", { hint: field.hint })}</p>}
+          <p className="soft">{t("Now: {value}. Palm writes the key the way this file already writes it and changes only this line. Most mods read it when the game starts.", { value: field.value })}</p>
+          <p className="soft">{t("Hold Ctrl, Shift or Alt with the key for a combination such as Alt+F11. Not every mod reads combinations: its own notes say.")}</p>
+        </>
+      )}
+    </Modal>
+  );
+}
+
+/** The keys two switched-on mods both state. A loader's menu that is off does not count. */
+export function clashes(all: ModKeys[]): { key: string; names: string[] }[] {
+  const uses = all.filter((m) => m.on).flatMap((m) => [...new Set(m.keys.filter((k) => !k.off).map((k) => k.key))].map((key) => ({ key, name: m.name })));
+  return [...new Set(uses.map((u) => u.key))].map((key) => ({ key, names: uses.filter((u) => u.key === key).map((u) => u.name) })).filter((c) => c.names.length > 1);
+}
+
+/** Which mod uses which key. Read from each installed mod, so a new mod shows up by itself. */
+export function Keys() {
+  const s = useStore();
+  const [all, setAll] = useState<ModKeys[] | null>(null);
+  const [edit, setEdit] = useState<{ mod: ModKeys; use: KeyUse } | null>(null);
+  const [file, setFile] = useState<{ mod: ModKeys; path: string } | null>(null);
+  // A mod's description comes from the catalogue, which Discover loads; here it is asked for when it is not there yet.
+  useEffect(() => {
+    if (!s.catalogue && !s.loading) void s.refreshCatalogue(false);
+  }, [s.catalogue, s.loading]);
+  useEffect(() => void api.keybindings().then(setAll, () => setAll([])), [s.tick, s.catalogue]);
+  if (!all) return <p className="soft">{t("Reading the keys of your mods.")}</p>;
+  // A key two switched-on mods state is the one thing worth pointing at.
+  const shared = clashes(all);
+  const twice = shared.map((c) => c.key);
+  const running = s.boot.runner?.running;
+  return (
+    <>
+      <p className="soft">{t("Palm reads keys from each mod's settings file, from the menus VISE and ViceHook bring, and from what a mod's description says. A key that is fixed inside a mod and named nowhere stays unknown.")}</p>
+      {twice.length > 0 && (
+        <section>
+          <h2>{t("On one key")}</h2>
+          {shared.map((c) => (
+            <p key={c.key} className="warn-text">
+              {t("{key}: {names}", { key: keyLabel(c.key), names: c.names.join(", ") })}
+            </p>
+          ))}
+        </section>
+      )}
+      {all.length ? (
+        <ul className="keys-list">
+          {all.map((m) => (
+            <li key={m.uid} className={m.on ? "" : "dim"}>
+              <div className="who">
+                <button type="button" onClick={() => (m.uid === "runner" ? s.go("runners") : s.openMod(m.uid))}>
+                  {m.name}
+                </button>
+                {!m.on && <small> {t("off")}</small>}
+                {m.idleFile && (
+                  <small className="idle">
+                    {t("Keyboard and mouse controls are off, so the keys in {file} do nothing.", { file: m.idleFile.replace(/^.*[\\/]/, "") })}{" "}
+                    <button type="button" className="src-link" title={m.idleFile} onClick={() => setFile({ mod: m, path: m.idleFile! })}>
+                      {t("Open {file}", { file: m.idleFile.replace(/^.*[\\/]/, "") })}
+                    </button>
+                  </small>
+                )}
+              </div>
+              <ul className="uses">
+                {m.keys.map((k) => (
+                  <li key={k.key + k.action} className={`${m.on && !k.off && twice.includes(k.key) ? "clash" : ""} ${k.off ? "dim" : ""}`}>
+                    <kbd>{keyLabel(k.key)}</kbd>
+                    <span>
+                      {k.origin === "loader" || k.origin === "runner" ? t(k.action) : k.action}
+                      {k.off && ` (${t("off")})`}
+                    </span>
+                    {k.origin === "settings" && k.path && m.record ? (
+                      <button type="button" className="src-link" title={k.path} onClick={() => setFile({ mod: m, path: k.path! })}>
+                        {from(k)}
+                      </button>
+                    ) : k.origin === "text" ? (
+                      <button type="button" className="src-link" title={t("Open the mod's description")} onClick={() => s.openMod(m.uid)}>
+                        {from(k)}
+                      </button>
+                    ) : (
+                      <small>{from(k)}</small>
+                    )}
+                    <button
+                      type="button"
+                      className="icon"
+                      disabled={!k.editable || running}
+                      title={k.editable ? t("Change this key") : k.origin === "loader" ? t("Change this key in the menu itself") : k.origin === "runner" ? t("This key is built into the runner and cannot be changed") : t("Palm found this key in the description, not in a settings file, so it cannot change it")}
+                      aria-label={t("Change the key for {option}", { option: k.action })}
+                      onClick={() => setEdit({ mod: m, use: k })}
+                    >
+                      <Pencil size={15} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="soft">{t("No installed mod names a key.")}</p>
+      )}
+      {edit && <KeyEdit mod={edit.mod} use={edit.use} onClose={() => setEdit(null)} />}
+      {file && (
+        <Options
+          id={file.mod.record!}
+          name={file.mod.name}
+          paths={[file.path]}
+          onClose={() => {
+            setFile(null);
+            void s.reload();
+          }}
+        />
+      )}
+    </>
+  );
+}
