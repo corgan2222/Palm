@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronDown, Copy, Download, ExternalLink, FolderOpen, Info, Package, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, X } from "lucide-react";
-import { api, CATEGORIES, day, pickMod, size, VISE, type Foundation, type Installed, type Loose, type ModSets, type Preview, type Rec, type Release } from "../api";
+import { api, CATEGORIES, day, pickMod, size, VISE, type Foundation, type Installed, type Loose, type ModSets, type Preview, type Rec, type Release, type Spot } from "../api";
 import { Art, Button, Category, Empty, Findings, gameMoved, Get, Head, Modal, Switch, Tabs, useStore, verdictText, VodkaTag } from "../ui";
 import { Text } from "./Details";
 import { Share } from "./Share";
@@ -610,6 +610,67 @@ function Base({ f }: { f: Foundation }) {
   );
 }
 
+const folderOf = (p: string) => p.replace(/[\\/][^\\/]+$/, "").replace(/^.*[\\/]/, "");
+
+/** The standing check of the runner's folders: one place per file. */
+export function Places({ list }: { list: Spot[] }) {
+  const s = useStore();
+  const [busy, setBusy] = useState(false);
+  const [choose, setChoose] = useState<string | null>(null);
+  const run = async (f: () => Promise<unknown>, done: string) => {
+    setChoose(null);
+    setBusy(true);
+    await s.attempt(f, done);
+    await s.reload();
+    setBusy(false);
+  };
+  if (!list.length) return null;
+  const stop = busy || s.boot.runner?.running;
+  const button = (fix: Spot["fix"]) => {
+    switch (fix.action) {
+      case "park":
+        return <Button disabled={stop} onClick={() => void run(() => api.toggleFile(fix.path, false), t("That copy is off"))}>{t("Turn off the copy in {folder}", { folder: folderOf(fix.path) })}</Button>;
+      case "move":
+        return <Button disabled={stop} onClick={() => void run(() => api.moveFile(fix.path), t("Moved"))}>{t("Move to {folder}", { folder: folderOf(fix.to) })}</Button>;
+      case "get":
+        return <Button kind="main" disabled={stop || !!s.jobs[fix.uid]} onClick={() => s.install({ key: fix.uid, name: fix.name })}>{t("Get {name}", { name: fix.name })}</Button>;
+      case "hosts":
+        return <Button disabled={stop} onClick={() => setChoose(fix.hook)}>{t("Choose one")}</Button>;
+    }
+  };
+  return (
+    <section>
+      <h2>{t("Your folders")}</h2>
+      <ul className="findings">
+        {list.map((x, i) => (
+          <li key={i} className="warn">
+            <div>
+              <b>{tr(x.title)}</b>
+              <p>{tr(x.detail)}</p>
+              <ul className="paths">
+                {x.files.map((f) => (
+                  <li key={f}>{f}</li>
+                ))}
+              </ul>
+              <div className="row">{button(x.fix)}</div>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {choose && (
+        <Modal title={t("Which ViceHook should load?")} onClose={() => setChoose(null)}>
+          <p>{t("Only one ViceHook should be active. Either keeps working mods that need ViceHook.")}</p>
+          <div className="row">
+            <Button onClick={() => void run(() => api.toggleFile(choose, false), t("The ViceHook in mods is off"))}>{t("Use the one VISE brings")}</Button>
+            <Button onClick={() => void run(() => api.toggleVise(false), t("VISE is off"))}>{t("Use ViceHook alone and turn VISE off")}</Button>
+          </div>
+          <p className="soft">{t("Turning VISE off also stops its plugins and scripts. You can switch either back on at the top of Your mods.")}</p>
+        </Modal>
+      )}
+    </section>
+  );
+}
+
 /** Mods in Vodka's folders that Palm did not put there. Files recognised as the same mod form one row. */
 function ByHand({ list }: { list: Loose[] }) {
   const s = useStore();
@@ -682,6 +743,8 @@ export function InstalledPage() {
   const [sort, setSort] = useState(kept.sort);
   const [loose, setLoose] = useState<Loose[]>([]);
   const [bases, setBases] = useState<Foundation[]>([]);
+  const [spots, setSpots] = useState<Spot[]>([]);
+  useEffect(() => void api.placeCheck().then(setSpots, () => setSpots([])), [s.tick]);
   kept.sort = sort;
   useEffect(() => void api.modFiles().then((f) => setLoose(f.filter((x) => !x.owner)), () => setLoose([])), [s.tick]);
   useEffect(() => void api.foundations().then(setBases, () => setBases([])), [s.tick]);
@@ -712,7 +775,7 @@ export function InstalledPage() {
   const groups = sort === "type" ? [...new Set(list.map(typeOf))].map((t) => [t, list.filter((m) => typeOf(m) === t)] as const) : [["", list] as const];
   const waiting = s.installed.filter((m) => s.updates?.updates[m.record.id] && !s.jobs[m.record.info.uid]);
   const none: Record<string, [string, string]> = {
-    attention: [t("Nothing needs a look"), t("Palm found no problem with the mods that are on.")],
+    attention: [spots.length ? t("No mod needs a look") : t("Nothing needs a look"), t("Palm found no problem with the mods that are on.")],
     updates: [t("No updates waiting"), t("Press Check for updates to ask again.")],
     off: [t("No mods are off"), t("Mods you switch off show up here.")],
     hand: [t("No loose files"), t("Mods you put in Vodka's folders yourself show up here.")],
@@ -774,12 +837,13 @@ export function InstalledPage() {
         onChange={(v) => s.setView("installed", v)}
         items={[
           ["all", t("All mods"), parts.all.length],
-          ["attention", t("Needs a look"), parts.attention.length],
+          ["attention", t("Needs a look"), parts.attention.length + spots.length],
           ["updates", t("Updates"), parts.updates.length],
           ["off", t("Turned off"), parts.off.length],
           ["hand", t("Added by hand"), hand.length],
         ]}
       />
+      {(view === "all" || view === "attention") && !words.length && <Places list={spots} />}
       {view === "all" && !words.length && shownBases.length > 0 && (
         <section>
           <h2>{t("Foundations")}</h2>

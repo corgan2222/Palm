@@ -231,6 +231,14 @@ export type Foundation = {
   /** ViceHook only: VISE brings its own copy. */
   viaVise: boolean;
 };
+/** A finding of the folder check, with the one way out Palm offers. */
+export type Spot = {
+  kind: "twice" | "nowhere" | "hosts";
+  title: string;
+  detail: string;
+  files: string[];
+  fix: { action: "park"; path: string } | { action: "move"; path: string; to: string } | { action: "get"; uid: string; name: string } | { action: "hosts"; hook: string };
+};
 export type Installed = { record: Rec; state: "on" | "off" | "partly" | "fixed" | "damaged"; health: Report; vodka: Word };
 export type Preview = { remove: string[]; restore: string[]; changed: string[]; missing: string[]; kept: string[]; dependents: string[] };
 /** The mod a file nobody manages was recognised as. `exact`: its checksum matches a release. */
@@ -293,6 +301,8 @@ export const api = {
   setSource: (id: string, link: string | null) => invoke<Rec>("set_source", { id, link }),
   modFiles: () => invoke<Loose[]>("mod_files"),
   foundations: () => invoke<Foundation[]>("foundations"),
+  placeCheck: () => invoke<Spot[]>("place_check"),
+  moveFile: (path: string) => invoke<void>("move_file", { path }),
   toggleFile: (path: string, on: boolean) => invoke<void>("toggle_file", { path, on }),
   toggleVise: (on: boolean) => invoke<void>("toggle_vise", { on }),
   /** Manage files put there by hand, as one mod. */

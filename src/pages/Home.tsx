@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Compass, Download, FolderOpen, Layers, Play, RefreshCw } from "lucide-react";
-import { ago, api, type Crash, type Settings } from "../api";
+import { ago, api, type Crash, type Settings, type Spot } from "../api";
 import { Button, gameMoved, playLabel, Switch, useStore } from "../ui";
 import logo from "../logo.svg";
 import { Sets } from "./Installed";
@@ -58,6 +58,8 @@ export function Home() {
   const trouble = s.installed.filter((i) => i.state !== "off" && i.health.verdict === "red");
   const careful = s.installed.filter((i) => i.state !== "off" && i.health.verdict !== "green").length;
   const moved = s.installed.filter(gameMoved);
+  const [spots, setSpots] = useState<Spot[]>([]);
+  useEffect(() => void api.placeCheck().then(setSpots, () => setSpots([])), [s.tick]);
   const working = s.items.filter((i) => i.state === "active" || i.state === "queued").length;
   const save = (p: Partial<Settings>) => void s.attempt(async () => s.setBoot(await api.saveSettings({ ...settings, ...p })));
   const swap = async (exe: string, name: string) => {
@@ -135,6 +137,12 @@ export function Home() {
               {t("All still work")}
             </Button>
           </div>
+        </div>
+      )}
+      {spots.length > 0 && (
+        <div className="note">
+          <p>{tn(spots.length, "Palm found 1 file in the wrong place, or loading twice.", "Palm found {n} files in the wrong place, or loading twice.")}</p>
+          <Button onClick={() => s.go("installed", "attention")}>{t("Show")}</Button>
         </div>
       )}
       {trouble.length > 0 && (

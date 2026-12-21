@@ -43,6 +43,8 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 
 **Foundations:** VISE and ViceHook are not mods but the loaders mods run on. Your mods shows them at the top, with their version, updates and the mods that need them, whether Palm installed them or you did. Their files no longer count as added by hand. Turning one off first names the mods that stop working, and installing a mod that needs one offers to bring it along.
 
+**One place per file:** which loader picks up a file depends on its folder. `mods\*.dll` is loaded by the runner, `mods\*.asi` by ViceHook when it sits there and otherwise by the runner, `plugins\*.asi` and `scripts\*.luau` by VISE. Palm checks these folders all the time and names three problems, each with one button: a file that loads twice because it is in mods and in plugins (turn one copy off), a file that lies where nothing loads it (move it, or get VISE), and two ViceHooks active at once (choose one).
+
 **Installed by hand:** Palm recognises mod files it finds but did not put there, by file name, confirmed by checksum. Such a file shows as "Leonida-Map-Tracker, installed by hand" with a button "Manage". When the checksum matches a release, Palm knows the version and offers updates once it manages the mod; when it does not, the mod reads "changed or self-built" and is kept at its version. Palm ships the names of known files and learns the names of every mod it installs. It never takes a file over by itself.
 
 **Keep this version** takes a mod out of "Update all". A new version then shows only as a hint, and updating asks first. Palm turns it on by itself when a mod's files changed since install, such as a translation or your own build, so an update never replaces them unasked. **Change source** lets updates come from another GitHub repository, for example a fork.
@@ -149,6 +151,7 @@ src-tauri/src/
   library.rs     install, update, uninstall, switch, undo, records
   foundation.rs  VISE and ViceHook as packages, with the mods that need them
   known.rs       recognises files put there by hand; sources/known_files.json
+  places.rs      the standing check: one place per file, one loader per file
   txn.rs         journal, backups, crash recovery
   play.rs        finds and starts the launcher
   sets.rs        mod sets, all mods off and back on

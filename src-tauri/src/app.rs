@@ -24,7 +24,7 @@ use crate::{
     library::{self, Install, Library, Preview, Record},
     net::Net,
     plan::{self, Place, Plan},
-    play, policy,
+    places, play, policy,
     runner::{self, FoundMod, Runner},
     saves,
     sets::{self, Sets},
@@ -1284,6 +1284,36 @@ impl App {
     }
 }
 
+/// The standing check of the runner's folders: files that load twice, lie where nothing loads them,
+/// or have two loaders.
+#[tauri::command(async)]
+fn place_check(s: Tauri<App>) -> Res<Vec<places::Spot>> {
+    place_check_now(&s).map_err(text)
+}
+
+pub(crate) fn place_check_now(s: &App) -> Result<Vec<places::Spot>> {
+    let Some(r) = s.runner()? else { return Ok(vec![]) };
+    Ok(places::check(&r, &s.library.load()?))
+}
+
+/// Move a plugin VISE would load, while VISE is missing, to the mods folder. Only files Palm does not manage.
+#[tauri::command]
+async fn move_file(app: AppHandle, path: PathBuf) -> Res<()> {
+    work(app, "Moving the file", move |s| {
+        let r = s.idle_runner()?;
+        let spot = places::check(&r, &s.library.load()?).into_iter().find_map(|x| match x.fix {
+            places::Fix::Move { path: p, to } if p == path => Some(to),
+            _ => None,
+        });
+        let to = spot.context("Palm no longer suggests moving this file. Check again.")?;
+        ensure!(!to.exists(), "{} already exists, so nothing was changed", to.display());
+        fsx::rename_new(&path, &to)?;
+        say(&s.data, &format!("Moved {} to {}", path.display(), to.display()));
+        Ok(())
+    })
+    .await
+}
+
 /// VISE and ViceHook in the current runner, with their files and the mods that need them.
 #[tauri::command(async)]
 fn foundations(s: Tauri<App>) -> Res<Vec<foundation::Foundation>> {
@@ -2235,7 +2265,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
-            uninstall, set_enabled, check_updates, set_keep, set_source, mod_files, foundations, toggle_file, toggle_vise, adopt, backups, restore_backup,
+            uninstall, set_enabled, check_updates, set_keep, set_source, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves,
