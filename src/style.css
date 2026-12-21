@@ -2273,3 +2273,98 @@ body {
 .note.stack > p + p {
   margin-top: 8px;
 }
+/* Compact layout (0.8.0): one place that tightens spacing and sizes on every page.
+   Later rules of the same weight win, so removing this block restores the old look. */
+main {
+  padding: 18px 24px 36px;
+}
+main > * + *,
+.details > * + * {
+  margin-top: 14px;
+}
+h1 {
+  font-size: 28px;
+}
+h2 {
+  font-size: 19px;
+}
+nav {
+  padding: 8px 10px 12px;
+  gap: 2px;
+}
+.brand {
+  padding: 4px 8px 12px;
+}
+nav > button {
+  padding: 7px 10px;
+}
+.btn {
+  min-height: 32px;
+  padding: 5px 12px;
+}
+.panel {
+  padding: 14px 16px;
+}
+.panel > * + * {
+  margin-top: 9px;
+}
+.tabs {
+  gap: 2px 18px;
+}
+.tabs button {
+  padding: 6px 1px 8px;
+}
+.line {
+  gap: 12px;
+  padding: 8px 12px;
+}
+.line .art {
+  width: 88px;
+}
+/* Mod cards: more per row and a wider, shorter picture. */
+.grid {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+.card {
+  border-radius: 13px;
+}
+.card .art {
+  aspect-ratio: 2 / 1;
+}
+.card .info {
+  padding: 10px 13px 12px;
+}
+.card h3 {
+  margin: 2px 0 7px;
+}
+.card h3 button {
+  font-size: 18px;
+}
+.card:hover {
+  translate: 0 -2px;
+}
+.home > * + * {
+  margin-top: 12px;
+}
+.hero {
+  min-height: 128px;
+  padding: 14px 22px;
+  border-radius: 18px;
+}
+.hero h1 {
+  font-size: 27px;
+}
+.scene .sun {
+  width: 116px;
+  height: 116px;
+  bottom: 22px;
+}
+.scene .palm {
+  width: 98px;
+  right: calc(9% + 66px);
+  bottom: 38px;
+}
+.scene .sea {
+  height: 44px;
+}
