@@ -26,7 +26,7 @@ export function Transfer({ onClose, start }: { onClose: () => void; start?: { fr
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Copied[] | null>(null);
   const [error, setError] = useState("");
-  const name = (exe: string) => targets.find((x) => x.exe === exe)?.name ?? exe;
+  const name = (exe: string) => targets.find((x) => x.exe === exe)?.name ?? t("the old runner ({exe})", { exe });
 
   useEffect(() => {
     setItems(null);

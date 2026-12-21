@@ -249,7 +249,7 @@ async fn work<T: Send + 'static>(app: AppHandle, what: &'static str, f: impl FnO
 }
 
 fn text(e: anyhow::Error) -> String {
-    format!("{e:#}")
+    fsx::explain(&e)
 }
 
 impl App {
@@ -272,7 +272,8 @@ impl App {
         let extra = if s.runner_exe.as_deref().is_some_and(|e| runner::same_path(e, exe)) {
             s.mods_dir
         } else {
-            s.targets.iter().find(|t| runner::same_path(&t.exe, exe)).context("Palm does not know that runner. Set it up in Settings first.")?.mods_dir.clone()
+            // A runner just replaced in the list (the old Vodka) can still be copied from.
+            s.targets.iter().find(|t| runner::same_path(&t.exe, exe)).and_then(|t| t.mods_dir.clone())
         };
         runner::inspect(exe, extra.as_deref(), launcher().as_ref())
     }
@@ -309,11 +310,12 @@ impl App {
         Ok(r)
     }
     /// The game folder, if it really holds the game.
+    /// Falls back to the Vodka launcher's game folder when the saved one moved.
     fn game_dir(&self) -> Option<PathBuf> {
-        self.settings().game_dir.filter(|d| runner::validate_game(d).is_ok())
+        self.settings().game_dir.into_iter().chain(launcher().and_then(|l| l.game)).find(|d| runner::validate_game(d).is_ok())
     }
     pub(crate) fn game_build(&self) -> Option<String> {
-        runner::game_build(self.settings().game_dir.as_deref()?)
+        runner::game_build(&self.game_dir()?)
     }
     /// A mod from the catalogue, the user's links or the installed list.
     pub(crate) fn find(&self, uid: &str) -> Result<ModInfo> {
@@ -350,7 +352,7 @@ impl App {
     }
     fn launcher(&self, r: &Runner) -> Option<play::Launcher> {
         let s = self.settings();
-        play::find(s.launcher_exe.as_deref(), r, launcher().as_ref(), &local(), s.game_dir.as_deref())
+        play::find(s.launcher_exe.as_deref(), r, launcher().as_ref(), &local(), self.game_dir().as_deref())
     }
     fn titles(&self, r: &Runner) -> Vec<PathBuf> {
         saves::folders(r, launcher().as_ref(), &local())
@@ -497,7 +499,7 @@ fn boot_now(s: &App) -> Boot {
         runner,
         runner_error,
         game_build: s.game_build(),
-        game_error: settings.game_dir.as_deref().and_then(|d| runner::validate_game(d).err()).map(text),
+        game_error: s.game_dir().is_none().then(|| settings.game_dir.as_deref().and_then(|d| runner::validate_game(d).err()).map(text)).flatten(),
         sources: sources::all().iter().map(|x| x.info()).collect(),
         notice: lock(&s.notice).clone(),
         targets: s.targets(),
@@ -1032,6 +1034,14 @@ impl App {
         // So these files are recognised later, for example in another runner or after a reinstall by hand.
         if let Err(e) = known::learn(&s.data, &rec) {
             say(&s.data, &format!("Could not note the installed file names: {e:#}"));
+        }
+        // Earlier downloads of this mod are no longer needed once a newer one is in.
+        let used = download.as_ref().and_then(|id| s.downloads.get(id).ok()).map(|i| i.path);
+        for old in s.downloads.list().into_iter().filter(|i| i.info.uid == rec.info.uid && i.state == downloads::State::Done && Some(&i.id) != download.as_ref()) {
+            if used.as_ref().is_none_or(|u| !runner::same_path(u, &old.path)) {
+                let _ = fs::remove_file(&old.path);
+            }
+            s.downloads.cancel(&old.id);
         }
         if let Some(id) = download.filter(|_| s.settings().delete_after_install)
             && let Ok(i) = s.downloads.get(&id)
@@ -2146,6 +2156,13 @@ fn open_url(url: String) -> Res<()> {
     Ok(())
 }
 
+/// Windows Security's list of blocked files, where the user decides about a blocked download.
+#[tauri::command(async)]
+fn open_protection_history() -> Res<()> {
+    std::process::Command::new("explorer.exe").arg("windowsdefender://threat/").spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// Show a file in Explorer, or open a folder. Never opens a file itself.
 #[tauri::command(async)]
 fn reveal(path: PathBuf) -> Res<()> {
@@ -2324,7 +2341,7 @@ pub fn run() {
             boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
             uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, backups, restore_backup,
-            purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, reveal,
+            purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, open_protection_history, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves,
             github_state, github_sign_in, github_sign_out, github_device_start, github_device_wait, github_device_cancel, ai_context

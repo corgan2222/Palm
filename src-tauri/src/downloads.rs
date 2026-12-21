@@ -197,7 +197,7 @@ impl Downloads {
                 Ok(End::Stopped(_)) => me.edit(&id, true, |i| i.state = State::Paused),
                 Err(e) => me.edit(&id, true, |i| {
                     i.state = State::Failed;
-                    i.error = Some(format!("{e:#}"));
+                    i.error = Some(crate::fsx::explain(&e));
                 }),
             }
         });

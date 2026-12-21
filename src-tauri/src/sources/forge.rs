@@ -203,7 +203,6 @@ mod tests {
             best(&["VISE-Developer-SDK-0.6.2-windows-x64.zip", "VISE-Linux-Runner-Bundle-0.6.2-linux-x64.tar.gz", "VISE-Runner-Bundle-0.6.2-windows-x64.zip", "SHA256SUMS.txt"]).unwrap(),
             "VISE-Runner-Bundle-0.6.2-windows-x64.zip"
         );
-        // Since 0.9.0 VISE also ships a build for the Kelvaroq launcher, listed before the Runner Bundle.
         assert_eq!(
             best(&["SHA256SUMS.txt", "VISE-Developer-SDK-0.9.1-windows-x64.zip", "VISE-Kelvaroq-0.9.1-windows-x64.zip", "VISE-Linux-Runner-Bundle-0.9.1-linux-x64.tar.gz", "VISE-Runner-Bundle-0.9.1-windows-x64.zip"]).unwrap(),
             "VISE-Runner-Bundle-0.9.1-windows-x64.zip"
