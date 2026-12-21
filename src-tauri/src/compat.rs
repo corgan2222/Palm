@@ -445,7 +445,7 @@ fn files_overlap(c: &Candidate, r: &Runner, env: &Env, out: &mut Report) {
         env.records.iter().filter(|o| !(o.info.uid == c.info.uid && o.runner_dir == r.dir)).collect();
     let mine = env.records.iter().find(|o| o.info.uid == c.info.uid && o.runner_dir == r.dir);
     let before = out.findings.len();
-    let (mut owned, mut owners, mut differ, mut vital) = (vec![], vec![], vec![], vec![]);
+    let (mut owned, mut owners, mut differ, mut vital, mut older) = (vec![], vec![], vec![], vec![], vec![]);
     for (f, path) in c.plan.files.iter().zip(c.targets) {
         if let Some(o) = others.iter().find(|o| o.owns(path)) {
             owned.push(f.rel.clone());
@@ -464,6 +464,9 @@ fn files_overlap(c: &Candidate, r: &Runner, env: &Env, out: &mut Report) {
         let loader = c.plan.framework.is_some();
         if !loader && path.parent() == Some(r.dir.as_path()) {
             vital.push(f.rel.clone());
+        } else if !same && loader {
+            // A loader's release over files nobody recorded is that loader's older version, put there by hand.
+            older.push(f.rel.clone());
         } else if !same {
             differ.push(f.rel.clone());
         }
@@ -479,6 +482,10 @@ fn files_overlap(c: &Candidate, r: &Runner, env: &Env, out: &mut Report) {
         let f = out.add(Level::Block, Basis::Checked, "Would replace part of Vodka", "These files belong to the runner itself.");
         f.files = vital;
         f.risk("Vodka might stop starting.").advice("Look for a version of this mod made for Vodka.");
+    }
+    if !older.is_empty() {
+        let f = out.add(Level::Pass, Basis::Checked, "Replaces the older version", "These files belong to the version that is already there. Palm backs them up first and puts them back when you uninstall.");
+        f.files = older;
     }
     if !differ.is_empty() {
         let f = out.add(Level::Warn, Basis::Checked, "Replaces files already there", "Palm did not install these files, so it does not know what put them there.");
@@ -883,6 +890,14 @@ mod tests {
         assert!(has(&r, Level::Warn, "Replaces files already there"));
         let r = check(put, &[("mods/a.asi", "MZ"), ("mods/a.ini", "mine")], None, ModInfo::default());
         assert!(!has(&r, Level::Warn, "Replaces files already there"));
+    }
+
+    #[test]
+    fn a_loaders_update_over_its_hand_installed_version_is_no_conflict() {
+        let old = |d: &Path| fs::write(d.join("mods/ViceHook.dll"), "MZ 0.19").unwrap();
+        let r = check(old, &[("bin/ViceHook.dll", "MZ 0.24"), ("bin/ViceMenu.asi", "MZ")], None, ModInfo::default());
+        assert!(!has(&r, Level::Warn, "Replaces files already there"), "{:#?}", r.findings.iter().map(|f| &f.title).collect::<Vec<_>>());
+        assert!(has(&r, Level::Pass, "Replaces the older version"));
     }
 
     #[test]
