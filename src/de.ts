@@ -1,5 +1,11 @@
 // German texts, keyed by the English. Keep each entry's {placeholders}; scripts/check-i18n.mjs checks them.
 export const de: Record<string, string> = {
+  // Sources on tiles and in Discover
+  "{n} stars on GitHub": "{n} Sterne auf GitHub",
+  "{n} likes on PortWatch": "{n} Likes auf PortWatch",
+  "{n} downloads on {source}": "{n} Downloads auf {source}",
+  "Source: {name}": "Quelle: {name}",
+  "All sources": "Alle Quellen",
   // Own lists
   "Your lists": "Deine Listen",
   "Add {name} to a list": "{name} auf eine Liste setzen",

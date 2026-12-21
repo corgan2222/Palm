@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Check, CircleHelp, Download, Heart, ListPlus, Loader2, Palmtree, Trash2, TriangleAlert, X } from "lucide-react";
-import { api, CATEGORIES, thumb, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
+import { Anchor, Ban, Check, CircleHelp, Download, GitBranch, Globe, HardDrive, Heart, Link2, ListPlus, Loader2, Palmtree, Star, ThumbsUp, Trash2, TriangleAlert, X } from "lucide-react";
+import { api, CATEGORIES, SOURCES, thumb, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
 import type { Job, Target } from "./install";
 import type { AiCase } from "./pages/AskAi";
 import { en, t, tn, tr } from "./i18n";
@@ -420,6 +420,36 @@ export function Lists({ mod }: { mod: Pick<ModInfo, "uid" | "name"> }) {
 /** First listed within the last week. */
 export const isNew = (m: Listed) => !!m.listed && Date.now() - Date.parse(m.listed) < 7 * 86400_000;
 
+const SOURCE_ICON: Record<string, typeof Globe> = { portwatch: Anchor, github: GitBranch, gta6mods: Globe, gta6modsfr: Globe, link: Link2, file: HardDrive };
+/** 1234 as 1.2k, so counts stay short on a tile. */
+const short = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n));
+
+/** Where a mod is listed, as a small icon, with the counts that source gives: stars, likes, downloads. */
+export function SourceTag({ mod }: { mod: Listed }) {
+  const name = t(SOURCES[mod.source] ?? mod.source);
+  const Icon = SOURCE_ICON[mod.source] ?? Globe;
+  const counts: [typeof Star, number, string][] = [
+    [Star, mod.stars, t("{n} stars on GitHub", { n: mod.stars })],
+    [ThumbsUp, mod.likes, t("{n} likes on PortWatch", { n: mod.likes })],
+    [Download, mod.downloads ?? 0, t("{n} downloads on {source}", { n: mod.downloads ?? 0, source: name })],
+  ];
+  return (
+    <span className="src">
+      <span role="img" aria-label={t("Source: {name}", { name })} title={t("Source: {name}", { name })}>
+        <Icon size={14} aria-hidden />
+      </span>
+      {counts
+        .filter(([, n]) => n > 0)
+        .map(([I, n, label]) => (
+          <span key={label} role="img" aria-label={label} title={label}>
+            <I size={13} aria-hidden />
+            {short(n)}
+          </span>
+        ))}
+    </span>
+  );
+}
+
 export function ModCard({ mod }: { mod: Listed }) {
   const s = useStore();
   return (
@@ -437,6 +467,7 @@ export function ModCard({ mod }: { mod: Listed }) {
         </h3>
         <div className="by">
           <small>{mod.author}</small>
+          <SourceTag mod={mod} />
           <Get mod={mod} />
         </div>
       </div>

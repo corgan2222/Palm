@@ -17,6 +17,8 @@ export type ModInfo = {
   listed: string | null;
   stars: number;
   likes: number;
+  /** Downloads as the listing site counts them; 0 when it does not say. */
+  downloads: number;
   licence: string | null;
   image: string | null;
   page: string;

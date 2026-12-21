@@ -29,6 +29,8 @@ pub struct ModInfo {
     pub listed: Option<String>,
     pub stars: u32,
     pub likes: u32,
+    /// Downloads as the listing site counts them, where it shows them on pages Palm reads anyway.
+    pub downloads: u32,
     pub licence: Option<String>,
     pub image: Option<String>,
     /// The mod's page on the site that lists it.
