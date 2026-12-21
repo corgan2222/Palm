@@ -3248,6 +3248,176 @@ button.pill:not(:disabled):hover {
   color: var(--orange);
 }
 
+/* Discover's four views. The wide rows: */
+.rows {
+  display: grid;
+  gap: 14px;
+}
+.rowcard {
+  position: relative;
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--panel);
+  transition: border-color 0.2s;
+}
+.rowcard:hover {
+  border-color: var(--line-hi);
+}
+.rowcard .shot {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: hidden;
+  cursor: pointer;
+}
+/* The picture fills its column whatever the row's height; its own 16:9 would push it over the text. */
+.rowcard .shot .art {
+  width: 100%;
+  height: 100%;
+  min-height: 150px;
+  max-height: 190px;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+.rowcard .shot .art img {
+  position: absolute;
+  inset: 0;
+}
+.rowcard .body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 18px;
+}
+.rowcard .head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rowcard h3 {
+  margin: 0;
+  min-width: 0;
+}
+.rowcard h3 button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 600 22px/1.2 "Barlow Condensed";
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+}
+.rowcard h3 button:hover {
+  color: var(--accent);
+}
+.rowcard h3 small {
+  margin-left: 8px;
+  color: var(--soft);
+  font-weight: 400;
+}
+.rowcard .acts {
+  display: inline-flex;
+  gap: 6px;
+  flex: none;
+}
+.rowcard .acts .fav,
+.rowcard .acts .lists {
+  position: static;
+}
+.rowcard .sum {
+  margin: 0;
+  color: var(--soft);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.rowcard .tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.rowcard .foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: auto;
+}
+.rowcard .foot small {
+  color: var(--soft);
+}
+@media (max-width: 900px) {
+  .rowcard {
+    grid-template-columns: 170px minmax(0, 1fr);
+  }
+}
+
+/* Three large tiles a row, each with its summary. */
+.grid.big {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.grid.big .card .art {
+  aspect-ratio: 16 / 9;
+}
+.card .sum {
+  margin: 0 0 10px;
+  min-height: 4.2em;
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* The switch between them, last in Discover's toolbar. */
+.views {
+  display: inline-flex;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.disc .views {
+  border-radius: 10px;
+}
+.views button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--soft);
+  cursor: pointer;
+}
+.disc .views button {
+  min-height: 38px;
+}
+.views button + button {
+  border-left: 1px solid var(--line);
+}
+.views button:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+.views button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
 /* A small tile has no room for both dates on one line: they wrap instead of being cut. */
 .grid:not(.big) .card .dates {
   min-height: 2.8em;
