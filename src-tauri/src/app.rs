@@ -861,6 +861,14 @@ async fn install(app: AppHandle, token: String, accepted: bool) -> Res<Record> {
         )?;
         s.drop_stage(&token);
         say(&s.data, &format!("Installed {} {} ({} files)", rec.info.name, rec.version.as_deref().unwrap_or(""), rec.files.len()));
+        // Earlier downloads of this mod are no longer needed once a newer one is in.
+        let used = download.as_ref().and_then(|id| s.downloads.get(id).ok()).map(|i| i.path);
+        for old in s.downloads.list().into_iter().filter(|i| i.info.uid == rec.info.uid && i.state == downloads::State::Done && Some(&i.id) != download.as_ref()) {
+            if used.as_ref().is_none_or(|u| !runner::same_path(u, &old.path)) {
+                let _ = fs::remove_file(&old.path);
+            }
+            s.downloads.cancel(&old.id);
+        }
         if let Some(id) = download.filter(|_| s.settings().delete_after_install)
             && let Ok(i) = s.downloads.get(&id)
         {
@@ -1614,6 +1622,13 @@ fn open_url(url: String) -> Res<()> {
     Ok(())
 }
 
+/// Windows Security's list of blocked files, where the user decides about a blocked download.
+#[tauri::command(async)]
+fn open_protection_history() -> Res<()> {
+    std::process::Command::new("explorer.exe").arg("windowsdefender://threat/").spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// Show a file in Explorer, or open a folder. Never opens a file itself.
 #[tauri::command(async)]
 fn reveal(path: PathBuf) -> Res<()> {
@@ -1747,7 +1762,7 @@ pub fn run() {
             boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
             uninstall, set_enabled, check_updates, mod_files, toggle_file, toggle_vise, adopt, backups, restore_backup,
-            purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, reveal,
+            purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, open_protection_history, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves
         ])

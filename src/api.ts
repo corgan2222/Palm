@@ -255,6 +255,7 @@ export const api = {
   appUpdate: () => invoke<string | null>("app_update"),
   installAppUpdate: () => invoke<void>("app_update_install"),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
+  openProtectionHistory: () => invoke<void>("open_protection_history"),
   reveal: (path: string) => invoke<void>("reveal", { path }),
   startGame: () => invoke<void>("start_game"),
   saves: () => invoke<SaveCopy[]>("save_list"),
