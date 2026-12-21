@@ -148,7 +148,8 @@ export function App() {
       }),
     [toast],
   );
-  const { jobs, ask, install, onDownloads } = useInstaller(installedNow, fail);
+  const wantLoaders = useRef(false);
+  const { jobs, ask, install, onDownloads } = useInstaller(installedNow, fail, useCallback(() => wantLoaders.current, []));
 
   // A soft click for the buttons that matter, wherever they are.
   useEffect(() => {
@@ -305,6 +306,7 @@ export function App() {
   // Read through a ref, so the listeners below are set up once.
   const now = useRef(store);
   now.current = store;
+  wantLoaders.current = !!boot?.settings.fetchLoaders;
   useEffect(() => {
     const ready = () => now.current?.boot.settings.onboarded && !document.querySelector("dialog[open]");
     const key = (e: KeyboardEvent) => {

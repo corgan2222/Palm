@@ -76,7 +76,7 @@ function WhatsNew({ mod }: { mod: Installed }) {
 }
 
 const files = (n: number) => tn(n, "1 file", "{n} files");
-function Remove({ mod, onClose }: { mod: Installed; onClose: () => void }) {
+export function Remove({ mod, onClose }: { mod: Installed; onClose: () => void }) {
   const s = useStore();
   const [p, setP] = useState<Preview | null>(null);
   const [all, setAll] = useState(false);
@@ -874,7 +874,7 @@ export function InstalledPage() {
   const view = s.views.installed && s.views.installed in parts ? s.views.installed : "all";
   const list = parts[view];
   const groups = sort === "type" ? [...new Set(list.map(typeOf))].map((t) => [t, list.filter((m) => typeOf(m) === t)] as const) : [["", list] as const];
-  const waiting = s.installed.filter((m) => s.updates?.updates[m.record.id] && !s.jobs[m.record.info.uid]);
+  const waiting = s.installed.filter((m) => s.updates?.updates[m.record.id] && !s.jobs[m.record.info.uid] && !(s.boot.settings.loadersByHand && isBase(m.record)));
   const none: Record<string, [string, string]> = {
     attention: [spots.length ? t("No mod needs a look") : t("Nothing needs a look"), t("Palm found no problem with the mods that are on.")],
     updates: [t("No updates waiting"), t("Press Check for updates to ask again.")],

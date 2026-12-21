@@ -2445,3 +2445,39 @@ body {
 .sites button > svg {
   color: var(--soft);
 }
+
+.loaders {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.loaders li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.loaders li > svg {
+  flex: none;
+  color: var(--soft);
+}
+.loaders li > svg.ok {
+  color: var(--green);
+}
+.loaders .who b small {
+  display: inline;
+  margin-left: 6px;
+  font-weight: 400;
+}
+.safe {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.safe svg {
+  flex: none;
+}

@@ -96,6 +96,10 @@ export type Settings = {
   language: "auto" | "en" | "de";
   /** Agents connected through palm --mcp may change mods. */
   agentsMayChange: boolean;
+  /** VISE and ViceHook update only on their own button. */
+  loadersByHand: boolean;
+  /** Get a missing VISE or ViceHook with the mod that needs it, without asking. */
+  fetchLoaders: boolean;
 };
 /** A runner set up in Palm. The current one comes first. */
 export type RunnerTarget = {
