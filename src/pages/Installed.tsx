@@ -463,10 +463,21 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
   return (
     <li className={`mod ${open ? "open" : ""} ${on ? "" : "dim"} ${fresh ? "has-update" : ""}`}>
       <div className="line">
-        <Art mod={r.info} />
+        {r.info.repo ? (
+          <button type="button" className="art-btn" title={t("Details of {name}", { name: r.info.name })} aria-label={t("Details of {name}", { name: r.info.name })} onClick={() => s.openMod(r.info.uid)}>
+            <Art mod={r.info} />
+          </button>
+        ) : (
+          <Art mod={r.info} />
+        )}
         <div className="who">
           <b>
             {r.info.name}
+            {(r.info.page || r.info.repoUrl) && (
+              <button type="button" className="out" title={t("Original page")} aria-label={t("Original page of {name}", { name: r.info.name })} onClick={() => void s.attempt(() => api.openUrl(r.info.page || r.info.repoUrl))}>
+                <ExternalLink size={14} />
+              </button>
+            )}
             {fresh && (
               <button type="button" className="pill" disabled={running || !!s.jobs[r.info.uid]} title={t("Update {name}", { name: r.info.name })} onClick={() => s.install({ key: r.info.uid, name: r.info.name })}>
                 <ArrowUpCircle size={13} aria-hidden /> {t("Update: {version}", { version: fresh.tag })}
@@ -486,9 +497,10 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
           {note && <small className="mine">{note}</small>}
         </div>
         {on && health.verdict !== "green" && (
-          <button type="button" className={`health ${health.verdict}`} onClick={() => setOpen(true)}>
+          <button type="button" className={`health as-btn ${health.verdict}`} aria-expanded={open} title={open ? t("Hide what Palm found") : t("Show what Palm found")} onClick={() => setOpen(!open)}>
             <span className={`dot ${health.verdict === "red" ? "bad" : "warn"}`} />
             {verdictText(health)}
+            <ChevronDown size={14} aria-hidden />
           </button>
         )}
         <WhatsNew mod={mod} />
