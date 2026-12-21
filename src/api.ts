@@ -109,6 +109,8 @@ export type RunnerTarget = {
   current: boolean;
   dir: string | null;
   version: string | null;
+  /** A test build, such as a release candidate. Its name then ends in " test". */
+  test: boolean;
   running: boolean;
   modsDir: string | null;
   saves: string | null;
@@ -158,7 +160,7 @@ export type Boot = {
   /** The Windows account name, for the welcome on Home. */
   userName: string | null;
 };
-export type Candidate = { path: string; foundBy: string; version: string | null };
+export type Candidate = { path: string; foundBy: string; version: string | null; test: boolean };
 export type SourceState = { id: string; count: number; fetchedAt: number | null; stale: string | null; error: string | null };
 export type Catalogue = { mods: Listed[]; sources: SourceState[] };
 export type Asset = { name: string; url: string; size: number; sha256: string | null; unusable: string | null; recommended: boolean };
@@ -271,7 +273,9 @@ export const api = {
   dismissNotice: () => invoke<void>("dismiss_notice"),
   saveSettings: (settings: Settings) => invoke<Boot>("save_settings", { settings }),
   forgetTarget: (exe: string) => invoke<Boot>("forget_target", { exe }),
-  addTarget: (exe: string) => invoke<Boot>("add_target", { exe }),
+  /** `test` says which slot it was chosen for: the stable or the test build. */
+  addTarget: (exe: string, test?: boolean) => invoke<Boot>("add_target", { exe, test: test ?? null }),
+  setRunnerTest: (exe: string, test: boolean) => invoke<Boot>("set_runner_test", { exe, test }),
   palmNotes: (fresh = false) => invoke<Release[]>("palm_notes", { fresh }),
   notesSeen: () => invoke<void>("notes_seen"),
   copyPreview: (from: string, to: string) => invoke<CopyItem[]>("copy_preview", { from, to }),

@@ -22,6 +22,8 @@ pub struct Candidate {
     pub found_by: String,
     /// Game build or runner version, when it can be read.
     pub version: Option<String>,
+    /// A runner's test build, such as a release candidate.
+    pub test: bool,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -34,14 +36,14 @@ impl Found {
     fn game(&mut self, dir: PathBuf, by: &str) {
         if runner::validate_game(&dir).is_ok() && !self.games.iter().any(|c| runner::same_path(&c.path, &dir)) {
             let version = runner::game_build(&dir);
-            self.games.push(Candidate { path: dir, found_by: by.into(), version });
+            self.games.push(Candidate { path: dir, found_by: by.into(), version, test: false });
         }
     }
     fn runner(&mut self, exe: PathBuf, by: &str) {
         if !self.runners.iter().any(|c| runner::same_path(&c.path, &exe))
             && let Ok(r) = runner::inspect(&exe, None, None)
         {
-            self.runners.push(Candidate { path: exe, found_by: by.into(), version: r.version });
+            self.runners.push(Candidate { path: exe, found_by: by.into(), version: r.version, test: r.test });
         }
     }
 }

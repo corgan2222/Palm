@@ -5,11 +5,14 @@ import { Button, Head, Modal, Tabs, useStore } from "../ui";
 import { Transfer } from "./Transfer";
 import { en, t, tn, tr } from "../i18n";
 
-/** The runners Palm officially supports, and how to recognise each one's exe. */
-const KINDS: [name: string, file: RegExp, hint: string][] = [
-  ["Vodka", /[\\/]vodka[^\\/]*\.exe$/i, en("Choose vodka.exe itself, not its launcher.")],
+/** The runners Palm officially supports, how to recognise each one's exe, and for Vodka a slot
+ * for its stable and one for its test build. `test` undefined: one slot for every build. */
+const KINDS: [name: string, file: RegExp, hint: string, test?: boolean][] = [
+  ["Vodka", /[\\/]vodka[^\\/]*\.exe$/i, en("Choose vodka.exe itself, not its launcher."), false],
+  ["Vodka", /[\\/]vodka[^\\/]*\.exe$/i, en("For Vodka's test builds, such as release candidates. Choose vodka.exe in the test build's folder. Its mods stay apart from the stable Vodka's."), true],
   ["Shadder", /[\\/]shadder[^\\/]*engine[^\\/]*\.exe$/i, en("Choose the engine exe inside Shadder's engine folder, not Shadder.exe.")],
 ];
+const base = (name: string) => name.replace(/ test$/, "");
 /** The name the app gives a custom mod folder. */
 const CUSTOM = "Custom folder";
 
@@ -61,7 +64,8 @@ function status(x: RunnerTarget | undefined) {
   return ["ok", x.current ? t("In use") : t("Ready")];
 }
 
-function Card({ kind, file, hint, t: target, onCopy }: { kind: string; file: RegExp; hint: string; t?: RunnerTarget; onCopy: (from: string, to: string) => void }) {
+function Card({ kind: base_, test, file, hint, t: target, onCopy }: { kind: string; test?: boolean; file: RegExp; hint: string; t?: RunnerTarget; onCopy: (from: string, to: string) => void }) {
+  const kind = test ? `${base_} test` : base_;
   const s = useStore();
   const [busy, setBusy] = useState("");
   const busyAny = !!busy || !!s.boot.runner?.running;
@@ -69,7 +73,7 @@ function Card({ kind, file, hint, t: target, onCopy }: { kind: string; file: Reg
   const add = async (exe: string | null) => {
     if (!exe) return;
     if (!file.test(exe)) return s.toast(t(hint), true);
-    const ok = await s.attempt(async () => s.setBoot(await api.addTarget(exe)), t("{name} set up", { name: kind }));
+    const ok = await s.attempt(async () => s.setBoot(await api.addTarget(exe, test)), t("{name} set up", { name: kind }));
     await s.reload();
     // The new one replaces the old in the list, so offer its mods now, while Palm still knows where it was.
     if (ok && target && target.exe.toLowerCase() !== exe.toLowerCase() && target.mods > 0 && !target.error) onCopy(target.exe, exe);
@@ -78,7 +82,8 @@ function Card({ kind, file, hint, t: target, onCopy }: { kind: string; file: Reg
     setBusy("find");
     try {
       const f = await api.findFolders();
-      const hit = f.runners.find((r) => file.test(r.path));
+      // In a stable or test slot, only a build of that kind; the other is left for its own slot.
+      const hit = f.runners.find((r) => file.test(r.path) && (test === undefined || r.test === test));
       if (hit) await add(hit.path);
       else s.toast(t("Palm found no {name} on this PC. Choose its exe yourself.", { name: kind }), true);
     } catch (e) {
@@ -93,12 +98,17 @@ function Card({ kind, file, hint, t: target, onCopy }: { kind: string; file: Reg
     setBusy("");
   };
   // The other official runner, to copy this one's mods into.
-  const other = target && s.boot.targets.find((o) => o.exe !== target.exe && o.name !== CUSTOM && !o.error);
+  const others = target ? s.boot.targets.filter((o) => o.exe !== target.exe && o.name !== CUSTOM && !o.error) : [];
+  const move = (to: boolean) =>
+    void s.attempt(async () => s.setBoot(await api.setRunnerTest(target!.exe, to)), to ? t("{name} is now your Vodka test build", { name: base_ }) : t("{name} is now your stable Vodka", { name: base_ }));
   const facts = target && [target.version && `v${target.version.replace(/^v/, "")}`, tn(target.mods, "1 mod", "{n} mods")].filter(Boolean).join(" · ");
   return (
     <section className={`panel runner ${target?.current ? "current" : ""}`}>
       <div className="runner-top">
-        <h2>{kind}</h2>
+        <h2>
+          {tr(base_)}
+          {test && <span className="tag test">{t("Test build")}</span>}
+        </h2>
         {facts && <span className="soft num">{facts}</span>}
         <span className={`state ${look}`}>
           <span className={`dot ${look}`} />
@@ -121,11 +131,11 @@ function Card({ kind, file, hint, t: target, onCopy }: { kind: string; file: Reg
                 {t("Use {name}", { name: kind })}
               </Button>
             )}
-            {other && (
-              <Button icon={<Copy size={15} />} disabled={busyAny} onClick={() => onCopy(target.exe, other.exe)}>
-                {t("Copy mods to {name}", { name: other.name })}
+            {others.map((other) => (
+              <Button key={other.exe} icon={<Copy size={15} />} disabled={busyAny} onClick={() => onCopy(target.exe, other.exe)}>
+                {t("Copy mods to {name}", { name: tr(other.name) })}
               </Button>
-            )}
+            ))}
             {target.dir && (
               <Button kind="quiet" icon={<FolderOpen size={15} />} onClick={() => void s.attempt(() => api.reveal(target.dir!))}>
                 {t("Folder")}
@@ -134,6 +144,11 @@ function Card({ kind, file, hint, t: target, onCopy }: { kind: string; file: Reg
             <Button kind="quiet" disabled={busyAny} onClick={() => void pickRunner().then(add)}>
               {t("Change")}
             </Button>
+            {test !== undefined && (
+              <Button kind="quiet" disabled={busyAny} title={test ? t("Palm took this for a test build. Move it to the stable slot.") : t("Move it to the test build slot.")} onClick={() => move(!test)}>
+                {test ? t("It is stable") : t("It is a test build")}
+              </Button>
+            )}
             {!target.current && (
               <Button kind="quiet" disabled={busyAny} onClick={() => void s.attempt(async () => s.setBoot(await api.forgetTarget(target.exe)), t("{name} removed from the list. Its files and mods stay.", { name: kind }))}>
                 {t("Remove")}
@@ -368,7 +383,7 @@ export function Runners() {
         value={tab}
         onChange={setTab}
         items={[
-          ["official", t("Official"), 2],
+          ["official", t("Official"), KINDS.length],
           ["custom", t("Custom")],
           ["saves", t("Saves")],
         ]}
@@ -377,7 +392,17 @@ export function Runners() {
         {tab === "saves" ? (
           <Saves />
         ) : tab === "official" ? (
-          KINDS.map(([kind, file, hint]) => <Card key={kind} kind={kind} file={file} hint={hint} t={s.boot.targets.find((x) => x.name === kind)} onCopy={(from, to) => setCopying({ from, to })} />)
+          KINDS.map(([kind, file, hint, test]) => (
+            <Card
+              key={kind + test}
+              kind={kind}
+              test={test}
+              file={file}
+              hint={hint}
+              t={s.boot.targets.find((x) => base(x.name) === kind && (test === undefined || x.test === test))}
+              onCopy={(from, to) => setCopying({ from, to })}
+            />
+          ))
         ) : (
           <Custom />
         )}

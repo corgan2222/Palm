@@ -30,6 +30,8 @@ pub struct Runner {
     /// Shadder's `DataDir`, where its saves live.
     pub data_dir: Option<PathBuf>,
     pub version: Option<String>,
+    /// A test build, such as a release candidate, going by its version or folder name.
+    pub test: bool,
     /// Where new native mods go: the extra folder when one is set, else `mods` beside the exe.
     pub native_dir: PathBuf,
     /// Folders Vodka reads, in its order. The first copy of a file name wins.
@@ -177,11 +179,21 @@ pub fn validate_game(dir: &Path) -> Result<()> {
 /// Vodka stamps no version into its exe. Its changelog's first release heading is the
 /// only local source, beside the exe in a release or at the source root of a local build.
 fn version(dir: &Path) -> Option<String> {
-    let re = regex::Regex::new(r"(?m)^## (?:v)?(\d+\.\d+\.\d+)").unwrap();
+    let re = regex::Regex::new(r"(?m)^## (?:v)?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)").unwrap();
     dir.ancestors().take(3).find_map(|d| {
         let text = fs::read_to_string(d.join("CHANGELOG.md")).ok()?;
         Some(re.captures(&text)?[1].to_string())
     })
+}
+
+/// A test build: its version has a pre-release part (0.9.0-rc.4), or its folder or the one
+/// above is named like one (Vodka-0.9.0-rc.2, Vodka Beta). The user can say otherwise in Palm.
+pub fn is_test_build(exe: &Path, version: Option<&str>) -> bool {
+    const WORDS: &[&str] = &["rc", "beta", "alpha", "test", "testing", "preview", "pre", "prerelease", "nightly", "canary", "dev", "experimental"];
+    let named = exe.ancestors().skip(1).take(2).filter_map(|d| d.file_name()?.to_str()).any(|n| {
+        n.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).any(|w| WORDS.contains(&w) || (w.starts_with("rc") && w[2..].chars().all(|c| c.is_ascii_digit())))
+    });
+    named || version.is_some_and(|v| v.contains('-'))
 }
 
 fn vise(dir: &Path, warnings: &mut Vec<String>) -> Option<Vise> {
@@ -262,6 +274,7 @@ pub fn custom(dir: &Path) -> Result<Runner> {
         name: CUSTOM.into(),
         data_dir: None,
         version: None,
+        test: false,
         vicehook_native: dir.join("ViceHook.dll").is_file(),
         native_dir: dir.to_path_buf(),
         native_dirs: vec![dir.to_path_buf()],
@@ -324,6 +337,7 @@ pub fn inspect(exe: &Path, extra: Option<&Path>, launcher: Option<&LauncherConfi
         is_vodka: name.starts_with("vodka"),
         name: if name.starts_with("vodka") { "Vodka".into() } else if shadder { "Shadder".into() } else { name.trim_end_matches(".exe").into() },
         data_dir: if shadder { shadder_data(&dir) } else { None },
+        test: is_test_build(exe, version(&dir).as_deref()),
         version: version(&dir),
         vicehook_native: native_dirs.iter().any(|d| d.join("ViceHook.dll").is_file()),
         native_dir,
@@ -576,5 +590,18 @@ pub mod tests {
         assert!(inspect(Path::new("relative"), None, None).is_err());
         fs::write(dir.join(GAME_EXE), "MZ").unwrap();
         assert!(inspect(&dir, None, None).unwrap_err().to_string().contains("game"));
+    }
+
+    #[test]
+    fn tells_test_builds_from_stable_ones() {
+        let p = |s: &str| PathBuf::from(s);
+        assert!(is_test_build(&p(r"C:\Games\Vodka-0.9.0-rc.2\vodka.exe"), Some("0.9.0")));
+        assert!(is_test_build(&p(r"C:\Games\Vodka Beta\vodka.exe"), None));
+        assert!(is_test_build(&p(r"C:\Games\Vodka\vodka.exe"), Some("0.9.1-rc.1")));
+        assert!(is_test_build(&p(r"C:\Games\VodkaRC3\vodka.exe"), None) == false, "only whole words count");
+        assert!(is_test_build(&p(r"C:\Games\Vodka rc3\vodka.exe"), None));
+        assert!(!is_test_build(&p(r"C:\Games\Vodka\vodka.exe"), Some("0.8.2")));
+        assert!(!is_test_build(&p(r"D:\Devices\Vodka\vodka.exe"), None));
+        assert!(!is_test_build(&p(r"C:\Users\x\Desktop\Vodka-0.8.2\vodka.exe"), Some("0.8.2")));
     }
 }

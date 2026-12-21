@@ -1145,6 +1145,16 @@ export const de: Record<string, string> = {
   Popularity: "Beliebtheit",
   "Classic layout": "Klassisches Layout",
   "The older wide sidebar and mod cards instead of the icon rail and list.": "Die ältere breite Seitenleiste und Mod-Karten statt Symbolleiste und Liste.",
+  // Vodka test builds
+  "For Vodka's test builds, such as release candidates. Choose vodka.exe in the test build's folder. Its mods stay apart from the stable Vodka's.": "Für Testversionen von Vodka, etwa Release Candidates. Wähl vodka.exe im Ordner der Testversion. Ihre Mods bleiben getrennt von denen des stabilen Vodka.",
+  "{name} is now your Vodka test build": "{name} ist jetzt deine Vodka-Testversion",
+  "{name} is now your stable Vodka": "{name} ist jetzt dein stabiles Vodka",
+  "Test build": "Testversion",
+  "Palm took this for a test build. Move it to the stable slot.": "Palm hat das für eine Testversion gehalten. Verschieb es auf den stabilen Platz.",
+  "Move it to the test build slot.": "Verschieb es auf den Platz für die Testversion.",
+  "It is stable": "Ist stabil",
+  "It is a test build": "Ist eine Testversion",
+  "Vodka test": "Vodka Test",
 };
 
 /** Texts with variable parts that come from the app's core: the English pattern, then the German with $1, $2. */

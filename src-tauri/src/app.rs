@@ -75,6 +75,8 @@ pub struct Settings {
     pub seen_crash: u64,
     /// Other runners set up before, such as Shadder beside Vodka, with their own folders.
     pub targets: Vec<Target>,
+    /// Runners the user called a test build (true) or a stable one (false), by lower-case exe path.
+    pub test_runners: BTreeMap<String, bool>,
     /// The Palm version whose release notes were last shown.
     pub seen_notes: String,
     /// Show the notice about game files each time Palm starts.
@@ -114,6 +116,8 @@ pub struct TargetInfo {
     current: bool,
     dir: Option<PathBuf>,
     version: Option<String>,
+    /// A test build, such as a release candidate, kept apart from the stable one of its kind.
+    test: bool,
     running: bool,
     /// Where its native mods go.
     mods_dir: Option<PathBuf>,
@@ -151,6 +155,7 @@ impl Default for Settings {
             notes: BTreeMap::new(),
             seen_crash: 0,
             targets: vec![],
+            test_runners: BTreeMap::new(),
             seen_notes: String::new(),
             startup_notice: true,
             language: "auto".into(),
@@ -283,18 +288,20 @@ impl App {
         let records = self.library.load().unwrap_or_default();
         s.runner_exe.iter().chain(s.targets.iter().map(|t| &t.exe)).enumerate().map(|(i, exe)| {
             let r = self.runner_at(exe);
+            let test = is_test(&s, exe) && !r.as_ref().is_ok_and(|r| r.custom);
             let ok = r.as_ref().ok();
             let dir = ok.map_or_else(|| exe.parent().unwrap_or(exe), |r| r.dir.as_path());
             TargetInfo {
                 exe: exe.clone(),
                 name: ok.map_or_else(
                     || runner::kind(exe).map_or_else(|| exe.file_stem().unwrap_or_default().to_string_lossy().into_owned(), |k| format!("{k} (not found)")),
-                    |r| r.name.clone(),
+                    |r| if test { format!("{} test", r.name) } else { r.name.clone() },
                 ),
                 mods: records.iter().filter(|x| runner::same_path(&x.runner_dir, dir)).count(),
                 current: i == 0,
                 dir: ok.map(|r| r.dir.clone()),
                 version: ok.and_then(|r| r.version.clone()),
+                test,
                 running: ok.is_some_and(|r| r.running),
                 mods_dir: ok.map(|r| r.native_dir.clone()),
                 saves: ok.and_then(|r| self.titles(r).into_iter().next()).map(|t| t.join("saves")).filter(|p| p.is_dir()),
@@ -1444,27 +1451,60 @@ fn notes_seen(s: Tauri<App>) -> Res<()> {
     s.save_settings(set).map_err(text)
 }
 
-/// Set up Vodka or Shadder without switching to it. One of each is kept: a new one replaces the old.
+fn test_key(exe: &Path) -> String {
+    exe.to_string_lossy().to_lowercase()
+}
+
+/// A test build: what the user said, else what its version or folder name says.
+fn is_test(set: &Settings, exe: &Path) -> bool {
+    set.test_runners.get(&test_key(exe)).copied().unwrap_or_else(|| runner::inspect(exe, None, None).map_or_else(|_| runner::is_test_build(exe, None), |r| r.test))
+}
+
+/// Set up Vodka or Shadder without switching to it. One stable and one test build of each are
+/// kept: a new one replaces the old of its kind and channel. `test` is the slot it was chosen for.
 #[tauri::command(async)]
-fn add_target(s: Tauri<App>, exe: PathBuf) -> Res<Boot> {
+fn add_target(s: Tauri<App>, exe: PathBuf, test: Option<bool>) -> Res<Boot> {
     (|| -> Result<()> {
         let r = runner::inspect(&exe, None, None)?;
         ensure!(r.name == "Vodka" || r.name == "Shadder" || r.custom, "Palm supports Vodka, Shadder and a custom folder here");
         let mut set = s.settings();
+        if let Some(t) = test {
+            set.test_runners.insert(test_key(&exe), t);
+        }
+        let chan = is_test(&set, &exe);
         let cur = set.runner_exe.as_ref().and_then(|e| runner::inspect(e, None, None).ok());
-        if cur.is_none_or(|c| c.name == r.name) {
+        let cur_same = set.runner_exe.as_ref().is_some_and(|e| is_test(&set, e) == chan);
+        if cur.is_none_or(|c| c.name == r.name && cur_same) {
             // Takes the place of the current one of the same kind, or of none.
             if !set.runner_exe.as_ref().is_some_and(|e| runner::same_path(e, &exe)) {
                 (set.runner_exe, set.mods_dir, set.launcher_exe) = (Some(exe), None, None);
             }
         } else {
             // By name, so an old copy that is gone (Shadder v10 after updating to v11) is replaced too.
-            set.targets.retain(|t| runner::kind(&t.exe) != Some(r.name.as_str()));
+            let gone: Vec<PathBuf> = set.targets.iter().filter(|t| runner::kind(&t.exe) == Some(r.name.as_str()) && is_test(&set, &t.exe) == chan).map(|t| t.exe.clone()).collect();
+            set.targets.retain(|t| !gone.contains(&t.exe));
             set.targets.push(Target { exe, ..Default::default() });
         }
         s.save_settings(set)
     })()
     .map_err(text)?;
+    Ok(boot_now(&s))
+}
+
+/// Move a runner between the stable and the test slot. One of its kind already there swaps
+/// to the other slot, so neither drops out of sight.
+#[tauri::command(async)]
+fn set_runner_test(s: Tauri<App>, exe: PathBuf, test: bool) -> Res<Boot> {
+    let mut set = s.settings();
+    let kind = runner::kind(&exe);
+    let all: Vec<PathBuf> = set.runner_exe.iter().cloned().chain(set.targets.iter().map(|t| t.exe.clone())).collect();
+    for other in all.iter().filter(|e| !runner::same_path(e, &exe) && runner::kind(e) == kind) {
+        if is_test(&set, other) == test {
+            set.test_runners.insert(test_key(other), !test);
+        }
+    }
+    set.test_runners.insert(test_key(&exe), test);
+    s.save_settings(set).map_err(text)?;
     Ok(boot_now(&s))
 }
 
@@ -2298,7 +2338,7 @@ pub fn run() {
             uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, open_protection_history, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
-            options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves,
+            options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, set_runner_test, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves,
             github_state, github_sign_in, github_sign_out, github_device_start, github_device_wait, github_device_cancel, ai_context
         ])
         .run(context)

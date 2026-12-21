@@ -3009,3 +3009,11 @@ button.pill:not(:disabled):hover {
 .warn-text {
   color: var(--yellow);
 }
+
+/* A Vodka test build, beside its name on Runners. */
+.tag.test {
+  margin-left: 10px;
+  vertical-align: 3px;
+  background: color-mix(in srgb, var(--orange) 18%, transparent);
+  color: var(--orange);
+}

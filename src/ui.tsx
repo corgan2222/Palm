@@ -500,7 +500,9 @@ export function ModCard({ mod }: { mod: Listed }) {
 export function RunnerPick() {
   const s = useStore();
   const { runner, targets, settings } = s.boot;
-  const name = runner ? (runner.running ? t("{name} is running", { name: tr(runner.name) }) : `${tr(runner.name)} ${runner.version ?? ""}`.trim()) : t("Vodka not set up");
+  // The list's name, so a test build reads "Vodka test".
+  const own = targets.find((x) => x.current)?.name ?? runner?.name ?? "";
+  const name = runner ? (runner.running ? t("{name} is running", { name: tr(own) }) : `${tr(own)} ${runner.version ?? ""}`.trim()) : t("Vodka not set up");
   return (
     <div className="runner-pick" title={t("Palm shows and installs mods for this runner")}>
       <span className={`dot ${runner ? (runner.running ? "warn" : "ok") : "bad"}`} />
@@ -508,7 +510,7 @@ export function RunnerPick() {
         <select value={settings.runnerExe ?? ""} aria-label={t("Runner whose mods Palm shows")} onChange={(e) => void s.useRunner(e.target.value)}>
           {targets.map((x) => (
             <option key={x.exe} value={x.exe} disabled={!!x.error}>
-              {x.current ? name : tr(x.name)}
+              {x.current ? name : `${tr(x.name)} ${x.version ?? ""}`.trim()}
             </option>
           ))}
         </select>
