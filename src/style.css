@@ -3123,6 +3123,14 @@ button.pill:not(:disabled):hover {
   text-align: center;
 }
 
+.restart {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 22px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
 .art-btn {
   flex: none;
   padding: 0;

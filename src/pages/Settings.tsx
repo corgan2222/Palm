@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Copy, ExternalLink, FolderOpen } from "lucide-react";
 import { ago, api, day, versionText, pickFolder, pickLauncher, pickRunner, size, type Backup, type GitHub, type SaveCopy, type Settings } from "../api";
-import { Button, Head, Link, Modal, Switch, Tabs, useStore } from "../ui";
+import { Button, Head, Link, Modal, Restart, Switch, Tabs, useStore } from "../ui";
 import { en, locale, t, tn, tr } from "../i18n";
 import { Faq } from "./Faq";
 import { Loaders } from "./Loaders";
@@ -537,6 +537,7 @@ export function SettingsPage() {
         </section>
       )}
 
+      <Restart />
       {log !== null && (
         <Modal wide title={t("Log")} onClose={() => setLog(null)}>
           <pre className="log">{log || t("Empty")}</pre>

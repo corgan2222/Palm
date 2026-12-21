@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Compass, Download, ExternalLink, FolderOpen, Layers, Play, RefreshCw } from "lucide-react";
 import { ago, api, VICEHOOK, VISE, type Crash, type Settings, type Spot } from "../api";
-import { Button, gameMoved, playLabel, SourceMark, Switch, useStore } from "../ui";
+import { Button, gameMoved, playLabel, Restart, SourceMark, Switch, useStore } from "../ui";
 import logo from "../logo.svg";
 import { Sets } from "./Installed";
 import { COLOURS } from "./Settings";
@@ -309,6 +309,7 @@ export function Home() {
           </div>
         </section>
       </div>
+      <Restart />
     </div>
   );
 }

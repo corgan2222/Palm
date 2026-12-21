@@ -936,6 +936,8 @@ export const de: Record<string, string> = {
   "Open the mod's description": "Beschreibung des Mods öffnen",
   "released {date}": "erschienen {date}",
   "updated {date}": "aktualisiert {date}",
+  "Restart Palm": "Palm neu starten",
+  "Wait until the running install is done": "Warte, bis die laufende Installation fertig ist",
   "Key for {option} in {name}": "Taste für {option} in {name}",
   "Palm no longer finds this option in the file. Open Mod settings instead.": "Palm findet diese Option nicht mehr in der Datei. Öffne stattdessen die Mod-Einstellungen.",
   "Press the new key here, or type it": "Drück hier die neue Taste oder tipp sie ein",
