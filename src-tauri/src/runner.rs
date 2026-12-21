@@ -189,9 +189,13 @@ fn version(dir: &Path) -> Option<String> {
 /// A test build: its version has a pre-release part (0.9.0-rc.4), or its folder or the one
 /// above is named like one (Vodka-0.9.0-rc.2, Vodka Beta). The user can say otherwise in Palm.
 pub fn is_test_build(exe: &Path, version: Option<&str>) -> bool {
-    const WORDS: &[&str] = &["rc", "beta", "alpha", "test", "testing", "preview", "pre", "prerelease", "nightly", "canary", "dev", "experimental"];
-    let named = exe.ancestors().skip(1).take(2).filter_map(|d| d.file_name()?.to_str()).any(|n| {
-        n.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).any(|w| WORDS.contains(&w) || (w.starts_with("rc") && w[2..].chars().all(|c| c.is_ascii_digit())))
+    const RELEASE: &[&str] = &["rc", "beta", "alpha", "preview", "pre", "prerelease", "nightly", "canary", "experimental"];
+    // Plain words only count on the exe's own folder: C:\dev\Vodka or C:\Test\Vodka is a stable Vodka.
+    const PLAIN: &[&str] = &["test", "testing", "dev"];
+    let named = exe.ancestors().skip(1).take(2).enumerate().filter_map(|(i, d)| Some((i, d.file_name()?.to_str()?))).any(|(i, n)| {
+        n.to_ascii_lowercase()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|w| RELEASE.contains(&w) || (i == 0 && PLAIN.contains(&w)) || (w.starts_with("rc") && w[2..].chars().all(|c| c.is_ascii_digit())))
     });
     named || version.is_some_and(|v| v.contains('-'))
 }
@@ -602,6 +606,9 @@ pub mod tests {
         assert!(is_test_build(&p(r"C:\Games\Vodka rc3\vodka.exe"), None));
         assert!(!is_test_build(&p(r"C:\Games\Vodka\vodka.exe"), Some("0.8.2")));
         assert!(!is_test_build(&p(r"D:\Devices\Vodka\vodka.exe"), None));
+        assert!(!is_test_build(&p(r"C:\dev\Vodka\vodka.exe"), Some("0.8.2")), "a plain word above the folder is not a test build");
+        assert!(is_test_build(&p(r"C:\Games\Vodka Test\vodka.exe"), None));
+        assert!(is_test_build(&p(r"C:\Games\Vodka-0.9.0-rc.2\Vodka\vodka.exe"), None));
         assert!(!is_test_build(&p(r"C:\Users\x\Desktop\Vodka-0.8.2\vodka.exe"), Some("0.8.2")));
     }
 }

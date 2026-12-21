@@ -1455,9 +1455,11 @@ fn test_key(exe: &Path) -> String {
     exe.to_string_lossy().to_lowercase()
 }
 
-/// A test build: what the user said, else what its version or folder name says.
+/// A test build: what the user said, else what its version or folder name says. Only Vodka has a
+/// test slot; Shadder has one card for every build.
 fn is_test(set: &Settings, exe: &Path) -> bool {
-    set.test_runners.get(&test_key(exe)).copied().unwrap_or_else(|| runner::inspect(exe, None, None).map_or_else(|_| runner::is_test_build(exe, None), |r| r.test))
+    runner::kind(exe) == Some("Vodka")
+        && set.test_runners.get(&test_key(exe)).copied().unwrap_or_else(|| runner::inspect(exe, None, None).map_or_else(|_| runner::is_test_build(exe, None), |r| r.test))
 }
 
 /// Set up Vodka or Shadder without switching to it. One stable and one test build of each are
@@ -1477,6 +1479,8 @@ fn add_target(s: Tauri<App>, exe: PathBuf, test: Option<bool>) -> Res<Boot> {
         if cur.is_none_or(|c| c.name == r.name && cur_same) {
             // Takes the place of the current one of the same kind, or of none.
             if !set.runner_exe.as_ref().is_some_and(|e| runner::same_path(e, &exe)) {
+                // It may already be in the list, set up for the other slot: it must not show twice.
+                set.targets.retain(|t| !runner::same_path(&t.exe, &exe));
                 (set.runner_exe, set.mods_dir, set.launcher_exe) = (Some(exe), None, None);
             }
         } else {
@@ -1697,11 +1701,18 @@ impl App {
 /// Saves in every runner set up, except a custom folder.
 #[tauri::command(async)]
 fn runner_saves(s: Tauri<App>) -> Vec<RunnerSaves> {
+    // A stable and a test Vodka share one saves folder: list it once, so it is never imported onto itself.
+    let mut seen: Vec<PathBuf> = vec![];
     s.targets()
         .into_iter()
         .filter_map(|t| {
             let r = s.runner_at(&t.exe).ok().filter(|r| !r.custom)?;
-            let saves = s.save_home(&r).and_then(|d| saves::summary(&d));
+            let home = s.save_home(&r)?;
+            if seen.iter().any(|h| runner::same_path(h, &home)) {
+                return None;
+            }
+            seen.push(home.clone());
+            let saves = saves::summary(&home);
             Some(RunnerSaves { exe: t.exe, name: t.name, saves })
         })
         .collect()
@@ -1737,6 +1748,7 @@ async fn import_saves(app: AppHandle, from: PathBuf, to: PathBuf) -> Res<()> {
         ensure!(!a.running && !b.running, "Close the game first.");
         let src = s.save_home(&a).context("This runner has no saves")?;
         let dst = s.save_home(&b).context("A custom folder has no saves")?;
+        ensure!(!runner::same_path(&src, &dst), "{} and {} already share one saves folder", a.name, b.name);
         saves::keep(&s.save_store(), &s.titles(&b), &format!("Before importing saves from {}", a.name), true)?;
         fs::create_dir_all(&dst)?;
         saves::import(&src, &dst)?;

@@ -1159,6 +1159,7 @@ export const de: Record<string, string> = {
 
 /** Texts with variable parts that come from the app's core: the English pattern, then the German with $1, $2. */
 export const patterns: [RegExp, string][] = [
+  [/^(.+) and (.+) already share one saves folder$/, "$1 und $2 nutzen schon denselben Spielstand-Ordner"],
   [/^Works on Vodka for (\d+) of (\d+) testers$/, "Läuft auf Vodka bei $1 von $2 Testern"],
   [/^Broken on Vodka: worked for only (\d+) of (\d+) testers$/, "Kaputt auf Vodka: lief nur bei $1 von $2 Testern"],
   [/^Mixed results on Vodka: worked for (\d+) of (\d+) testers$/, "Gemischt auf Vodka: lief bei $1 von $2 Testern"],
