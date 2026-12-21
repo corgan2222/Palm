@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Check, CircleHelp, Download, Heart, ListPlus, Loader2, Palmtree, Star, ThumbsUp, Trash2, TriangleAlert, X } from "lucide-react";
-import { ago, api, CATEGORIES, SOURCES, thumb, VICEHOOK, VISE, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
+import { Ban, Check, RotateCw, CircleHelp, Download, Heart, ListPlus, Loader2, Palmtree, Star, ThumbsUp, Trash2, TriangleAlert, X } from "lucide-react";
+import { ago, api, CATEGORIES, day, SOURCES, thumb, VICEHOOK, VISE, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
 import type { Job, Target } from "./install";
 import type { AiCase } from "./pages/AskAi";
 import { en, locale, t, tn, tr } from "./i18n";
@@ -64,6 +64,19 @@ export function Button({
       {busy ? <Loader2 size={16} className="spin" /> : icon}
       {children}
     </button>
+  );
+}
+
+/** Closes Palm and starts it again. Off while something is being installed, so no change is cut short. */
+export function Restart() {
+  const s = useStore();
+  const busy = Object.keys(s.jobs).length > 0;
+  return (
+    <div className="restart">
+      <Button icon={<RotateCw size={15} />} disabled={busy} title={busy ? t("Wait until the running install is done") : undefined} onClick={() => void api.restart()}>
+        {t("Restart Palm")}
+      </Button>
+    </div>
   );
 }
 
@@ -427,6 +440,9 @@ export function Lists({ mod }: { mod: Pick<ModInfo, "uid" | "name"> }) {
 /** First listed within the last week. */
 export const isNew = (m: Listed) => !!m.listed && Date.now() - Date.parse(m.listed) < 7 * 86400_000;
 
+/** First listed within the last 24 hours. */
+export const isToday = (m: Listed) => !!m.listed && Date.now() - Date.parse(m.listed) < 86400_000;
+
 // When Discover was last open, read once so the marks hold while the app runs.
 const SEEN = "palm.seen";
 // Without an earlier visit nothing counts as unseen, or the first start would mark a whole week.
@@ -469,12 +485,27 @@ export function SourceTag({ mod }: { mod: Listed }) {
   );
 }
 
-export function ModCard({ mod }: { mod: Listed }) {
+/** A mod as a tile. `full` adds its summary, for the view with three large tiles a row. */
+export function ModCard({ mod, full }: { mod: Listed; full?: boolean }) {
   const s = useStore();
   return (
     <article className="card">
       <Art mod={mod} />
-      {isUnseen(mod) ? <span className="new">{t("New for you")}</span> : isNew(mod) && <span className="new seen">{t("New")}</span>}
+      {isToday(mod) ? (
+        <span className="new" title={t("First listed in the last 24 hours")}>
+          <Star size={13} fill="currentColor" aria-hidden /> {t("New · 24 h")}
+        </span>
+      ) : isUnseen(mod) ? (
+        <span className="new" title={t("Listed since you last looked at Discover")}>
+          <Star size={13} fill="currentColor" aria-hidden /> {t("New for you")}
+        </span>
+      ) : (
+        isNew(mod) && (
+          <span className="new seen" title={t("First listed in the last seven days")}>
+            <Star size={13} aria-hidden /> {t("New")}
+          </span>
+        )
+      )}
       <Fav mod={mod} />
       <Lists mod={mod} />
       <div className="info">
@@ -487,6 +518,16 @@ export function ModCard({ mod }: { mod: Listed }) {
             {mod.name}
           </button>
         </h3>
+        <small className="dates">
+          {[
+            mod.version && (/^v?\d/.test(mod.version) ? mod.version.replace(/^v?/, "v") : mod.version),
+            mod.listed && t("released {date}", { date: day(mod.listed) }),
+            mod.updated && day(mod.updated) !== day(mod.listed) && t("updated {date}", { date: day(mod.updated) }),
+          ]
+            .filter(Boolean)
+            .join(" · ") || " "}
+        </small>
+        {full && <p className="sum">{mod.summary}</p>}
         <div className="by">
           <small>{mod.author}</small>
           <Get mod={mod} />
@@ -541,6 +582,62 @@ export function Reach({ mod }: { mod: Pick<ModInfo, "downloads" | "stars" | "lik
     </span>
   ) : (
     <span className="reach none">–</span>
+  );
+}
+
+/** A listed mod as a wide row: picture, what it is, who tested it, and the button. */
+export function ModWide({ mod }: { mod: Listed }) {
+  const s = useStore();
+  const dates = [
+    mod.version && (/^v?\d/.test(mod.version) ? mod.version.replace(/^v?/, "v") : mod.version),
+    mod.listed && t("released {date}", { date: day(mod.listed) }),
+    mod.updated && day(mod.updated) !== day(mod.listed) && t("updated {date}", { date: day(mod.updated) }),
+  ].filter(Boolean);
+  return (
+    <article className="rowcard">
+      <button type="button" className="shot" tabIndex={-1} aria-hidden onClick={() => s.openMod(mod.uid)}>
+        <Art mod={mod} />
+      </button>
+      {isToday(mod) ? (
+        <span className="new" title={t("First listed in the last 24 hours")}>
+          <Star size={13} fill="currentColor" aria-hidden /> {t("New · 24 h")}
+        </span>
+      ) : isUnseen(mod) ? (
+        <span className="new" title={t("Listed since you last looked at Discover")}>
+          <Star size={13} fill="currentColor" aria-hidden /> {t("New for you")}
+        </span>
+      ) : (
+        isNew(mod) && (
+          <span className="new seen" title={t("First listed in the last seven days")}>
+            <Star size={13} aria-hidden /> {t("New")}
+          </span>
+        )
+      )}
+      <div className="body">
+        <div className="head">
+          <h3>
+            <button type="button" title={mod.name} onClick={() => s.openMod(mod.uid)}>
+              {mod.name}
+            </button>
+            {mod.author && <small>{t("by {author}", { author: mod.author })}</small>}
+          </h3>
+          <span className="acts">
+            <Lists mod={mod} />
+            <Fav mod={mod} />
+          </span>
+        </div>
+        {mod.summary && <p className="sum">{mod.summary}</p>}
+        <div className="tags">
+          <Category id={mod.category} />
+          <VodkaTag word={mod.vodka} />
+          <SourceTag mod={mod} />
+        </div>
+        <div className="foot">
+          <small>{dates.join(" · ")}</small>
+          <Get mod={mod} />
+        </div>
+      </div>
+    </article>
   );
 }
 

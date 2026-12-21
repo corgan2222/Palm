@@ -96,6 +96,8 @@ export type Settings = {
   language: "auto" | "en" | "de";
   /** The older sidebar and card grid. */
   classicLayout: boolean;
+  /** The runner's new place the user said "later" to. */
+  moveSkipped: string | null;
   /** VISE and ViceHook update only on their own button. */
   loadersByHand: boolean;
   /** Get a missing VISE or ViceHook with the mod that needs it, without asking. */
@@ -140,7 +142,20 @@ export type Suspect = { id: string | null; name: string; on: boolean };
 export type Crash = { at: number; named: Suspect[]; newest: Suspect | null };
 export type NewFile = { path: string; name: string; size: number; sure: boolean };
 export type SourceInfo = { id: string; name: string; home: string; access: string; browsable: boolean; checked: string; optional: boolean };
+/** The runner is somewhere else now and its mods are still tracked in the old folder. `gone`: no runner is left there. */
+export type MoveOffer = { from: string; to: string; fromDir: string; toDir: string; name: string; version: string | null; mods: number; gone: boolean };
+export type MovePart = "loaders" | "mods" | "settings" | "other";
+/** What a move would copy. `names`: mods by name, or files by their place in the folder. */
+export type MovePreview = { parts: { part: MovePart; files: number; names: string[] }[]; there: number; differs: number; missing: number; bytes: number };
+/** The last move, while it can be undone. */
+export type MoveDone = { fromDir: string; toDir: string; name: string; version: string | null; mods: number; copied: number; oldThere: boolean };
+
+/** A mod in the game's own folder. `kind`: it took the place of a library there, is a loader, or an .asi. `id` opens its settings. */
+export type GameMod = { id: string; name: string; kind: "stand-in" | "loader" | "plugin"; lib: string; original: string | null; version: string | null; settings: string[]; files: string[]; folder: string; listed: ModInfo | null };
+
 export type Boot = {
+  moved: MoveOffer | null;
+  moveDone: MoveDone | null;
   settings: Settings;
   version: string;
   /** The short git commit of this build, empty without git. */
@@ -243,6 +258,10 @@ export type Foundation = {
 };
 /** A menu or key a loader brings. `file` is null for a key without a file, such as plugin reload. `chosen`: read from its settings, not the default. */
 export type LoaderMenu = { name: string; file: string | null; enabled: boolean; key: string; chosen: boolean };
+/** One key a mod uses. `origin`: read from its settings, a loader's menu, or named in its description. */
+export type KeyUse = { key: string; action: string; origin: "settings" | "loader" | "text" | "runner"; file: string | null; path: string | null; editable: boolean; off: boolean };
+/** `uid` and `record` are "runner" for the runner's own keys. `idleFile`: its bindings.ini while keyboard and mouse controls are off. */
+export type ModKeys = { uid: string; name: string; record: string | null; on: boolean; keys: KeyUse[]; idleFile: string | null };
 /** A finding of the folder check, with the one way out Palm offers. */
 export type Spot = {
   kind: "twice" | "nowhere";
@@ -251,7 +270,7 @@ export type Spot = {
   files: string[];
   fix: { action: "park"; path: string } | { action: "move"; path: string; to: string } | { action: "get"; uid: string; name: string };
 };
-export type Installed = { record: Rec; state: "on" | "off" | "partly" | "fixed" | "damaged"; health: Report; vodka: Word };
+export type Installed = { record: Rec; state: "on" | "off" | "partly" | "fixed" | "damaged"; health: Report; vodka: Word; options: string[] };
 export type Preview = { remove: string[]; restore: string[]; changed: string[]; missing: string[]; kept: string[]; dependents: string[] };
 /** The mod a file nobody manages was recognised as. `exact`: its checksum matches a release. */
 export type Hit = { uid: string; name: string; version: string | null; exact: boolean };
@@ -278,6 +297,11 @@ export const api = {
   setRunnerTest: (exe: string, test: boolean) => invoke<Boot>("set_runner_test", { exe, test }),
   palmNotes: (fresh = false) => invoke<Release[]>("palm_notes", { fresh }),
   notesSeen: () => invoke<void>("notes_seen"),
+  gameMods: () => invoke<GameMod[]>("game_mods"),
+  movePreview: (from: string, to: string) => invoke<MovePreview>("move_preview", { from, to }),
+  moveRunner: (from: string, to: string, parts: MovePart[]) => invoke<Boot>("move_runner", { from, to, parts }),
+  moveUndo: () => invoke<Boot>("move_undo"),
+  moveKeep: () => invoke<Boot>("move_keep"),
   copyPreview: (from: string, to: string) => invoke<CopyItem[]>("copy_preview", { from, to }),
   copyMods: (from: string, to: string, ids: string[]) => invoke<Copied[]>("copy_mods", { from, to, ids }),
   runnerSaves: () => invoke<RunnerSaves[]>("runner_saves"),
@@ -313,6 +337,8 @@ export const api = {
   setKeep: (id: string, keep: boolean) => invoke<Rec>("set_keep", { id, keep }),
   renameMod: (id: string, name: string) => invoke<Rec>("rename_mod", { id, name }),
   mergeMods: (into: string, from: string[]) => invoke<Rec>("merge_mods", { into, from }),
+  ownMatches: (id: string) => invoke<ModInfo[]>("own_matches", { id }),
+  linkMod: (id: string, uid: string) => invoke<Rec>("link_mod", { id, uid }),
   /** A GitHub link, or null for the mod's own listing. */
   setSource: (id: string, link: string | null) => invoke<Rec>("set_source", { id, link }),
   modFiles: () => invoke<Loose[]>("mod_files"),
@@ -324,6 +350,8 @@ export const api = {
   /** Manage files put there by hand, as one mod. */
   adopt: (paths: string[]) => invoke<Rec>("adopt", { paths }),
   adoptBase: (id: string) => invoke<Rec>("adopt_base", { id }),
+  keybindings: () => invoke<ModKeys[]>("keybindings"),
+  restart: () => invoke<void>("restart_app"),
   backups: () => invoke<Backup[]>("backups"),
   restore: (id: string) => invoke<void>("restore_backup", { id }),
   purge: (days: number) => invoke<number>("purge_backups", { days }),

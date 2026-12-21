@@ -19,12 +19,13 @@ use crate::{
     compat::{self, Env, Integrity, Level, Report, VodkaWord},
     defender,
     detect, downloads::{self, Downloads, Item},
+    gamemods,
     fsx,
     known,
     library::{self, Install, Library, Preview, RecFile, Record},
     net::Net,
     plan::{self, Place, Plan},
-    pe, places, play, policy,
+    pe, places, play, policy, relocate, runnerkeys,
     runner::{self, FoundMod, Runner},
     saves,
     sets::{self, Sets},
@@ -77,6 +78,8 @@ pub struct Settings {
     pub targets: Vec<Target>,
     /// Runners the user called a test build (true) or a stable one (false), by lower-case exe path.
     pub test_runners: BTreeMap<String, bool>,
+    /// The runner's new place the user said "later" to, so the offer to take the mods along is not repeated.
+    pub move_skipped: Option<PathBuf>,
     /// The Palm version whose release notes were last shown.
     pub seen_notes: String,
     /// Show the notice about game files each time Palm starts.
@@ -156,6 +159,7 @@ impl Default for Settings {
             seen_crash: 0,
             targets: vec![],
             test_runners: BTreeMap::new(),
+            move_skipped: None,
             seen_notes: String::new(),
             startup_notice: true,
             language: "auto".into(),
@@ -348,7 +352,9 @@ impl App {
     fn with_env<T>(&self, f: impl FnOnce(&Env) -> Result<T>) -> Result<T> {
         let (runner, build, records) = (self.runner()?, self.game_build(), self.library.load()?);
         let found = runner.as_ref().map(runner::scan).unwrap_or_default();
-        f(&Env::new(runner.as_ref(), build.as_deref(), &records, &found))
+        // The data folder is the one the game's title folder lies in.
+        let roots = runner.as_ref().map(|r| self.titles(r).iter().filter_map(|t| t.parent().map(Path::to_path_buf)).collect()).unwrap_or_default();
+        f(&Env::new(runner.as_ref(), build.as_deref(), &records, &found).with_data(roots))
     }
     /// Discover promises mods that install, so a release that cannot leaves the list.
     fn take_off_list(&self, uid: &str, version: Option<String>) -> Result<()> {
@@ -360,6 +366,21 @@ impl App {
     fn launcher(&self, r: &Runner) -> Option<play::Launcher> {
         let s = self.settings();
         play::find(s.launcher_exe.as_deref(), r, launcher().as_ref(), &local(), self.game_dir().as_deref())
+    }
+    /// A mod's settings files: beside its own files, and in the runner's data folder under the mod's name.
+    pub(crate) fn options_of(&self, rec: &Record) -> Vec<PathBuf> {
+        let mut out = library::option_files(rec);
+        // The data folder is the one the game's title folder lies in.
+        let roots: Vec<PathBuf> = match self.runner() {
+            Ok(Some(r)) if runner::same_path(&r.dir, &rec.runner_dir) => self.titles(&r).iter().filter_map(|t| t.parent().map(Path::to_path_buf)).collect(),
+            _ => vec![],
+        };
+        for p in library::data_option_files(rec, &roots) {
+            if !out.contains(&p) {
+                out.push(p);
+            }
+        }
+        out
     }
     fn titles(&self, r: &Runner) -> Vec<PathBuf> {
         saves::folders(r, launcher().as_ref(), &local())
@@ -458,6 +479,46 @@ pub struct Boot {
     show_notes: bool,
     /// The Windows account name, for the welcome on Home. Shown only inside the app.
     user_name: Option<String>,
+    /// The runner is somewhere else now and its mods are still in the old folder.
+    moved: Option<relocate::Offer>,
+    /// The last move of the mods into a runner's new folder, while it can be undone.
+    move_done: Option<MoveDone>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MoveDone {
+    from_dir: PathBuf,
+    to_dir: PathBuf,
+    name: String,
+    version: Option<String>,
+    mods: usize,
+    copied: usize,
+    /// The old folder is still there, with what was copied from it.
+    old_there: bool,
+}
+
+/// Where the runner went, when its mods are still tracked in the old folder.
+fn move_offer(s: &App) -> Option<relocate::Offer> {
+    let set = s.settings();
+    let exe = set.runner_exe.as_deref()?;
+    let records = s.library.load().ok()?;
+    if s.data.join(MOVED).is_file() || !relocate::maybe(Some(exe), &records) {
+        return None;
+    }
+    // Only what the launchers say: no drive is searched for this.
+    let found = detect::run(&local(), &std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default(), &[]);
+    let known: Vec<PathBuf> = set.targets.iter().map(|t| t.exe.clone()).collect();
+    relocate::offer(exe, &records, &found.runners, &known, set.move_skipped.as_deref())
+}
+
+/// What the last move changed, kept until it is undone or dismissed.
+const MOVED: &str = "moved.json";
+
+fn move_done(s: &App) -> Option<MoveDone> {
+    let file = s.data.join(MOVED);
+    let d: relocate::Done = file.is_file().then(|| fsx::read_json(&file).ok()).flatten()?;
+    Some(MoveDone { old_there: d.from_dir.is_dir(), from_dir: d.from_dir, to_dir: d.to_dir, name: d.name, version: d.version, mods: d.mods, copied: d.copied })
 }
 
 /// The Windows account name with a capital first letter, so "josiah" greets as "Josiah".
@@ -489,6 +550,8 @@ fn boot_now(s: &App) -> Boot {
         targets: s.targets(),
         show_notes: settings.onboarded && settings.seen_notes != env!("CARGO_PKG_VERSION"),
         user_name: user_name(),
+        moved: move_offer(s),
+        move_done: move_done(s),
         settings,
     }
 }
@@ -1049,6 +1112,8 @@ pub struct InstalledMod {
     pub(crate) state: library::State,
     pub(crate) health: Report,
     vodka: VodkaWord,
+    /// Its settings files, so every row can offer them without asking first.
+    options: Vec<PathBuf>,
 }
 
 #[tauri::command(async)]
@@ -1077,7 +1142,7 @@ pub(crate) fn installed_now(s: &App) -> Result<Vec<InstalledMod>> {
                 if let Some(m) = now.iter().find(|m| m.uid == r.info.uid) {
                     r.info = m.clone();
                 }
-                InstalledMod { state: r.state(), health: compat::health(&r, env), vodka: compat::vodka_word(&r.info), record: r }
+                InstalledMod { state: r.state(), health: compat::health(&r, env), vodka: compat::vodka_word(&r.info), options: s.options_of(&r), record: r }
             })
             .collect())
     };
@@ -1192,6 +1257,8 @@ pub(crate) async fn newer_for(s: &App, r: &Record) -> Result<Option<Update>> {
     let have = match (&r.version, &r.update_from) {
         (Some(v), _) => v.clone(),
         (None, Some(_)) => String::new(),
+        // A listed mod whose version nobody knows, such as one linked by hand: any release is news.
+        (None, None) if !r.info.repo.is_empty() => String::new(),
         (None, None) => return Ok(None),
     };
     newer(s, &r.source(), &r.info.uid, &have, r.keep).await
@@ -1226,6 +1293,27 @@ fn is_newer(tag: &str, have: &str) -> bool {
 #[tauri::command]
 async fn rename_mod(app: AppHandle, id: String, name: String) -> Res<Record> {
     work(app, "Renaming the mod", move |s| s.library.rename(&id, &name)).await
+}
+
+/// Listed mods that go by the name of this own mod or of its files, for the user to confirm.
+#[tauri::command(async)]
+fn own_matches(s: Tauri<App>, id: String) -> Res<Vec<ModInfo>> {
+    let rec = s.library.load().map_err(text)?.into_iter().find(|r| r.id == id).ok_or("This mod is no longer installed")?;
+    let mut names: Vec<String> = rec.files.iter().filter(|f| f.slot.is_some()).filter_map(|f| f.path.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
+    names.push(rec.info.name.clone());
+    Ok(known::guess(&names, &lock(&s.catalogue)))
+}
+
+/// An own mod becomes the listed mod the user says it is.
+#[tauri::command]
+async fn link_mod(app: AppHandle, id: String, uid: String) -> Res<Record> {
+    work(app, "Linking the mod", move |s| {
+        let info = s.find(&uid)?;
+        let rec = s.library.relink(&id, info)?;
+        say(&s.data, &format!("{} is now managed as the listed mod {}", rec.info.name, rec.info.uid));
+        Ok(rec)
+    })
+    .await
 }
 
 /// Several own mods become one.
@@ -1437,6 +1525,170 @@ impl App {
     }
 }
 
+/// One key a mod uses, and how Palm knows.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyUse {
+    pub key: String,
+    /// The option's name, the menu, or the sentence of the description.
+    pub action: String,
+    /// `settings`: read from the mod's settings file. `loader`: a menu VISE or ViceHook brings.
+    /// `text`: named in the mod's description, so it is the author's word, not a setting Palm read.
+    pub origin: &'static str,
+    pub file: Option<String>,
+    /// The settings file, when Palm can change the key there.
+    pub path: Option<PathBuf>,
+    /// The key stands in an ini-like file as one option, so Palm can write another key in its place.
+    pub editable: bool,
+    /// A loader's menu that is switched off: its key does nothing right now.
+    pub off: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModKeys {
+    pub uid: String,
+    pub name: String,
+    /// The record, for reading and writing its settings file. `runner` for the runner's own file.
+    pub record: Option<String>,
+    pub on: bool,
+    pub keys: Vec<KeyUse>,
+    /// The runner's `bindings.ini`, when its keyboard and mouse controls are off: the file is
+    /// there, but its keys do nothing, so they are not listed.
+    pub idle_file: Option<PathBuf>,
+}
+
+/// The keys of every installed mod: from its settings files, from the menus VISE and ViceHook bring,
+/// and, where no setting states a key, from what its description says. Nothing is fixed per mod,
+/// so a mod installed tomorrow shows up by itself.
+#[tauri::command]
+async fn keybindings(s: Tauri<'_, App>) -> Res<Vec<ModKeys>> {
+    keybindings_now(&s).map_err(text)
+}
+
+/// Stands for the runner where a record's id is expected: its keys, and its own settings file.
+const RUNNER: &str = "runner";
+
+/// Leads the name of a mod in the game's folder where a record's id is expected: `game:truekeys`.
+const GAME: &str = "game:";
+
+/// A mod Palm found in the game's folder, and the listed mod that goes by its name.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameModInfo {
+    #[serde(flatten)]
+    found: gamemods::GameMod,
+    /// What a record's id is for other mods, for reading and writing its settings.
+    id: String,
+    folder: PathBuf,
+    listed: Option<ModInfo>,
+}
+
+impl App {
+    /// Mods that live in the game's own folder. Their installers put them there, not Palm.
+    pub(crate) fn game_mods(&self) -> Vec<gamemods::GameMod> {
+        self.game_dir().map(|d| gamemods::scan(&d)).unwrap_or_default()
+    }
+}
+
+/// The mods in the game's folder, for Your mods. Palm shows them and their settings; it does not change them.
+#[tauri::command(async)]
+fn game_mods(s: Tauri<App>) -> Vec<GameModInfo> {
+    let listed: Vec<ModInfo> = lock(&s.catalogue).clone();
+    let folder = s.game_dir().unwrap_or_default();
+    s.game_mods()
+        .into_iter()
+        .map(|found| GameModInfo { id: format!("{GAME}{}", found.name), listed: known::guess(std::slice::from_ref(&found.name), &listed).into_iter().next(), folder: folder.clone(), found })
+        .collect()
+}
+
+/// A description that names more keys than this is a manual; the first ones are the mod's own.
+const TOLD: usize = 6;
+
+pub(crate) fn keybindings_now(s: &App) -> Result<Vec<ModKeys>> {
+    let listed: Vec<ModInfo> = lock(&s.catalogue).clone();
+    // The README as an earlier look at the mod's page left it in the cache. Nothing is fetched here.
+    let told = |m: &ModInfo| -> Vec<(String, String)> {
+        let url = forge::raw_base(m).filter(|_| !m.repo.is_empty()).map(|b| format!("{b}/README.md"));
+        let readme = url.and_then(|u| s.net.peek(&u)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        crate::keys::mentions(&format!("{}\n{readme}", m.summary))
+    };
+    let runner = s.runner()?;
+    let records: Vec<Record> = s.library.load()?.into_iter().filter(|r| runner.as_ref().is_some_and(|x| runner::same_path(&x.dir, &r.runner_dir))).collect();
+    let bases = runner.as_ref().map(|r| s.bases(r, &records)).unwrap_or_default();
+    // Every menu a loader brings, also one that is off: it is still the answer to "which key was that".
+    let menus = |b: &foundation::Foundation| -> Vec<KeyUse> {
+        b.menus.iter().map(|m| KeyUse { key: m.key.clone(), action: m.name.into(), origin: "loader", file: None, path: None, editable: false, off: !m.enabled }).collect()
+    };
+    let mut out = vec![];
+    for r in &records {
+        let mut keys: Vec<KeyUse> = vec![];
+        for p in s.options_of(r) {
+            let file = p.file_name().map(|n| n.to_string_lossy().into_owned());
+            let editable = p.extension().is_some_and(|e| ["ini", "cfg", "conf", "toml"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+            keys.extend(crate::keys::bindings_file(&p).into_iter().map(|(action, key)| KeyUse { key, action, origin: "settings", file: file.clone(), path: Some(p.clone()), editable, off: false }));
+        }
+        let base = bases.iter().find(|b| b.record.as_deref() == Some(r.id.as_str()));
+        if let Some(b) = base {
+            keys.extend(menus(b));
+        }
+        // What the description says, for a mod whose settings state no key. A loader's README is
+        // written for mod authors and names keys of other mods, so its menus above are the whole answer.
+        if keys.is_empty() && base.is_none() {
+            let info = listed.iter().find(|m| m.uid == r.info.uid).unwrap_or(&r.info);
+            keys.extend(told(info).into_iter().take(TOLD).map(|(key, action)| KeyUse { key, action, origin: "text", file: None, path: None, editable: false, off: false }));
+        }
+        if !keys.is_empty() {
+            let name = base.map_or(r.info.name.as_str(), |b| b.name);
+            out.push(ModKeys { uid: r.info.uid.clone(), name: name.into(), record: Some(r.id.clone()), on: r.state() != library::State::Off && base.is_none_or(|b| b.enabled), keys, idle_file: None });
+        }
+    }
+    // A loader put there by hand has no record, but its menus are there all the same.
+    for b in bases.iter().filter(|b| b.present && b.record.is_none() && !b.menus.is_empty()) {
+        out.push(ModKeys { uid: b.uid.into(), name: b.name.into(), record: None, on: b.enabled, keys: menus(b), idle_file: None });
+    }
+    // A mod in the game's folder states its keys in its settings there. Palm reads them; changing
+    // them is for the mod's own program, which knows the file's own way of writing.
+    for m in s.game_mods() {
+        let keys: Vec<KeyUse> = m
+            .settings
+            .iter()
+            .flat_map(|p| {
+                let file = p.file_name().map(|n| n.to_string_lossy().into_owned());
+                crate::keys::keyed_file(p).into_iter().map(move |(action, key)| KeyUse { key, action, origin: "settings", file: file.clone(), path: Some(p.clone()), editable: false, off: false })
+            })
+            .collect();
+        if !keys.is_empty() {
+            let id = format!("{GAME}{}", m.name);
+            out.push(ModKeys { uid: id.clone(), name: m.name.clone(), record: Some(id), on: true, keys, idle_file: None });
+        }
+    }
+    // The runner's own keys: the ones built into it, and its keyboard and mouse controls.
+    if let Some(r) = runner.as_ref().filter(|r| !r.custom) {
+        let found = runnerkeys::list(r);
+        let name = found.file.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
+        let keys: Vec<KeyUse> = found
+            .keys
+            .into_iter()
+            .map(|k| KeyUse {
+                key: k.key,
+                action: k.action,
+                origin: if k.built_in { "runner" } else { "settings" },
+                file: name.clone().filter(|_| !k.built_in),
+                path: found.file.clone().filter(|_| !k.built_in),
+                editable: !k.built_in,
+                off: k.off,
+            })
+            .collect();
+        if !keys.is_empty() || found.idle {
+            out.push(ModKeys { uid: RUNNER.into(), name: r.name.clone(), record: Some(RUNNER.into()), on: true, keys, idle_file: found.file.filter(|_| found.idle) });
+        }
+    }
+    // The runner leads the list, then VISE, then ViceHook: their keys are the ones every mod has to live with.
+    out.sort_by_key(|m| if m.uid == RUNNER { 0 } else if m.uid == foundation::VISE { 1 } else if m.uid == foundation::VICEHOOK { 2 } else { 3 });
+    Ok(out)
+}
+
 /// Palm's own releases, newest first, with their notes.
 #[tauri::command]
 async fn palm_notes(s: Tauri<'_, App>, fresh: bool) -> Res<Vec<forge::Release>> {
@@ -1536,6 +1788,117 @@ impl App {
         ensure!(!runner::same_path(&a.dir, &b.dir), "Choose two different runners");
         Ok((a, b))
     }
+}
+
+impl App {
+    /// The old folder, the runner there while it still exists, the runner at the new place, and every record.
+    fn moving(&self, from: &Path, to: &Path) -> Result<(PathBuf, Option<Runner>, Runner, Vec<Record>)> {
+        let new = self.runner_at(to)?;
+        let old = self.runner_at(from).ok();
+        let old_dir = old.as_ref().map_or_else(|| from.parent().unwrap_or(from).to_path_buf(), |r| r.dir.clone());
+        ensure!(!runner::same_path(&old_dir, &new.dir), "The runner is still in the same folder");
+        Ok((old_dir, old, new, self.library.load()?))
+    }
+}
+
+/// What taking the mods along from the runner's old folder would copy.
+#[tauri::command(async)]
+fn move_preview(s: Tauri<App>, from: PathBuf, to: PathBuf) -> Res<relocate::Preview> {
+    (|| {
+        let (old_dir, old, new, records) = s.moving(&from, &to)?;
+        let controls = old.as_ref().and_then(runnerkeys::controls_file);
+        let (items, missing) = relocate::plan(&old_dir, &new.dir, old.as_ref(), &records, controls.as_deref());
+        Ok(relocate::preview(&items, missing, &records, &old_dir))
+    })()
+    .map_err(text)
+}
+
+/// Take the mods along: copy the chosen parts into the runner's new folder and track them there.
+/// The old folder is left as it is.
+#[tauri::command]
+async fn move_runner(app: AppHandle, from: PathBuf, to: PathBuf, parts: Vec<relocate::Part>) -> Res<Boot> {
+    let tell = progress(&app);
+    let handle = app.clone();
+    work(app, "Moving the mods", move |s| {
+        let (old_dir, old, new, records) = s.moving(&from, &to)?;
+        ensure!(!new.running && !old.as_ref().is_some_and(|o| o.running), "{} is running. Close the game first.", new.name);
+        ensure!(!s.data.join(MOVED).is_file(), "Undo or dismiss the last move first");
+        s.keep_saves(&new, "Before moving the mods");
+        let controls = old.as_ref().and_then(runnerkeys::controls_file);
+        let (items, _) = relocate::plan(&old_dir, &new.dir, old.as_ref(), &records, controls.as_deref());
+        let created = relocate::copy(&items, &parts, &new.dir, &tell)?;
+        // A mod whose files were left behind stays tracked where they are.
+        let part = |r: &Record| if relocate::is_loader(r) { relocate::Part::Loaders } else { relocate::Part::Mods };
+        let before: Vec<Record> = records.iter().filter(|r| runner::same_path(&r.runner_dir, &old_dir) && parts.contains(&part(r))).cloned().collect();
+        let after: Vec<Record> = before.iter().map(|r| relocate::rehomed(r, &old_dir, &new.dir)).collect();
+        if let Err(e) = s.library.put(&after) {
+            relocate::remove(&created, &new.dir);
+            return Err(e);
+        }
+        let was = s.settings();
+        let mut set = was.clone();
+        if set.runner_exe.as_deref().is_some_and(|e| runner::same_path(e, &from)) {
+            set.runner_exe = Some(to.clone());
+            set.mods_dir = set.mods_dir.take().map(|m| relocate::under(&m, &old_dir).map_or(m, |rel| new.dir.join(rel)));
+        }
+        set.targets.retain(|t| !runner::same_path(&t.exe, &to));
+        set.move_skipped = None;
+        s.save_settings(set)?;
+        say(&s.data, &format!("Moved {} mods from {} to {} ({} files copied)", before.len(), old_dir.display(), new.dir.display(), created.len()));
+        let done = relocate::Done {
+            from,
+            to,
+            from_dir: old_dir,
+            to_dir: new.dir.clone(),
+            name: new.name.clone(),
+            version: new.version.clone(),
+            mods: before.len(),
+            copied: created.len(),
+            created,
+            before,
+            runner_exe: was.runner_exe,
+            mods_dir: was.mods_dir,
+        };
+        fsx::write_json(&s.data.join(MOVED), &done)
+    })
+    .await?;
+    Ok(boot_now(&handle.state::<App>()))
+}
+
+/// Take the move back: the mods are tracked in the old folder again and what was copied is removed.
+#[tauri::command]
+async fn move_undo(app: AppHandle) -> Res<Boot> {
+    let handle = app.clone();
+    work(app, "Undoing the move", |s| {
+        let file = s.data.join(MOVED);
+        ensure!(file.is_file(), "There is no move to undo");
+        let done: relocate::Done = fsx::read_json(&file)?;
+        if let Ok(r) = s.runner_at(&done.to) {
+            ensure!(!r.running, "{} is running. Close the game first.", r.name);
+        }
+        s.library.put(&done.before)?;
+        relocate::remove(&done.created, &done.to_dir);
+        let mut set = s.settings();
+        if set.runner_exe.as_deref().is_some_and(|e| runner::same_path(e, &done.to)) && done.runner_exe.as_deref().is_some_and(|e| !runner::same_path(e, &done.to)) {
+            set.runner_exe = done.runner_exe.clone();
+            set.mods_dir = done.mods_dir.clone();
+        }
+        // The user just said no to it, so it is not offered again right away.
+        set.move_skipped = Some(done.to.clone());
+        s.save_settings(set)?;
+        fs::remove_file(&file)?;
+        say(&s.data, &format!("Undid the move to {}", done.to_dir.display()));
+        Ok(())
+    })
+    .await?;
+    Ok(boot_now(&handle.state::<App>()))
+}
+
+/// Keep the move: it can no longer be undone and its notice goes.
+#[tauri::command(async)]
+fn move_keep(s: Tauri<App>) -> Boot {
+    let _ = fs::remove_file(s.data.join(MOVED));
+    boot_now(&s)
 }
 
 /// What copying every mod tracked in `from` into `to` would change.
@@ -1891,8 +2254,18 @@ const OPTIONS_MOST: u64 = 512 << 10;
 
 impl App {
     fn option_file(&self, id: &str, path: &Path) -> Result<String> {
-        let rec = self.library.load()?.into_iter().find(|r| r.id == id).context("This mod is no longer installed")?;
-        ensure!(library::option_files(&rec).iter().any(|p| p == path), "That is not a settings file of this mod");
+        if id == RUNNER {
+            // The runner has one settings file Palm edits: its keyboard and mouse controls.
+            let r = self.runner()?.context("Set your Vodka folder first")?;
+            ensure!(runnerkeys::controls_file(&r).is_some_and(|f| runner::same_path(path, &f)), "That is not a settings file of the runner");
+        } else if let Some(name) = id.strip_prefix(GAME) {
+            // A mod in the game's folder: the settings files Palm found for it there.
+            let found = self.game_mods().into_iter().find(|m| m.name == name).context("This mod is no longer in the game's folder")?;
+            ensure!(found.settings.iter().any(|p| runner::same_path(p, path)), "That is not a settings file of this mod");
+        } else {
+            let rec = self.library.load()?.into_iter().find(|r| r.id == id).context("This mod is no longer installed")?;
+            ensure!(self.options_of(&rec).iter().any(|p| p == path), "That is not a settings file of this mod");
+        }
         ensure!(fs::metadata(path)?.len() <= OPTIONS_MOST, "This file is too large to edit in Palm");
         fs::read_to_string(path).context("Palm can only edit plain UTF-8 text")
     }
@@ -1901,7 +2274,7 @@ impl App {
 #[tauri::command(async)]
 fn options_list(s: Tauri<App>, id: String) -> Res<Vec<PathBuf>> {
     let rec = s.library.load().map_err(text)?.into_iter().find(|r| r.id == id);
-    Ok(rec.map(|r| library::option_files(&r)).unwrap_or_default())
+    Ok(rec.map(|r| s.options_of(&r)).unwrap_or_default())
 }
 
 #[tauri::command(async)]
@@ -2175,6 +2548,13 @@ async fn app_update_install(app: AppHandle) -> Res<()> {
     .await
 }
 
+/// Close Palm and start it again, for example after a change that only a fresh start picks up.
+#[tauri::command]
+fn restart_app(app: AppHandle) {
+    say(&app.state::<App>().data, "Restarting on request");
+    app.restart();
+}
+
 #[tauri::command(async)]
 fn open_url(url: String) -> Res<()> {
     let u = reqwest::Url::parse(&url).map_err(|_| "Not a web address")?;
@@ -2347,10 +2727,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
-            uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, backups, restore_backup,
-            purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, open_protection_history, reveal,
+            uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, own_matches, link_mod, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, backups, restore_backup,
+            purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, open_protection_history, restart_app, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
-            options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, set_runner_test, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves,
+            options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, set_runner_test, forget_target, copy_preview, copy_mods, copy_undo, game_mods, move_preview, move_runner, move_undo, move_keep, runner_saves, saves_missing_mods, import_saves,
             github_state, github_sign_in, github_sign_out, github_device_start, github_device_wait, github_device_cancel, ai_context
         ])
         .run(context)

@@ -78,6 +78,8 @@ export function App() {
   const near = useRef<(string[] | null)[]>([]);
   const [views, setViews] = useState<Store["views"]>({});
   const [finding, setFinding] = useState(false);
+  // The icon rail with its names beside the icons; the logo switches it.
+  const [wide, setWide] = useState(localStorage.getItem("palm.rail") === "wide");
   const [dragging, setDragging] = useState(false);
   const [starting, setStarting] = useState(false);
   const [tick, setTick] = useState(0);
@@ -369,10 +371,23 @@ export function App() {
       {!boot.settings.onboarded ? (
         <Setup />
       ) : (
-        <div className="shell" data-page={mod ? "details" : page} data-layout={rail ? "rail" : "classic"}>
+        <div className="shell" data-page={mod ? "details" : page} data-layout={rail ? "rail" : "classic"} data-rail={rail && wide ? "wide" : undefined}>
           {rail ? (
-            <nav className="rail" aria-label={t("Main")}>
-              <img className="rail-logo" src={logo} alt="Palm" width={34} height={34} />
+            <nav className={wide ? "rail wide" : "rail"} aria-label={t("Main")}>
+              <button
+                type="button"
+                className="rail-logo"
+                aria-expanded={wide}
+                aria-label={wide ? t("Hide the names") : t("Show the names")}
+                title={wide ? t("Hide the names") : t("Show the names")}
+                onClick={() => {
+                  localStorage.setItem("palm.rail", wide ? "" : "wide");
+                  setWide(!wide);
+                }}
+              >
+                <img src={logo} alt="" width={34} height={34} />
+                {wide && <b>Palm</b>}
+              </button>
               {RAIL.map(([id, name, Icon]) => {
                 const n = count[id];
                 return (
@@ -381,32 +396,38 @@ export function App() {
                       store.go(id);
                     }}>
                     <Icon size={21} />
+                    {wide && <span>{t(name)}</span>}
                     {!!n && <i aria-label={t("{n} waiting", { n })}>{n}</i>}
                   </button>
                 );
               })}
               <button type="button" aria-label={t("Search")} title={`${t("Search")} (${t("Ctrl K")})`} onClick={() => setFinding(true)}>
                 <Search size={21} />
+                {wide && <span>{t("Search")}</span>}
               </button>
               <div className="push" />
               {palmUpdate && !updating && (
                 <button type="button" className="fresh" title={t("Update to {version}", { version: palmUpdate })} aria-label={t("Update to {version}", { version: palmUpdate })} onClick={() => void updatePalm()}>
                   <Download size={21} />
+                  {wide && <span>{t("Update to {version}", { version: palmUpdate })}</span>}
                 </button>
               )}
               {boot.runner && !boot.runner.custom && (
                 <button type="button" className="rail-play" title={playLabel(boot)} aria-label={playLabel(boot)} disabled={starting || boot.runner.running} onClick={store.playGame}>
                   <Play size={19} fill="currentColor" />
+                  {wide && <span>{playLabel(boot)}</span>}
                 </button>
               )}
               <button type="button" aria-label={t("Release notes")} title={t("Release notes")} onClick={() => setNotes("asked")}>
                 <ScrollText size={21} />
+                {wide && <span>{t("Release notes")}</span>}
               </button>
               <button type="button" aria-label={t("Settings")} title={t("Settings")} aria-current={page === "settings" && !mod ? "page" : undefined} onClick={() => {
                   if (page !== "settings" || mod) play("nav");
                   store.go("settings");
                 }}>
                 <Gear size={21} />
+                {wide && <span>{t("Settings")}</span>}
               </button>
               <span className={`rail-dot dot ${boot.runner ? (boot.runner.running ? "warn" : "ok") : "bad"}`} title={boot.runner ? `${tr(boot.runner.name)} ${boot.runner.version ?? ""}` : t("Vodka not set up")} />
             </nav>

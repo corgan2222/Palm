@@ -235,6 +235,13 @@ impl Net {
         }
     }
 
+    /// What an earlier `get` left in the cache, however old. Asks nobody.
+    pub fn peek(&self, url: &str) -> Option<Vec<u8>> {
+        let key = hex::encode(Sha256::digest(url.as_bytes()));
+        let meta: Meta = fsx::read_json(&self.dir.join(format!("{key}.json"))).ok()?;
+        std::fs::read(self.dir.join(&key)).ok().filter(|_| meta.url == url)
+    }
+
     /// `None` means "not modified".
     async fn fetch(&self, url: &str, etag: Option<&str>, max: usize) -> Result<Option<(Vec<u8>, Option<String>)>> {
         let host = reqwest::Url::parse(url)?.host_str().unwrap_or_default().to_string();

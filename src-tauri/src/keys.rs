@@ -88,6 +88,11 @@ fn one(word: &str) -> Option<String> {
     from_code(code)
 }
 
+/// A key as Palm writes it: `F7`, `Insert`, `Num 5`, a letter. `None` for a word Palm has no name for, such as `Mouse2`.
+pub fn known(word: &str) -> Option<String> {
+    one(word)
+}
+
 /// `Ctrl+F7`, `0x75`, `VK_F5` and `"Insert"` in one spelling each.
 fn combo(value: &str) -> Option<String> {
     let mut parts: Vec<&str> = value.split('+').map(str::trim).collect();
@@ -104,8 +109,20 @@ fn combo(value: &str) -> Option<String> {
     Some([(ctrl, "Ctrl+"), (shift, "Shift+"), (alt, "Alt+")].iter().filter(|(on, _)| *on).map(|(_, n)| *n).collect::<String>() + &key)
 }
 
+/// Every key a settings text states, once each.
 pub fn read(text: &str) -> Vec<String> {
     let mut out: Vec<String> = vec![];
+    for (_, key) in bindings(text) {
+        if !out.contains(&key) {
+            out.push(key);
+        }
+    }
+    out
+}
+
+/// The options of a settings text that name a key, as (option, key).
+pub fn bindings(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vec![];
     let mut in_keys = false;
     for line in text.lines() {
         let line = line.trim().trim_start_matches('\u{feff}');
@@ -123,12 +140,129 @@ pub fn read(text: &str) -> Vec<String> {
         let (name, Some(key)) = (&c[1], combo(value)) else { continue };
         // "F3" is a key whatever the option is called. "E" or "End" needs a name that says so.
         let clear = key.rsplit('+').next().is_some_and(|k| k.starts_with('F') && k.len() > 1) && !value.to_ascii_lowercase().starts_with("0x");
-        if NOT_KEYBOARD.is_match(name) || !(clear || in_keys || NAMES_KEY.is_match(name)) || SHARED.contains(&key.as_str()) || out.contains(&key) {
+        if NOT_KEYBOARD.is_match(name) || !(clear || in_keys || NAMES_KEY.is_match(name)) || SHARED.contains(&key.as_str()) || out.iter().any(|(n, k)| n == name && *k == key) {
             continue;
         }
-        out.push(key);
+        out.push((name.to_string(), key));
     }
     out
+}
+
+/// A key written in running text: `F5`, `Ctrl+F7`, `Numpad 5`, or a named key that is marked as one,
+/// such as `` `Insert` `` or "press Home". A bare "Home" or "End" is a word, not a key.
+static MENTION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)(?:\b(?:ctrl|control|shift|alt)\s?\+\s?)+(?:f\d{1,2}|[a-z0-9]|insert|delete|home|end|numpad\s?\d)\b|\bf(?:[1-9]|1\d|2[0-4])\b|\bnumpad\s?[0-9]\b|(?:`|<kbd>|\[)\s*(?:insert|ins|delete|del|home|end|page ?up|page ?down|pgup|pgdn|pause)\s*(?:`|</kbd>|\])|\b(?:press|pressing|hold|holding|hit|tap|key|hotkey|taste)\s+(?:the\s+)?(?:insert|delete|home|end|page ?up|page ?down)\b",
+    )
+    .unwrap()
+});
+static WRAP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(?:press|pressing|hold|holding|hit|tap|key|hotkey|taste)\s+(?:the\s+)?|</?kbd>|[`\[\]]").unwrap());
+
+/// Markup that only looks like text: tags, pictures and the addresses of links.
+static MARKUP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]*>|!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)").unwrap());
+/// "F1 to F24" lists what can be chosen, not what is set.
+static RANGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bf\d{1,2}\s*(?:to|through|bis|[-–—‑]|\.\.)\s*f\d{1,2}\b").unwrap());
+/// Words that make a sentence one about using a key, in the languages mod pages are written in.
+static USES: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(?:press\w*|hold\w*|hit|tap|toggle\w*|open\w*|close\w*|hotkey\w*|keybind\w*|bound|default\w*|shortcut\w*|appuy\w*|touche\w*|ouvr\w*|drück\w*|taste\w*|öffn\w*)\b").unwrap());
+/// The key leads its line: "F6: quick save", "- F4 — menu".
+static LEADS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\s*+-]*$").unwrap());
+
+/// Keys a description or README names, as (key, the words around it). Each key once, the first place it shows.
+/// Only where the text is about using the key: a sentence with a word such as "press", a row of a
+/// table, or a line the key leads. Code blocks and lists of keys one could choose are left out.
+pub fn mentions(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vec![];
+    let mut code = false;
+    for raw in text.lines() {
+        if raw.trim_start().starts_with("```") {
+            code = !code;
+            continue;
+        }
+        if code {
+            continue;
+        }
+        // <kbd> marks a key, so it stays as a bracket before the other tags go.
+        let line = raw.replace("<kbd>", "[").replace("</kbd>", "]");
+        let line = MARKUP.replace_all(&line, " ");
+        let line = line.as_ref();
+        let row = line.trim_start().starts_with('|');
+        for m in MENTION.find_iter(line) {
+            let word = WRAP.replace_all(m.as_str(), "");
+            let Some(key) = combo(&word.replace(' ', "").replace("++", "+")).or_else(|| combo(word.trim())) else { continue };
+            if SHARED.contains(&key.as_str()) || out.iter().any(|(k, _)| *k == key) || RANGE.is_match(line) {
+                continue;
+            }
+            let said = if row { line.split('|').map(str::trim).filter(|c| !c.is_empty()).collect::<Vec<_>>().join(" · ") } else { around(line, m.start(), m.end()) };
+            let said = clean(&said);
+            if row || USES.is_match(&said) || LEADS.is_match(&line[..m.start()]) {
+                out.push((key, said));
+            }
+        }
+    }
+    out
+}
+
+fn clean(text: &str) -> String {
+    let plain: String = text.chars().filter(|c| !matches!(c, '`' | '*' | '#' | '>' | '<' | '_' | '[' | ']')).collect();
+    let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let plain = plain.trim_matches(|c: char| c == '-' || c == ':' || c == ' ').to_string();
+    if plain.chars().count() > 110 { plain.chars().take(107).collect::<String>() + "…" } else { plain }
+}
+
+/// The sentence a key stands in, without markup, cut to what fits a row.
+fn around(line: &str, start: usize, end: usize) -> String {
+    let stop = |c: char| matches!(c, '.' | '!' | '?' | '|');
+    let from = line[..start].rfind(stop).map_or(0, |i| i + 1);
+    let to = line[end..].find(stop).map_or(line.len(), |i| end + i);
+    line[from..to].to_string()
+}
+
+/// A file written the other way round, `W = MOVE_UP`: the key leads the line and what it does follows.
+/// Each key once, with the first thing it does and the section that is in, as (what it does, key).
+pub fn assignments(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vec![];
+    let mut section = String::new();
+    for line in text.lines() {
+        let line = line.trim().trim_start_matches('\u{feff}');
+        if let Some(head) = line.strip_prefix('[') {
+            section = head.trim_end_matches(']').split(':').next().unwrap_or_default().trim().to_string();
+            continue;
+        }
+        if line.starts_with([';', '#', '/']) {
+            continue;
+        }
+        let Some(c) = LINE.captures(line) else { continue };
+        let value = COMMENT.replace(&c[2], "");
+        let value = value.trim();
+        let Some(key) = combo(&c[1]) else { continue };
+        if value.is_empty() || combo(value).is_some() || SHARED.contains(&key.as_str()) || out.iter().any(|(_, k)| *k == key) {
+            continue;
+        }
+        let what: String = value.chars().take(60).collect();
+        out.push((if section.is_empty() { what } else { format!("{section}: {what}") }, key));
+    }
+    out
+}
+
+/// The keys one settings file states, whichever way round it is written.
+pub fn keyed_file(path: &Path) -> Vec<(String, String)> {
+    let named = bindings_file(path);
+    let kind = path.extension().is_some_and(|e| ["ini", "toml", "cfg", "conf"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+    if named.len() >= 3 || !kind || fs::metadata(path).map_or(true, |m| m.len() > MOST) {
+        return named;
+    }
+    let led = fs::read_to_string(path).map(|t| assignments(&t)).unwrap_or_default();
+    if led.len() > named.len() { led } else { named }
+}
+
+/// The options that name a key in one file; nothing for files that are not short text options.
+pub fn bindings_file(path: &Path) -> Vec<(String, String)> {
+    let kind = path.extension().is_some_and(|e| ["ini", "toml", "cfg", "conf", "json"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+    if !kind || fs::metadata(path).map_or(true, |m| m.len() > MOST) {
+        return vec![];
+    }
+    fs::read_to_string(path).map(|t| bindings(&t)).unwrap_or_default()
 }
 
 /// Keys in one file; nothing for files that are not short text options.
@@ -143,6 +277,26 @@ pub fn read_file(path: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_whose_lines_start_with_the_key_is_read_too() {
+        let a = assignments("[options]\nhost_pad = auto\n[native]\nSpace = JUMP\nLCtrl = DUCK DIVE   # swimming\nF = ENTER QUICK_SWAP_WEAPON\n[foot]\nF = key:F21\nX = tap:key:Tab\nF5 = F6\n");
+        assert_eq!(a, [("native: ENTER QUICK_SWAP_WEAPON".to_string(), "F".to_string()), ("foot: tap:key:Tab".into(), "X".into())], "each key once; keys every mod shares and lines whose value is a key are left out");
+    }
+
+    #[test]
+    fn options_keep_their_names_and_descriptions_give_up_their_keys() {
+        let b = bindings("[keys]\nopen=F4\nsave_key = 0x75\n[menu]\ngod=1\nReloadKey=Insert\n");
+        assert_eq!(b, [("open".to_string(), "F4".to_string()), ("save_key".into(), "F6".into()), ("ReloadKey".into(), "Insert".into())]);
+        let text = "# Quick Save\nPress **F6** to save anywhere. Hold `Ctrl + F7` for the ring.\n\n| Key | Does |\n| <kbd>Insert</kbd> | reload | \nGo Home and rest at the End. Numpad 5 selects. Works with F6 too.\n- F9: photo mode\n<img src=\"x.jpg\" alt=\"F11 shot\">\nAny key from F1 to F24 can be the hotkey.\n```\nif pressed(\"F8\") then\n```\nOuvrez le menu avec F3.";
+        let m = mentions(text);
+        assert_eq!(m.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["F6", "Ctrl+F7", "Insert", "F9", "F3"]);
+        assert_eq!(m[0].1, "Press F6 to save anywhere");
+        assert_eq!(m[1].1, "Hold Ctrl + F7 for the ring");
+        assert_eq!(m[2].1, "Insert · reload");
+        assert_eq!(m[3].1, "F9: photo mode");
+        assert!(mentions("Version 2 of the FSR mod, 60 fps, a new home.").is_empty());
+    }
 
     #[test]
     fn reads_the_ways_real_mods_write_keys() {

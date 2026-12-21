@@ -138,12 +138,19 @@ pub struct Env<'a> {
     pub game_build: Option<&'a str>,
     pub records: &'a [Record],
     pub found: &'a [FoundMod],
+    /// The runner's data folders, where some mods keep the settings the game changes.
+    data_roots: Vec<PathBuf>,
     keys: OnceCell<Keys>,
 }
 
 impl<'a> Env<'a> {
     pub fn new(runner: Option<&'a Runner>, game_build: Option<&'a str>, records: &'a [Record], found: &'a [FoundMod]) -> Self {
-        Self { runner, game_build, records, found, keys: OnceCell::new() }
+        Self { runner, game_build, records, found, data_roots: vec![], keys: OnceCell::new() }
+    }
+    /// Also read settings from these data folders, under each mod's name.
+    pub fn with_data(mut self, roots: Vec<PathBuf>) -> Self {
+        self.data_roots = roots;
+        self
     }
     /// Other mods that are switched on in this Vodka folder. Ones that are off cannot clash.
     fn active(&self, uid: &str) -> impl Iterator<Item = &'a Record> {
@@ -154,7 +161,28 @@ impl<'a> Env<'a> {
     }
     /// Read once, and only when a check needs them.
     fn keys(&self) -> &Keys {
-        self.keys.get_or_init(|| self.records.iter().map(|r| (r.id.clone(), read_keys(&library::option_files(r)))).collect())
+        self.keys.get_or_init(|| {
+            let mut all: Keys = self
+                .records
+                .iter()
+                .map(|r| {
+                    let mut files = library::option_files(r);
+                    files.extend(library::data_option_files(r, &self.data_roots));
+                    (r.id.clone(), read_keys(&files))
+                })
+                .collect();
+            // A loader's keys are those of the menus it brings and has switched on.
+            for b in self.runner.map(|r| crate::foundation::list(r, self.records)).unwrap_or_default() {
+                let Some(id) = &b.record else { continue };
+                let mine = all.entry(id.clone()).or_default();
+                for m in b.menus.iter().filter(|m| m.enabled) {
+                    if !mine.contains(&m.key) {
+                        mine.push(m.key.clone());
+                    }
+                }
+            }
+            all
+        })
     }
 }
 
@@ -240,7 +268,7 @@ pub fn before_download(info: &ModInfo, env: &Env) -> Report {
     }
     unreviewed(info, &mut out);
     vodka_finding(info, env.runner, &mut out);
-    rivals(info, env, false, &mut out);
+    rivals(info, env, true, &mut out);
     out.close()
 }
 
@@ -299,14 +327,27 @@ fn rivals(info: &ModInfo, env: &Env, installing: bool, out: &mut Report) {
     }
 }
 
-/// The same hotkey in two mods' settings files.
+/// The same hotkey in two mods' settings, or in a mod and a menu VISE or ViceHook brings.
 fn hotkeys(mine: &[String], info: &ModInfo, env: &Env, out: &mut Report) {
-    let (mut mods, mut shared, mut pairs) = (vec![], vec![], vec![]);
+    let (mut mods, mut shared, mut pairs): (Vec<String>, Vec<String>, Vec<String>) = (vec![], vec![], vec![]);
     for r in env.active(&info.uid) {
-        let same: Vec<&String> = env.keys().get(&r.id).into_iter().flatten().filter(|k| mine.contains(k)).collect();
+        let same: Vec<String> = env.keys().get(&r.id).into_iter().flatten().filter(|k| mine.contains(k)).cloned().collect();
         if !same.is_empty() {
-            pairs.push(format!("{}: {}", r.info.name, same.iter().map(|k| k.as_str()).collect::<Vec<_>>().join(", ")));
-            mods.push(r.info.name.clone());
+            let name = crate::foundation::info(&r.info.uid).map_or(r.info.name.clone(), |m| m.name);
+            pairs.push(format!("{name}: {}", same.join(", ")));
+            mods.push(name);
+            shared.extend(same);
+        }
+    }
+    // A loader put there by hand has no record, but its menus take their keys all the same.
+    for b in env.runner.map(|r| crate::foundation::list(r, env.records)).unwrap_or_default() {
+        if b.record.is_some() || !b.present || !b.enabled || b.uid == info.uid {
+            continue;
+        }
+        let same: Vec<String> = b.menus.iter().filter(|m| m.enabled && mine.contains(&m.key)).map(|m| m.key.clone()).collect();
+        if !same.is_empty() {
+            pairs.push(format!("{}: {}", b.name, same.join(", ")));
+            mods.push(b.name.into());
             shared.extend(same);
         }
     }
@@ -315,7 +356,7 @@ fn hotkeys(mine: &[String], info: &ModInfo, env: &Env, out: &mut Report) {
     }
     // A shared letter often means nothing, so on its own it is only mentioned.
     let level = if shared.iter().all(|k| keys::is_plain(k)) { Level::Unknown } else { Level::Warn };
-    let f = out.add(level, Basis::Checked, "Uses the same keys as another mod", format!("Their settings files name the same keys. {}.", pairs.join("; ")));
+    let f = out.add(level, Basis::Checked, "Uses the same keys as another mod", format!("Their settings or menus use the same keys. {}.", pairs.join("; ")));
     f.mods = mods;
     f.risk("One key press may set off both mods.").advice("Change the key in one of them: Installed, open the mod, Mod settings.");
 }
@@ -783,7 +824,9 @@ pub fn health(rec: &Record, env: &Env) -> Report {
         f.advice("Switch the copy you do not want off on the Installed page.");
     }
     if rec.state() != State::Off {
-        rivals(&rec.info, env, false, &mut out);
+        // Two menus side by side are no problem by themselves. What matters is a key they share,
+        // and Palm reads the keys: that is the finding below. The question about a second menu
+        // belongs to installing one, not to a mod that is already there.
         hotkeys(env.keys().get(&rec.id).map_or(&[], Vec::as_slice), &rec.info, env, &mut out);
     }
     game_moved(rec, env, &mut out);
@@ -963,6 +1006,27 @@ mod tests {
     }
 
     #[test]
+    fn keys_in_the_data_folder_and_a_loaders_menu_count_too() {
+        let (t, exe) = fixture();
+        let dir = exe.parent().unwrap();
+        let r = runner::inspect(&exe, None, None).unwrap();
+        let recs = two(dir, &r, "volume=1", "MenuKey=F9\nopen_key=Insert");
+        // "one" keeps its key where the game writes it: the runner's data folder, under its name.
+        let data = t.path().join("data");
+        fs::create_dir_all(data.join("one")).unwrap();
+        fs::write(data.join("one/config.ini"), "key = F9\n").unwrap();
+        let plain = health(&recs[1], &Env::new(Some(&r), None, &recs, &[]));
+        assert!(!plain.findings.iter().any(|f| f.detail.contains("one: F9")), "without the data folder Palm cannot know");
+        let h = health(&recs[1], &Env::new(Some(&r), None, &recs, &[]).with_data(vec![data]));
+        assert!(h.findings.iter().any(|f| f.detail.contains("one: F9")), "{:#?}", h.findings);
+        // VISE's menu, put there by hand and switched on, opens with Insert.
+        fs::write(dir.join("plugins/vise-menu.asi"), "MZ").unwrap();
+        let h = health(&recs[1], &Env::new(Some(&r), None, &recs, &[]));
+        assert!(h.findings.iter().any(|f| f.detail.contains("VISE: Insert")), "{:#?}", h.findings);
+        fs::rename(dir.join("plugins/vise-menu.asi"), dir.join("plugins/.disabled/vise-menu.asi")).ok();
+    }
+
+    #[test]
     fn a_mod_that_is_off_clashes_with_nothing() {
         let (_t, exe) = fixture();
         let dir = exe.parent().unwrap();
@@ -970,7 +1034,8 @@ mod tests {
         let recs = two(dir, &r, "MenuKey=F5", "toggle_key = 0x74");
         let look = || health(&recs[0], &Env::new(Some(&r), None, &recs, &[]));
         let on = look();
-        assert!(has(&on, Level::Warn, "already have a mod menu") && has(&on, Level::Warn, "same keys"), "{:#?}", on.findings);
+        assert!(has(&on, Level::Warn, "same keys"), "{:#?}", on.findings);
+        assert!(!has(&on, Level::Warn, "already have a mod menu"), "an installed menu is only a finding when it shares a key");
         assert!(on.findings.iter().any(|f| f.detail.contains("two: F5")));
         fs::rename(dir.join("mods/two.asi"), dir.join("mods/two.asi.disabled")).unwrap();
         assert_eq!(look().verdict, Verdict::Green, "{:#?}", look().findings);

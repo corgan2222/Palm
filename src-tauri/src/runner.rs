@@ -176,14 +176,19 @@ pub fn validate_game(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Vodka stamps no version into its exe. Its changelog's first release heading is the
-/// only local source, beside the exe in a release or at the source root of a local build.
+/// Vodka stamps no version into its exe. The launcher notes the tag it installed: in `.al-release.txt`
+/// beside the exe of a downloaded release (3.5.4 on), in `.launcher-source` at the source root of
+/// one it built. Either names a release candidate in full (0.9.0-rc.4).
+/// Otherwise the changelog's first release heading is the only local source, beside the exe in
+/// a release or at the source root of a local build; it names a candidate as its release (0.9.0).
 fn version(dir: &Path) -> Option<String> {
-    let re = regex::Regex::new(r"(?m)^## (?:v)?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)").unwrap();
-    dir.ancestors().take(3).find_map(|d| {
-        let text = fs::read_to_string(d.join("CHANGELOG.md")).ok()?;
-        Some(re.captures(&text)?[1].to_string())
-    })
+    let number = r"v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)";
+    let read = |file: &str, re: &str| {
+        let re = regex::Regex::new(re).unwrap();
+        dir.ancestors().take(3).find_map(|d| Some(re.captures(&fs::read_to_string(d.join(file)).ok()?)?[1].to_string()))
+    };
+    let tag = format!(r"(?m)^tag={number}\s*$");
+    read(".al-release.txt", &tag).or_else(|| read(".launcher-source", &tag)).or_else(|| read("CHANGELOG.md", &format!("(?m)^## {number}")))
 }
 
 /// A test build: its version has a pre-release part (0.9.0-rc.4), or its folder or the one
@@ -486,6 +491,24 @@ pub mod tests {
         fs::write(dir.join("profiles/1.0.2.1.json"), "{}").unwrap();
         let exe = dir.join("vodka.exe");
         (t, exe)
+    }
+
+    #[test]
+    fn the_launchers_tag_names_a_release_candidate_the_changelog_does_not() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("target").join("release");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(t.path().join("CHANGELOG.md"), "# Changelog\n\n## 0.9.0 - Smooth frame pacing\n\n## 0.8.2 - Older\n").unwrap();
+        assert_eq!(version(&dir).as_deref(), Some("0.9.0"));
+        fs::write(t.path().join(".launcher-source"), "channel=version\ntag=v0.9.0-rc.4\nhead=2c10381\n").unwrap();
+        assert_eq!(version(&dir).as_deref(), Some("0.9.0-rc.4"));
+        assert!(is_test_build(&dir.join("vodka.exe"), version(&dir).as_deref()));
+        // A tag that is no version, such as a branch build, leaves the changelog's word
+        fs::write(t.path().join(".launcher-source"), "channel=branch\ntag=main\n").unwrap();
+        assert_eq!(version(&dir).as_deref(), Some("0.9.0"));
+        // A release the launcher downloaded has its tag beside the exe
+        fs::write(dir.join(".al-release.txt"), "tag=v0.9.1-rc.1\nexe=vodka.exe\nprerelease=1\n").unwrap();
+        assert_eq!(version(&dir).as_deref(), Some("0.9.1-rc.1"));
     }
 
     #[test]

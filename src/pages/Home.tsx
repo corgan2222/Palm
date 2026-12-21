@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Compass, Download, ExternalLink, FolderOpen, Layers, Play, RefreshCw } from "lucide-react";
 import { ago, api, VICEHOOK, VISE, type Crash, type Settings, type Spot } from "../api";
-import { Button, gameMoved, playLabel, SourceMark, Switch, useStore } from "../ui";
+import { Button, gameMoved, playLabel, Restart, SourceMark, Switch, useStore } from "../ui";
 import logo from "../logo.svg";
 import { Sets } from "./Installed";
+import { MoveNote } from "./Move";
 import { COLOURS } from "./Settings";
 import { t, tn, tr } from "../i18n";
 /** Vodka's own crash report, read for names of mods. Being named is a hint, not proof. */
@@ -130,6 +131,7 @@ export function Home() {
           </Button>
         </div>
       )}
+      <MoveNote />
       <CrashNote />
       {moved.length > 0 && (
         <div className="note">
@@ -180,7 +182,7 @@ export function Home() {
                 >
                   <span className={`dot ${x.error ? "bad" : x.running ? "warn" : x.current ? "ok" : ""}`} />
                   <span>
-                    <b>{tr(x.name)}</b>
+                    <b>{`${tr(x.name)} ${x.version ?? ""}`.trim()}</b>
                     <small className="num">{switching === x.exe ? t("Switching…") : tn(x.mods, "1 mod", "{n} mods")}</small>
                   </span>
                 </button>
@@ -309,6 +311,7 @@ export function Home() {
           </div>
         </section>
       </div>
+      <Restart />
     </div>
   );
 }
