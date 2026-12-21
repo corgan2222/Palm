@@ -191,7 +191,7 @@ async fn work<T: Send + 'static>(app: AppHandle, what: &'static str, f: impl FnO
 }
 
 fn text(e: anyhow::Error) -> String {
-    format!("{e:#}")
+    fsx::explain(&e)
 }
 
 impl App {
