@@ -180,7 +180,7 @@ export function Home() {
                 >
                   <span className={`dot ${x.error ? "bad" : x.running ? "warn" : x.current ? "ok" : ""}`} />
                   <span>
-                    <b>{tr(x.name)}</b>
+                    <b>{`${tr(x.name)} ${x.version ?? ""}`.trim()}</b>
                     <small className="num">{switching === x.exe ? t("Switching…") : tn(x.mods, "1 mod", "{n} mods")}</small>
                   </span>
                 </button>
