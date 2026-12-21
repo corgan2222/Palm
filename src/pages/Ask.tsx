@@ -104,7 +104,7 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
   const depIds = [...new Set(serious.filter((f) => f.fix === "mods").flatMap((f) => f.mods))];
   const programs = [...new Set(findings.filter((f) => f.fix === "program").flatMap((f) => f.files))];
   const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const listed = (id: string) => s.catalogue?.mods.find((m) => m.uid === `gta6mods:${id}` || m.uid.endsWith(`/${id}`) || norm(m.name) === norm(id));
+  const listed = (id: string) => s.catalogue?.mods.find((m) => m.uid === `gta6mods:${id}` || m.uid === `gta6modsfr:${id}` || m.uid.endsWith(`/${id}`) || norm(m.name) === norm(id));
   const pageOf = (id: string) => (r.info.source === "gta6mods" ? `https://gta6-mods.io/mods/${encodeURIComponent(id)}` : r.info.page);
   const open = (url: string) => void s.attempt(() => api.openUrl(url));
   const others = serious.filter((f) => f.fix !== "mods" && f.fix !== "program");

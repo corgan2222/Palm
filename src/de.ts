@@ -908,6 +908,11 @@ export const de: Record<string, string> = {
   "Before uninstalling a mod": "Vor dem Deinstallieren einer Mod",
   "Before copying mods": "Vor dem Kopieren von Mods",
   "Before switching mods": "Vor dem Umschalten von Mods",
+  // Added in 0.7.7 to 0.7.9
+  "the old runner ({exe})": "der alte Runner ({exe})",
+  "Open Protection history": "Schutzverlauf öffnen",
+  "Windows Security found a threat in this file and removed it, so Palm stopped. Palm will not install it or get around Windows Security. Open Protection history to see what it found. Only if you trust the mod's author, choose Actions, Allow on device there, then Retry. Allowed files run inside your game with full access to your PC.": "Windows-Sicherheit hat in dieser Datei eine Bedrohung gefunden und sie entfernt, deshalb hat Palm angehalten. Palm installiert sie nicht und umgeht die Windows-Sicherheit nicht. Öffne den Schutzverlauf, um zu sehen, was gefunden wurde. Nur wenn du dem Autor der Mod vertraust, wähle dort Aktionen, Auf Gerät zulassen, dann Erneut versuchen. Zugelassene Dateien laufen in deinem Spiel mit vollem Zugriff auf deinen PC.",
+  "This VISE download is for the Kelvaroq runner. Vodka and Shadder need VISE-Runner-Bundle.": "Dieser VISE-Download ist für den Kelvaroq-Runner. Vodka und Shadder brauchen VISE-Runner-Bundle.",
 };
 
 /** Texts with variable parts that come from the app's core: the English pattern, then the German with $1, $2. */
@@ -953,6 +958,8 @@ export const patterns: [RegExp, string][] = [
   [/^Windows could not start (.+) \(code (.+)\)$/, "Windows konnte $1 nicht starten (Code $2)"],
   [/^Before installing (.+)$/, "Vor der Installation von $1"],
   [/^Before importing saves from (.+)$/, "Vor dem Import der Spielstände von $1"],
+  [/^VISE is missing profiles\\(.+)\.json, so VISE and its mods will not load\. Update or reinstall VISE\.$/, "VISE fehlt profiles\\$1.json, deshalb laden VISE und seine Mods nicht. Aktualisiere VISE oder installiere es neu."],
+  [/^(.+): Windows Security found a threat in this file and removed it, so Palm stopped\. [\s\S]*$/, "$1: Windows-Sicherheit hat in dieser Datei eine Bedrohung gefunden und sie entfernt, deshalb hat Palm angehalten. Palm installiert sie nicht und umgeht die Windows-Sicherheit nicht. Öffne den Schutzverlauf, um zu sehen, was gefunden wurde. Nur wenn du dem Autor der Mod vertraust, wähle dort Aktionen, Auf Gerät zulassen, dann Erneut versuchen. Zugelassene Dateien laufen in deinem Spiel mit vollem Zugriff auf deinen PC."],
   // Backup labels
   [/^Install (.+)$/, "Installation: $1"],
   [/^Update (.+)$/, "Update: $1"],

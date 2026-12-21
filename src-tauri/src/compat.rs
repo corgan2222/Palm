@@ -751,11 +751,11 @@ pub fn health(rec: &Record, env: &Env) -> Report {
     out.close()
 }
 
-/// Is a mod another one needs here, by its manifest id, its GTA6-Mods.io name, or its `6mods-<id>` library?
+/// Is a mod another one needs here, by its manifest id, its GTA6-Mods.io or GTA6-Mods.fr name, or its `6mods-<id>` library?
 fn mod_present(id: &str, env: &Env) -> bool {
     let Some(r) = env.runner else { return false };
     let here = |rec: &&crate::library::Record| crate::runner::same_path(&rec.runner_dir, &r.dir);
-    env.records.iter().filter(here).any(|rec| rec.manifest_id.as_deref() == Some(id) || rec.info.uid == format!("gta6mods:{id}"))
+    env.records.iter().filter(here).any(|rec| rec.manifest_id.as_deref() == Some(id) || [format!("gta6mods:{id}"), format!("gta6modsfr:{id}")].contains(&rec.info.uid))
         || r.native_dirs.iter().any(|d| ["dll", "asi"].iter().any(|x| d.join(format!("6mods-{id}.{x}")).is_file()))
 }
 
