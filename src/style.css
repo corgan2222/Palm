@@ -3045,6 +3045,114 @@ button.pill:not(:disabled):hover {
   font-size: 13.5px;
 }
 
+.keys-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.keys-list > li {
+  display: grid;
+  grid-template-columns: minmax(150px, 240px) 1fr;
+  gap: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel);
+}
+.keys-list > li.dim > .who {
+  opacity: 0.55;
+}
+.keys-list .who button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  color: var(--text);
+}
+.keys-list .who button:hover {
+  color: var(--accent);
+}
+.keys-list .uses {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+.keys-list .uses li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--soft);
+}
+.keys-list .uses kbd {
+  flex: none;
+  min-width: 34px;
+  text-align: center;
+  color: var(--text);
+}
+.keys-list .uses li.clash kbd {
+  border-color: var(--yellow);
+  color: var(--yellow);
+}
+.keys-list .uses small {
+  flex: none;
+  margin-left: auto;
+  padding-left: 12px;
+  opacity: 0.8;
+}
+
+.keys-list .uses li.dim {
+  opacity: 0.55;
+}
+.keys-list .uses .icon {
+  flex: none;
+}
+.keys-list .uses .icon:disabled,
+.line .icon.box:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+.keybox {
+  font: 600 18px ui-monospace, Consolas, monospace;
+  text-align: center;
+}
+
+.keys-list .uses .src-link {
+  flex: none;
+  margin-left: auto;
+  padding: 0 0 0 12px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.85em;
+  color: var(--soft);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--soft) 45%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.keys-list .uses .src-link:hover {
+  color: var(--accent);
+}
+.keys-list .who .idle {
+  display: block;
+  margin-top: 4px;
+  color: var(--soft);
+}
+.keys-list .who .idle .src-link {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  font-weight: 400;
+  font-size: 1em;
+}
+
 /* A Vodka test build, beside its name on Runners. */
 .tag.test {
   margin-left: 10px;
