@@ -111,8 +111,11 @@ pub fn read_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T> {
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let dir = path.parent().context("No parent folder")?;
     fs::create_dir_all(dir)?;
+    // A temp name of its own, so two writers of the same file at once (such as two requests
+    // for one page) do not take each other's temp file away before the rename.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let mut name = path.file_name().context("No file name")?.to_os_string();
-    name.push(".tmp");
+    name.push(format!(".{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let tmp = path.with_file_name(name);
     let mut file = fs::File::create(&tmp).with_context(|| format!("Writing {}", tmp.display()))?;
     file.write_all(bytes)?;
@@ -228,6 +231,18 @@ mod tests {
         let e = anyhow::Error::new(io::Error::from_raw_os_error(225)).context("Opening x.dll.part");
         assert!(explain(&e).starts_with("Windows Security found a threat"));
         assert_eq!(explain(&anyhow::anyhow!("plain")), "plain");
+    }
+
+    #[test]
+    fn many_writers_of_one_file_all_succeed() {
+        let dir = std::env::temp_dir().join(format!("palm-atomic-{}", std::process::id()));
+        let path = dir.join("same.json");
+        let all: Vec<_> = (0..16).map(|i| { let p = path.clone(); std::thread::spawn(move || write_atomic(&p, format!("{i}").as_bytes())) }).collect();
+        for t in all {
+            t.join().unwrap().unwrap();
+        }
+        assert!(fs::read_dir(&dir).unwrap().count() == 1, "no temp files left");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

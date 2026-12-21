@@ -9,7 +9,7 @@
 
 **Palm doesn't include or download GTA VI. Supply your own game files, then set your folders so Palm knows where to install mods.**
 
-- **Runner:** `vodka.exe`, or Shadder's `engine\shadder-v10-engine.exe`. Mods are installed beside it. You can set up both and switch between them at the bottom left; each has its own list of mods.
+- **Runner:** `vodka.exe`, or Shadder's `engine\shadder-v11-engine.exe`. Mods are installed beside it. You can set up both and switch between them at the bottom left; each has its own list of mods.
 - **Game folder:** tells Palm your game version. Palm changes it only when you agree to let a mod replace the game's own files.
 
 "Find my folders" on the first screen looks for both. You can also pick them yourself and change them in Settings.

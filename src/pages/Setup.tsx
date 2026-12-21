@@ -76,7 +76,7 @@ export function Setup() {
       <div className="steps">
         <Pick
           title={t("Runner")}
-          text={t("Mods are installed here. Choose vodka.exe, or Shadder's engine\\shadder-v10-engine.exe. You can add the other one later in Settings.")}
+          text={t("Mods are installed here. Choose vodka.exe, or Shadder's engine\\shadder-v11-engine.exe. You can add the other one later in Settings.")}
           value={runner}
           searched={!!found}
           found={found?.runners ?? []}

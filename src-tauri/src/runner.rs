@@ -121,7 +121,7 @@ pub fn kind(exe: &Path) -> Option<&'static str> {
     }
 }
 
-/// Shadder's engine (`engine\shadder-v10-engine.exe`) is a Vodka-based runner with the same mod folders.
+/// Shadder's engine (`engine\shadder-v11-engine.exe`) is a Vodka-based runner with the same mod folders.
 fn is_shadder(lower: &str) -> bool {
     lower.starts_with("shadder") && lower.contains("engine")
 }
@@ -143,7 +143,7 @@ pub fn validate_exe(exe: &Path) -> Result<PathBuf> {
     let name = exe.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     ensure!(
         !name.to_ascii_lowercase().starts_with("shadder") || is_runner_name(name),
-        "That is Shadder's launcher. Choose engine\\shadder-v10-engine.exe in the same folder instead."
+        "That is Shadder's launcher. Choose engine\\shadder-v11-engine.exe in the same folder instead."
     );
     ensure!(
         is_runner_name(name),
