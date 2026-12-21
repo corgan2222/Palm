@@ -348,7 +348,9 @@ impl App {
     fn with_env<T>(&self, f: impl FnOnce(&Env) -> Result<T>) -> Result<T> {
         let (runner, build, records) = (self.runner()?, self.game_build(), self.library.load()?);
         let found = runner.as_ref().map(runner::scan).unwrap_or_default();
-        f(&Env::new(runner.as_ref(), build.as_deref(), &records, &found))
+        // The data folder is the one the game's title folder lies in.
+        let roots = runner.as_ref().map(|r| self.titles(r).iter().filter_map(|t| t.parent().map(Path::to_path_buf)).collect()).unwrap_or_default();
+        f(&Env::new(runner.as_ref(), build.as_deref(), &records, &found).with_data(roots))
     }
     /// Discover promises mods that install, so a release that cannot leaves the list.
     fn take_off_list(&self, uid: &str, version: Option<String>) -> Result<()> {

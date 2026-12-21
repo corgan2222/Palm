@@ -1205,7 +1205,7 @@ export const patterns: [RegExp, string][] = [
   [/^Did not work on Vodka for the (\d+) who tried$/, "Lief auf Vodka bei keinem der $1, die es probiert haben"],
   [/^Worked on Vodka for (\d+) of (\d+), too few to be sure$/, "Lief auf Vodka bei $1 von $2, zu wenige für ein sicheres Urteil"],
   [/^(.+) is not Vodka$/, "$1 ist nicht Vodka"],
-  [/^Their settings files name the same keys\. (.+)\.$/, "Ihre Einstellungsdateien nennen dieselben Tasten. $1."],
+  [/^Their settings or menus use the same keys\. (.+)\.$/, "Ihre Einstellungen oder Menüs nutzen dieselben Tasten. $1."],
   [/^Needs (.+), which Palm does not install$/, "Braucht $1, das Palm nicht installiert"],
   [/^(.+) already installed these files\.$/, "$1 hat diese Dateien schon installiert."],
   [/^None of its (\d+) files clash with what is in your mod folders\.$/, "Keine ihrer $1 Dateien kollidiert mit dem Inhalt deiner Mod-Ordner."],
