@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Compass, Download, FolderOpen, Layers, Play, RefreshCw } from "lucide-react";
-import { ago, api, type Crash, type Settings } from "../api";
-import { Button, gameMoved, playLabel, Switch, useStore } from "../ui";
+import { ArrowRight, Compass, Download, ExternalLink, FolderOpen, Layers, Play, RefreshCw } from "lucide-react";
+import { ago, api, VICEHOOK, VISE, type Crash, type Settings, type Spot } from "../api";
+import { Button, gameMoved, playLabel, SourceMark, Switch, useStore } from "../ui";
 import logo from "../logo.svg";
 import { Sets } from "./Installed";
 import { COLOURS } from "./Settings";
@@ -54,10 +54,19 @@ export function Home() {
   const { runner, notice, settings, targets } = s.boot;
   const [switching, setSwitching] = useState("");
   const on = s.installed.filter((i) => i.state === "on" || i.state === "fixed").length;
-  const updates = s.installed.filter((i) => s.updates?.updates[i.record.id] && !s.jobs[i.record.info.uid]);
+  // VISE or ViceHook put there by hand has no record, but its update counts all the same.
+  const updates = [
+    ...s.installed.filter((i) => s.updates?.updates[i.record.id]).map((i) => ({ key: i.record.info.uid, name: i.record.info.name })),
+    ...(s.updates?.updates["foundation:vise"] ? [{ key: VISE, name: "VISE" }] : []),
+    ...(s.updates?.updates["foundation:vicehook"] ? [{ key: VICEHOOK, name: "ViceHook" }] : []),
+  ].filter((m) => !s.jobs[m.key]);
+  // The loaders update on their own button, unless the user wants them in Update all.
+  const bulk = updates.filter((m) => !settings.loadersByHand || (m.key !== VISE && m.key !== VICEHOOK));
   const trouble = s.installed.filter((i) => i.state !== "off" && i.health.verdict === "red");
   const careful = s.installed.filter((i) => i.state !== "off" && i.health.verdict !== "green").length;
   const moved = s.installed.filter(gameMoved);
+  const [spots, setSpots] = useState<Spot[]>([]);
+  useEffect(() => void api.placeCheck().then(setSpots, () => setSpots([])), [s.tick]);
   const working = s.items.filter((i) => i.state === "active" || i.state === "queued").length;
   const save = (p: Partial<Settings>) => void s.attempt(async () => s.setBoot(await api.saveSettings({ ...settings, ...p })));
   const swap = async (exe: string, name: string) => {
@@ -137,6 +146,12 @@ export function Home() {
           </div>
         </div>
       )}
+      {spots.length > 0 && (
+        <div className="note">
+          <p>{tn(spots.length, "Palm found 1 file in the wrong place, or loading twice.", "Palm found {n} files in the wrong place, or loading twice.")}</p>
+          <Button onClick={() => s.go("installed", "attention")}>{t("Show")}</Button>
+        </div>
+      )}
       {trouble.length > 0 && (
         <div className="note bad">
           <p>{t("{names} cannot run as it is now.", { names: trouble.map((i) => i.record.info.name).join(", ") })}</p>
@@ -198,14 +213,14 @@ export function Home() {
             {updates.length ? tn(updates.length, "1 update ready", "{n} updates ready") : s.updates ? t("Your mods are up to date") : t("Not checked yet")}
           </p>
           <div className="row">
-            {updates.length > 0 && (
+            {bulk.length > 0 && (
               <Button
                 kind="main"
                 icon={<Download size={15} />}
                 disabled={runner?.running}
-                onClick={() => updates.forEach((m) => s.install({ key: m.record.info.uid, name: m.record.info.name }))}
+                onClick={() => bulk.forEach((m) => s.install(m))}
               >
-                {updates.length > 1 ? t("Update all ({n})", { n: updates.length }) : t("Update")}
+                {bulk.length > 1 ? t("Update all ({n})", { n: bulk.length }) : t("Update")}
               </Button>
             )}
             <Button icon={<RefreshCw size={15} />} disabled={!s.installed.length} onClick={() => void s.checkUpdates()}>
@@ -266,6 +281,31 @@ export function Home() {
             <button type="button" disabled={!runner} onClick={() => runner && void s.attempt(() => api.reveal(runner.nativeDir))}>
               <FolderOpen size={18} aria-hidden /> {t("Mods folder")}
             </button>
+          </div>
+        </section>
+
+        <section className="panel ctl-sources" aria-labelledby="ctl-sources">
+          <div className="bar">
+            <h2 id="ctl-sources">{t("Where the mods come from")}</h2>
+            <Button kind="quiet" onClick={() => s.go("settings", "sources")}>
+              {t("Choose sources")} <ArrowRight size={15} />
+            </Button>
+          </div>
+          <div className="sites">
+            {s.boot.sources.map((x) => {
+              const used = x.optional ? settings.sourcesOn.includes(x.id) : !settings.sourcesOff.includes(x.id);
+              const n = s.catalogue?.mods.filter((m) => m.source === x.id).length ?? 0;
+              return (
+                <button key={x.id} type="button" className={used ? "" : "off"} title={x.home} onClick={() => void s.attempt(() => api.openUrl(x.home))}>
+                  <SourceMark id={x.id} />
+                  <span>
+                    <b>{x.name}</b>
+                    <small className="num">{used ? tn(n, "1 mod", "{n} mods") : t("Turned off")}</small>
+                  </span>
+                  <ExternalLink size={15} aria-hidden />
+                </button>
+              );
+            })}
           </div>
         </section>
       </div>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Car,
   Gamepad2,
@@ -18,8 +18,8 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { ago, api, CATEGORIES, type Listed } from "../api";
-import { Button, Empty, Ghosts, isNew, Modal, ModCard, ModRow, RunnerPick, Tabs, useStore } from "../ui";
+import { ago, api, CATEGORIES, SOURCES, type Listed } from "../api";
+import { Button, Empty, Ghosts, isNew, markSeen, Modal, ModCard, ModRow, RunnerPick, shownList, Tabs, useStore } from "../ui";
 import { en, t, tn, tr } from "../i18n";
 
 const proof = (m: Listed) => ({ works: 6, early: 3, author: 2, none: 1, mixed: 0, broken: -6 })[m.vodka.kind];
@@ -53,9 +53,9 @@ const ICONS: Record<string, LucideIcon> = {
 };
 
 // Kept while the app runs, so going back from a mod lands on the same list.
-const kept = { q: "", cat: "", sort: "featured", works: false, saved: false, fresh: false, hide: false };
+const kept = { q: "", cat: "", sort: "featured", works: false, saved: false, fresh: false, hide: false, list: "", source: "" };
 /** Open Discover on one filter alone. */
-export const showOnly = (f: "saved" | "fresh") => Object.assign(kept, { q: "", cat: "", works: false, saved: false, fresh: false, hide: false, [f]: true });
+export const showOnly = (f: "saved" | "fresh") => Object.assign(kept, { q: "", cat: "", works: false, saved: false, fresh: false, hide: false, list: "", source: "", [f]: true });
 
 export function Discover() {
   const s = useStore();
@@ -66,10 +66,17 @@ export function Discover() {
   const [saved, setSaved] = useState(kept.saved);
   const [fresh, setFresh] = useState(kept.fresh);
   const [hide, setHide] = useState(kept.hide);
+  const lists = s.boot.settings.lists ?? {};
+  const [list, setList] = useState(kept.list in lists ? kept.list : "");
   const [adding, setAdding] = useState(false);
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
-  Object.assign(kept, { q, cat, sort, works, saved, fresh, hide });
+  // Only sources that are switched on, and your own links when there are any.
+  const { settings } = s.boot;
+  const used = s.boot.sources.filter((x) => (x.optional ? settings.sourcesOn.includes(x.id) : !settings.sourcesOff.includes(x.id))).map((x) => [x.id, x.name]);
+  const sources = [...used, ...(settings.links.length ? [["link", t(SOURCES.link)]] : [])];
+  const [source, setSource] = useState(sources.some(([id]) => id === kept.source) ? kept.source : "");
+  Object.assign(kept, { q, cat, sort, works, saved, fresh, hide, list, source });
 
   const favs = s.boot.settings.favourites;
   const all = useMemo(() => s.catalogue?.mods ?? [], [s.catalogue]);
@@ -82,23 +89,32 @@ export function Discover() {
       .filter((m) => !saved || favs.includes(m.uid))
       .filter((m) => !fresh || isNew(m))
       .filter((m) => !hide || !here.has(m.uid))
+      .filter((m) => !list || (lists[list] ?? []).includes(m.uid))
+      .filter((m) => !source || m.source === source)
       .filter((m) => words.every((w) => `${m.name} ${m.summary} ${m.author}`.toLowerCase().includes(w)))
       .sort(SORTS[sort][1]);
-  }, [all, q, sort, works, saved, fresh, hide, favs, s.installed]);
+  }, [all, q, sort, works, saved, fresh, hide, list, lists, source, favs, s.installed]);
   const shown = matching.filter((m) => !cat || group(m.category) === cat);
+  shownList.uids = shown.map((m) => m.uid);
+  useEffect(() => () => void (shownList.uids = []), []);
+  // What is listed from now on counts as new the next time Palm starts.
+  useEffect(() => markSeen, []);
   const cats = Object.keys(CATEGORIES).filter((c) => c !== "unsorted" && all.some((m) => group(m.category) === c));
   const filters: [name: string, on: boolean, set: (v: boolean) => void, title: string][] = [
     [t("New this week"), fresh, setFresh, t("First listed in the last seven days")],
     [t("Proven on Vodka"), works, setWorks, t("At least three testers, three in four say it works")],
     [t("Saved"), saved, setSaved, t("Mods you marked with the heart")],
     [t("Hide installed"), hide, setHide, t("Leave out mods you already have")],
-  ];  const reset = () => {
+  ];
+  const reset = () => {
     setQ("");
     setCat("");
     setWorks(false);
     setSaved(false);
     setFresh(false);
     setHide(false);
+    setList("");
+    setSource("");
   };
 
   const add = async () => {
@@ -134,6 +150,26 @@ export function Discover() {
           </option>
         ))}
       </select>
+      {sources.length > 1 && (
+        <select value={source} onChange={(e) => setSource(e.target.value)} aria-label={t("Source")}>
+          <option value="">{t("All sources")}</option>
+          {sources.map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      )}
+      {Object.keys(lists).length > 0 && (
+        <select value={list} onChange={(e) => setList(e.target.value)} aria-label={t("Show a list")}>
+          <option value="">{t("All mods, no list")}</option>
+          {Object.keys(lists).map((l) => (
+            <option key={l} value={l}>
+              {t("List: {name}", { name: l })}
+            </option>
+          ))}
+        </select>
+      )}
       <button type="button" className="icon box" aria-label={t("Add a mod by link")} title={t("Add a mod by link")} onClick={() => setAdding(true)}>
         <Link2 size={18} />
       </button>
@@ -149,7 +185,7 @@ export function Discover() {
           {name}
         </button>
       ))}
-      {(q || cat || filters.some((f) => f[1])) && (
+      {(q || cat || list || source || filters.some((f) => f[1])) && (
         <Button kind="quiet" onClick={reset}>
           {t("Clear filters")}
         </Button>

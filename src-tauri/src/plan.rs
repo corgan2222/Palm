@@ -388,6 +388,12 @@ fn loose(stage: &Path, files: &[String], r: &Runner, variant: Option<&str>, plac
         }
         return Ok(());
     }
+    // ViceHook's own release packs tools in folders beside the loader. The folder with ViceHook.dll
+    // is the release; the others are not versions to choose from.
+    let hosts: Vec<String> = dirs.iter().filter(|d| usable.iter().any(|f| parent(f) == d.as_str() && base(f) == "vicehook.dll")).cloned().collect();
+    if hosts.len() == 1 && dirs.len() > 1 {
+        dirs = hosts.into_iter().collect();
+    }
     let Some(dir) = choose(dirs.into_iter().collect(), variant, plan) else { return Ok(()) };
 
     // Libraries in one folder travel together: a plugin finds its helper DLLs beside it.
@@ -485,7 +491,15 @@ fn vise_bundle(stage: &Path, files: &[String], root: &str, r: &Runner, plan: &mu
         }
         ensure!(listed.contains(&low), "{rel} is not covered by VISE's checksum list");
         // Upgrading while VISE is switched off must not switch it back on.
-        let dest = if low == "xinput1_4.dll" && off { "xinput1_4.dll.off".into() } else { rel.to_string() };
+        // Nor may it switch a plugin of VISE back on that the user parked, such as its menu.
+        let parked = rel.rsplit_once('/').filter(|(dir, _)| dir.eq_ignore_ascii_case("plugins")).map(|(dir, name)| format!("{dir}/.disabled/{name}"));
+        let dest = if low == "xinput1_4.dll" && off {
+            "xinput1_4.dll.off".into()
+        } else if let Some(p) = parked.filter(|p| r.dir.join(p).is_file() && !r.dir.join(rel).exists()) {
+            p
+        } else {
+            rel.to_string()
+        };
         push(stage, plan, f, Root::Runner, dest, None);
         let last = plan.files.last_mut().expect("just pushed");
         last.keep_existing = top == "mods" || keep.iter().any(|k| low == *k || (k.ends_with('/') && low.starts_with(k)));
@@ -688,6 +702,23 @@ mod tests {
         assert_eq!(rels(&plan_for(&files, Some("VIctory"))), ["Native:x.asi"]);
         let p = plan_for(&[("LarpCity/x.asi", "MZ"), ("Vodka/x.asi", "MZ")], None);
         assert_eq!(p.variant.as_deref(), Some("Vodka"));
+    }
+
+    #[test]
+    fn a_vise_bundle_for_another_launcher_is_refused() {
+        let bundle = r#"{"schema":"vise.bundle_manifest.v1","platform":"windows-x64","entry_hook":"vise_kelvaroq_hook.dll"}"#;
+        let files = [("V/vise-bundle.json", bundle), ("V/vise_core.dll", "MZ"), ("V/vise_kelvaroq_hook.dll", "MZ"), ("V/plugins/vise-luau.asi", "MZ"), ("V/SHA256SUMS.txt", "x")];
+        let p = plan_for(&files, None);
+        assert!(p.files.is_empty() && p.problems[0].contains("Kelvaroq"), "{:?}", p.problems);
+    }
+
+    #[test]
+    fn vicehooks_release_installs_without_a_question() {
+        let files = [("bin/ViceHook.dll", "MZ"), ("bin/ViceMenu.asi", "MZ"), ("vicerpf/vicerpf_mods.dll", "MZ"), ("vicerpf/vicerpf.exe", "MZ"), ("install.bat", "x")];
+        let p = plan_for(&files, None);
+        assert!(p.variants.is_empty(), "{:?}", p.variants);
+        assert_eq!(p.framework.as_deref(), Some("vicehook"));
+        assert_eq!(rels(&p), ["Native:ViceHook.dll", "Native:ViceMenu.asi"]);
     }
 
     #[test]

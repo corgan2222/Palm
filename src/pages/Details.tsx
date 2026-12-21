@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { ago, api, day, size, SOURCES, thumb, type ModInfo, type Release, type Report } from "../api";
 import { byFeatured } from "./Discover";
 import { t, tr } from "../i18n";
-import { Art, Button, Category, Empty, Fav, Findings, Get, Link, ModCard, Tabs, useStore, verdictLook, verdictText, VodkaTag } from "../ui";
+import { Art, Button, Category, Empty, Fav, Findings, Get, Link, Lists, ModCard, Tabs, useStore, verdictLook, verdictText, VodkaTag } from "../ui";
 
 const RAW: Record<string, (r: string) => string> = {
   github: (r) => `https://raw.githubusercontent.com/${r}/HEAD/`,
@@ -22,7 +22,7 @@ const absolute = (url: string | undefined, base: string) => {
 };
 
 /** Text written by mod authors: no HTML, links open in the browser, pictures go through the cache. */
-function Text({ body, mod }: { body: string; mod: ModInfo }) {
+export function Text({ body, mod }: { body: string; mod: ModInfo }) {
   return (
     <div className="prose">
       <Markdown
@@ -45,7 +45,8 @@ function Text({ body, mod }: { body: string; mod: ModInfo }) {
   );
 }
 
-export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
+/** `near` is the list the mod was opened from, in its order, for the arrows to the previous and next mod. */
+export function Details({ uid, near, onBack }: { uid: string; near: string[] | null; onBack: () => void }) {
   const s = useStore();
   const here = s.installed.find((i) => i.record.info.uid === uid);
   const listed = s.catalogue?.mods.find((m) => m.uid === uid);
@@ -78,6 +79,25 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
       .catch((e) => setAbout(t("Could not load the description: {why}", { why: tr(String(e)) })));
   }, [uid, repo, byHand, told]);
   useEffect(() => void api.precheck(uid).then(setReport, () => {}), [uid, s.tick]);
+  const at = near?.indexOf(uid) ?? -1;
+  const prev = at > 0 ? near![at - 1] : null;
+  const next = at >= 0 && at < near!.length - 1 ? near![at + 1] : null;
+  const name = (u: string | null) => s.catalogue?.mods.find((m) => m.uid === u)?.name ?? "";
+  // Left and Right step through the list, unless a text field or a dialog has the keys.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+      const el = document.activeElement;
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el as HTMLElement | null)?.isContentEditable || document.querySelector("dialog[open]")) return;
+      const to = e.key === "ArrowLeft" ? prev : next;
+      if (to) {
+        e.preventDefault();
+        s.stepMod(to);
+      }
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [prev, next, s]);
 
   if (!mod)
     return (
@@ -94,9 +114,23 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
 
   return (
     <div className="details">
-      <Button kind="quiet" icon={<ArrowLeft size={16} />} onClick={onBack}>
-        {t("Back")}
-      </Button>
+      <div className="row step">
+        <Button kind="quiet" icon={<ArrowLeft size={16} />} onClick={onBack}>
+          {t("Back")}
+        </Button>
+        {near && at >= 0 && (
+          <>
+            <span className="push" />
+            <small className="soft">{t("{n} of {total}", { n: at + 1, total: near.length })}</small>
+            <button type="button" className="icon box" disabled={!prev} aria-label={t("Previous mod: {name}", { name: name(prev) })} title={t("Previous mod: {name}", { name: name(prev) })} onClick={() => prev && s.stepMod(prev)}>
+              <ChevronLeft size={18} />
+            </button>
+            <button type="button" className="icon box" disabled={!next} aria-label={t("Next mod: {name}", { name: name(next) })} title={t("Next mod: {name}", { name: name(next) })} onClick={() => next && s.stepMod(next)}>
+              <ChevronRight size={18} />
+            </button>
+          </>
+        )}
+      </div>
       <div className="lead">
         <Art mod={mod} big />
         <div>
@@ -107,6 +141,7 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
           <div className="row">
             <Get mod={mod} big />
             <Fav mod={mod} />
+            <Lists mod={mod} />
           </div>
           {report && (
             <p className={`health ${report.verdict} ${verdictLook(report)}`}>
@@ -191,6 +226,21 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
           ) : view === "checks" ? (
             <>
               {report ? <Findings list={report.findings} /> : <p className="soft">{t("Checking.")}</p>}
+              {report?.findings.some((f) => f.level === "warn" || f.level === "block") && (
+                <p>
+                  <Button
+                    onClick={() =>
+                      s.askAi({
+                        tried: t("I looked at {name} in Palm before installing it.", { name: mod.name }),
+                        mod,
+                        findings: report.findings.filter((f) => f.level === "warn" || f.level === "block"),
+                      })
+                    }
+                  >
+                    {t("Ask an AI")}
+                  </Button>
+                </p>
+              )}
               {mod.works.length > 0 && (
                 <>
                   <h2>{t("Test results")}</h2>

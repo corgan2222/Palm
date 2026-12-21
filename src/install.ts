@@ -2,9 +2,12 @@
 // when the user has something to decide.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, VISE, type From, type Item, type Review } from "./api";
+import { api, VICEHOOK, VISE, type From, type Item, type Review } from "./api";
 import { play } from "./sound";
 import { t, tr } from "./i18n";
+
+/** A failed install, for "Ask an AI". */
+export type Failed = { uid: string; name: string; tag?: string; error: string };
 
 export type Job = { phase: "start" | "download" | "verify" | "ask" | "install" | "done"; pct: number };
 export type Target = { key: string; name: string; tag?: string; asset?: string; from?: From };
@@ -14,7 +17,7 @@ export type Answer = { token: string } | { path: string } | { dep: string; name:
 
 class Cancelled extends Error {}
 
-export function useInstaller(onInstalled: (name: string) => Promise<void>, fail: (text: string) => void) {
+export function useInstaller(onInstalled: (name: string) => Promise<void>, fail: (text: string, failed: Failed) => void, fetchLoaders: () => boolean) {
   const [jobs, setJobs] = useState<Record<string, Job>>({});
   const [asks, setAsks] = useState<Ask[]>([]);
   const running = useRef(new Set<string>());
@@ -99,9 +102,15 @@ export function useInstaller(onInstalled: (name: string) => Promise<void>, fail:
         let review = await api.prepare(from);
         token = review.token;
         let accepted = false;
+        const fetched = new Set<string>();
         while (review.report.verdict !== "green" && !accepted) {
           set(t.key, { phase: "ask", pct: 1 });
-          const a = await ask({ name: t.name, review });
+          // The loader this mod is missing. Each is fetched once, so a loader that does not settle it leads to the question.
+          const fixes = review.report.findings.filter((f) => f.level === "block" || f.level === "warn").map((f) => f.fix);
+          const need = fixes.includes("vise") ? "vise" : fixes.includes("vicehook") ? "vicehook" : "";
+          const auto = need && fetchLoaders() && !fetched.has(need);
+          if (auto) fetched.add(need);
+          const a: Answer = auto ? (need === "vise" ? "vise" : { dep: VICEHOOK, name: "ViceHook" }) : await ask({ name: t.name, review });
           if (!a) return false;
           if (a === "vise" || "dep" in a) {
             if (!(await install(a === "vise" ? { key: VISE, name: "VISE" } : { key: a.dep, name: a.name }))) return false;
@@ -120,7 +129,8 @@ export function useInstaller(onInstalled: (name: string) => Promise<void>, fail:
       } catch (e) {
         if (!(e instanceof Cancelled)) {
           play("warn");
-          fail(`${t.name}: ${tr(e instanceof Error ? e.message : String(e))}`);
+          const why = e instanceof Error ? e.message : String(e);
+          fail(`${t.name}: ${tr(why)}`, { uid: t.key, name: t.name, tag: t.tag, error: why });
         }
         return false;
       } finally {
@@ -129,7 +139,7 @@ export function useInstaller(onInstalled: (name: string) => Promise<void>, fail:
         set(t.key, null);
       }
     },
-    [ask, fail, onDownloads, onInstalled, set],
+    [ask, fail, fetchLoaders, onDownloads, onInstalled, set],
   );
 
   return { jobs, ask: asks[0] as Ask | undefined, install, onDownloads };

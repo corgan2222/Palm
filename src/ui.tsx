@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Check, CircleHelp, Download, Heart, Loader2, Palmtree, Star, TriangleAlert, X } from "lucide-react";
-import { ago, api, CATEGORIES, thumb, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
+import { Ban, Check, CircleHelp, Download, Heart, ListPlus, Loader2, Palmtree, Star, ThumbsUp, Trash2, TriangleAlert, X } from "lucide-react";
+import { ago, api, CATEGORIES, SOURCES, thumb, VICEHOOK, VISE, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
 import type { Job, Target } from "./install";
+import type { AiCase } from "./pages/AskAi";
 import { en, locale, t, tn, tr } from "./i18n";
 
 export type Page = "home" | "discover" | "installed" | "downloads" | "runners" | "settings";
@@ -34,14 +35,21 @@ export type Store = {
   useRunner: (exe: string) => Promise<void>;
   starting: boolean;
   openMod: (uid: string) => void;
+  /** Show another mod in place of the one open, keeping the way back to the list. */
+  stepMod: (uid: string) => void;
   jobs: Record<string, Job>;
   install: (t: Target) => void;
   toast: (text: string, bad?: boolean) => void;
+  /** Open a ready request for an AI assistant about a problem. */
+  askAi: (c: AiCase) => void;
   /** Run something, showing any failure. Returns whether it worked. */
   attempt: (f: () => Promise<unknown>, done?: string) => Promise<boolean>;
 };
 
 export const Ctx = createContext<Store>(null!);
+
+/** The mods the browse view shows right now, in order, so a mod opened from it can step to its neighbours. */
+export const shownList = { uids: [] as string[] };
 export const useStore = () => useContext(Ctx);
 
 export function Button({
@@ -50,7 +58,7 @@ export function Button({
   busy,
   children,
   ...rest
-}: { kind?: "main" | "plain" | "quiet" | "danger"; icon?: ReactNode; busy?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+}: { kind?: "main" | "plain" | "quiet" | "danger" | "fix"; icon?: ReactNode; busy?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button {...rest} type="button" className={`btn ${kind} ${rest.className ?? ""}`} disabled={rest.disabled || busy}>
       {busy ? <Loader2 size={16} className="spin" /> : icon}
@@ -107,7 +115,9 @@ export function Get({ mod, big }: { mod: Pick<ModInfo, "uid" | "name">; big?: bo
   const s = useStore();
   const job = s.jobs[mod.uid];
   const here = s.installed.find((i) => i.record.info.uid === mod.uid);
-  const update = here && s.updates?.updates[here.record.id];
+  // VISE or ViceHook put there by hand is installed too, without a record.
+  const base = mod.uid === VISE ? (s.boot.runner?.vise ? "vise" : "") : mod.uid === VICEHOOK ? (s.boot.runner?.vicehookNative ? "vicehook" : "") : "";
+  const update = here ? s.updates?.updates[here.record.id] : base && s.updates?.updates[`foundation:${base}`];
   const cls = `get ${big ? "big" : ""}`;
   if (job)
     return (
@@ -120,7 +130,7 @@ export function Get({ mod, big }: { mod: Pick<ModInfo, "uid" | "name">; big?: bo
         </span>
       </span>
     );
-  if (here && !update)
+  if ((here || base) && !update)
     return (
       <span className={`${cls} have`}>
         <Check size={15} /> {t("Installed")}
@@ -358,18 +368,120 @@ export function Fav({ mod }: { mod: Pick<ModInfo, "uid" | "name"> }) {
   );
 }
 
+/** Put a mod on the user's own lists, or take it off. Lists only remember mods; mod sets switch installed ones. */
+export function Lists({ mod }: { mod: Pick<ModInfo, "uid" | "name"> }) {
+  const s = useStore();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const { settings } = s.boot;
+  const lists = settings.lists ?? {};
+  const on = Object.values(lists).some((l) => l.includes(mod.uid));
+  const save = (next: Record<string, string[]>, done?: string) => void s.attempt(async () => s.setBoot(await api.saveSettings({ ...settings, lists: next })), done);
+  const flip = (list: string) => {
+    const has = lists[list].includes(mod.uid);
+    save({ ...lists, [list]: has ? lists[list].filter((u) => u !== mod.uid) : [...lists[list], mod.uid] });
+  };
+  const free = name.trim();
+  const add = () => {
+    if (!free) return;
+    save({ ...lists, [free]: [...new Set([...(lists[free] ?? []), mod.uid])] }, t("{name} is on {list}", { name: mod.name, list: free }));
+    setName("");
+  };
+  const label = t("Add {name} to a list", { name: mod.name });
+  return (
+    <>
+      <button type="button" className="icon lists" aria-pressed={on} aria-label={label} title={label} onClick={() => setOpen(true)}>
+        <ListPlus size={17} />
+      </button>
+      {open && (
+        <Modal title={t("Your lists")} onClose={() => setOpen(false)}>
+          <p className="soft">{t("Lists remember mods for you, installed or not, such as ones to try later. They change nothing. Mod sets are different: they switch your installed mods on and off.")}</p>
+          {Object.keys(lists).map((l) => (
+            <div key={l} className="row">
+              <label className="check">
+                <input type="checkbox" checked={lists[l].includes(mod.uid)} onChange={() => flip(l)} /> {l} <small className="soft">{lists[l].length}</small>
+              </label>
+              <button type="button" className="icon" aria-label={t("Delete the list {name}", { name: l })} title={t("Delete the list {name}", { name: l })} onClick={() => {
+                const { [l]: _, ...rest } = lists;
+                save(rest, t("List {name} deleted", { name: l }));
+              }}>
+                <Trash2 size={15} />
+              </button>
+            </div>
+          ))}
+          <label className="field">
+            {t("New list")}
+            <div className="row">
+              <input data-focus maxLength={40} value={name} placeholder={t("Try later")} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+              <Button kind="main" disabled={!free} onClick={add}>
+                {t("Add to new list")}
+              </Button>
+            </div>
+          </label>
+        </Modal>
+      )}
+    </>
+  );
+}
+
 /** First listed within the last week. */
 export const isNew = (m: Listed) => !!m.listed && Date.now() - Date.parse(m.listed) < 7 * 86400_000;
+
+// When Discover was last open, read once so the marks hold while the app runs.
+const SEEN = "palm.seen";
+// Without an earlier visit nothing counts as unseen, or the first start would mark a whole week.
+const seenAt = Number(localStorage.getItem(SEEN)) || Date.now();
+/** Listed since you last looked at Discover. */
+export const isUnseen = (m: Listed) => isNew(m) && Date.parse(m.listed!) > seenAt;
+export const markSeen = () => localStorage.setItem(SEEN, String(Date.now()));
+
+/** Two letters per source, so a tile names its source without a line of text. */
+export const SOURCE_MARK: Record<string, string> = { portwatch: "PW", github: "GH", gta6mods: "IO", gta6modsfr: "FR", link: "LN", file: "PC" };
+export function SourceMark({ id }: { id: string }) {
+  const name = t(SOURCES[id] ?? id);
+  return (
+    <span className="mark" data-src={id} role="img" aria-label={t("Source: {name}", { name })} title={t("Source: {name}", { name })}>
+      {SOURCE_MARK[id] ?? id.slice(0, 2).toUpperCase()}
+    </span>
+  );
+}
+
+/** Where a mod is listed, as a small icon, with the counts that source gives: stars, likes, downloads. */
+export function SourceTag({ mod }: { mod: Listed }) {
+  const name = t(SOURCES[mod.source] ?? mod.source);
+  const counts: [typeof Star, number, string][] = [
+    [Star, mod.stars, t("{n} stars on GitHub", { n: mod.stars })],
+    [ThumbsUp, mod.likes, t("{n} likes on PortWatch", { n: mod.likes })],
+    [Download, mod.downloads ?? 0, t("{n} downloads on {source}", { n: mod.downloads ?? 0, source: name })],
+  ];
+  return (
+    <span className="src">
+      {counts
+        .filter(([, n]) => n > 0)
+        .map(([I, n, label]) => (
+          <span key={label} role="img" aria-label={label} title={label}>
+            <I size={13} aria-hidden />
+            {short(n)}
+          </span>
+        ))}
+      <SourceMark id={mod.source} />
+    </span>
+  );
+}
 
 export function ModCard({ mod }: { mod: Listed }) {
   const s = useStore();
   return (
     <article className="card">
       <Art mod={mod} />
-      {isNew(mod) && <span className="new">{t("New")}</span>}
+      {isUnseen(mod) ? <span className="new">{t("New for you")}</span> : isNew(mod) && <span className="new seen">{t("New")}</span>}
       <Fav mod={mod} />
+      <Lists mod={mod} />
       <div className="info">
-        <Category id={mod.category} />
+        <div className="top">
+          <Category id={mod.category} />
+          <SourceTag mod={mod} />
+        </div>
         <h3>
           <button type="button" title={mod.name} onClick={() => s.openMod(mod.uid)}>
             {mod.name}

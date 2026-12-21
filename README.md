@@ -29,11 +29,11 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 | Page | What you can do |
 | --- | --- |
 | Home | Start the game, switch mod sets, see updates, new mods and anything that needs attention |
-| Discover | Browse by type, search, filter and sort GTA VI mods, save favourites, and install one with a click |
-| Your mods (bottom left, `Ctrl I`) | Switch mods on or off one by one or all at once, save mod sets, update one or all, edit a mod's settings file, add your own notes, share your mod list, uninstall, install from a file, manage mods you added by hand |
+| Discover | Browse by type and source, search, filter and sort GTA VI mods, save favourites, keep your own lists, and install one with a click. Each tile shows its source and, where the source gives them, stars, likes and downloads |
+| Your mods (bottom left, `Ctrl I`) | Switch mods on or off one by one or all at once, save mod sets, update one or all, edit a mod's settings file, add your own notes, share your mod list, uninstall, install from a file, take over files put there by hand with one click |
 | Downloads | Progress, pause, resume, cancel, retry, one by one or all at once |
 | Runners | Switch between the official runners, Vodka and Shadder, set either one up, open its program, mods and saves folders, copy mods across. **Custom Runner** installs into any folder you choose; Palm only copies, backs up and removes files there, and cannot start the game, read saves or say whether mods work |
-| Settings | Folders, sources, launcher, colours, sounds, game save copies, backups and undo, log |
+| Settings | Folders, sources, launcher, colours, sounds, game save copies, backups and undo, log, and questions and answers about foundations, folders, keeping versions and own mods |
 
 **Install** downloads the best file for Vodka, verifies it, checks it against your setup and puts the files in place. Palm asks you something only when there is a conflict, a missing dependency such as VISE, several versions to choose from, or a mod its author shares in a way that must be done by hand.
 
@@ -41,11 +41,23 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 
 **Mod sets** remember which mods are on, so you can switch between groups. "Turn all mods off" is the quick way to see whether a mod causes a problem. It switches VISE off too. Files that have no on/off switch stay as they are.
 
+**Foundations:** VISE and ViceHook are not mods but the loaders mods run on. Your mods shows them at the top, with their version, updates and the mods that need them, whether Palm installed them or you did. Their files no longer count as added by hand. Turning one off first names the mods that stop working, and installing a mod that needs one offers to bring it along.
+
+**One place per file:** which loader picks up a file depends on its folder. `mods\*.dll` is loaded by the runner, `mods\*.asi` by ViceHook when it sits there and otherwise by the runner, `plugins\*.asi` and `scripts\*.luau` by VISE. Palm checks these folders all the time and names two problems, each with one button: a file that loads twice because it is in mods and in plugins (turn one copy off), and a file that lies where nothing loads it (move it, or get VISE). VISE and ViceHook run side by side: VISE leaves its own ViceHook bridge out when ViceHook is there.
+
+**Installed by hand:** Palm recognises mod files it finds but did not put there, by file name, confirmed by checksum. Such a file shows as "Leonida-Map-Tracker, installed by hand" with a button "Manage". When the checksum matches a release, Palm knows the version and offers updates once it manages the mod; when it does not, the mod reads "changed or self-built" and is kept at its version. Palm ships the names of known files and learns the names of every mod it installs. It never takes a file over by itself.
+
+**Own mods:** a file Palm cannot recognise becomes your own mod with one click: a name of your choice, a note, an on/off switch, backups and undo, and updates from a GitHub repository once you enter one under "Change source". Several own mods can be merged into one. There is no separate list of files added by hand any more: a file Palm does not manage is a row in Your mods that one click resolves.
+
+**Keep this version** takes a mod out of "Update all". A new version then shows only as a hint, and updating asks first. Palm turns it on by itself when a mod's files changed since install, such as a translation or your own build, so an update never replaces them unasked. **Change source** lets updates come from another GitHub repository, for example a fork.
+
 **Mods that must be downloaded by hand:** after you open the mod's page from Palm, it watches your Downloads folder while that window is open. It installs the file by itself when the file clearly belongs to that mod, and otherwise asks first.
+
+**Your lists:** put any mod on lists of your own, such as "Try later", with the list button on its tile or page, and show one list in Discover. Lists only remember mods; mod sets switch your installed mods on and off.
 
 **Share a mod list** as plain text with names, versions and links. Someone else pastes it into their Palm, which installs the newest version of each listed mod that is in Discover, with the usual checks.
 
-**Shortcuts:** drop a mod file anywhere on Palm to install it. `Ctrl K` searches mods, pages and settings, `Ctrl F` searches the page, `Ctrl 1` to `Ctrl 5` switch pages, `Ctrl I` opens your mods, and `Alt Left` goes back from a mod.
+**Shortcuts:** drop a mod file anywhere on Palm to install it. `Ctrl K` searches mods, pages and settings, `Ctrl F` searches the page, `Ctrl 1` to `Ctrl 5` switch pages, `Ctrl I` opens your mods, `Alt Left` goes back from a mod, and `Left` and `Right` step to the previous or next mod of the list you opened it from, as filtered and sorted there.
 
 **After a crash**, Home names the installed mods that appear in Vodka's crash report. That is a hint, not proof.
 
@@ -85,6 +97,25 @@ Preview pictures are the ones the author published, from the listing or the proj
 
 Listings and pictures are stored, so Palm still shows them offline.
 
+## GitHub sign-in
+
+Optional. GitHub answers 60 anonymous requests an hour; signed in, 5,000. In Settings > Mod sources, paste a [personal access token](https://github.com/settings/personal-access-tokens/new). A token without any permission is enough, because Palm only reads public data. Palm checks the token with GitHub and shows the account it belongs to.
+
+The token is kept in the Windows Credential Manager, never in Palm's settings, log or diagnostics, and is sent to `api.github.com` only. If GitHub stops accepting it, Palm signs out by itself and says so.
+
+## AI agents
+
+An AI assistant that supports the [Model Context Protocol](https://modelcontextprotocol.io) can work with Palm. Settings > AI agents shows the command to connect it, `"<path to palm.exe>" --mcp`, and a ready entry for the assistant's MCP settings, each with a copy button. Palm then runs without a window and talks to the assistant only.
+
+- An agent can always read: Palm's status, the runner and game version, the mod list in Discover, a mod's versions and description, the check Palm shows before an install, your installed mods, available updates, and the last install problems with the end of the log.
+- It can install, update, switch and uninstall mods only after you turn on "AI agents may change mods". That switch is off by default.
+- Its changes take the same path as your clicks: the same checks, Defender scan, backups and undo. It cannot install past a conflict or a mod that unlocks GTA+, and nothing changes while the game runs. A mod whose site lets only people download it needs you to download the file; the agent then installs that file.
+- The window and an agent never change mods at the same moment: the second one is told "Palm is busy changing mods" and can try again a moment later.
+
+Scripts get the same tools with JSON output: `palm.exe --json` lists them, `palm.exe --json search_mods query=trainer` runs one.
+
+When an install runs into a problem, "Ask an AI" prepares a request with what you tried, the mod, the check's findings, your runner, game version, installed mods and the last log lines, for you to copy into any assistant. Palm sends it nowhere.
+
 ## Limits
 
 - Runners and launchers are not listed, because they are not mods. VIper mods are not supported: they are only released through VIper's own launcher.
@@ -96,7 +127,7 @@ Listings and pictures are stored, so Palm still shows them offline.
 - Palm compares hotkeys only when mods name them in a settings file. Keys fixed inside a mod's code, and two mods changing the same thing while the game runs, cannot be seen beforehand.
 - After your game changes version, Palm marks mods last used with the old one until you update them or confirm they still work.
 - Warnings read from a mod's description can be wrong, so wording alone never blocks an install.
-- GitHub allows 60 anonymous requests an hour. After that, Palm shows stored data and says when it can ask again.
+- GitHub allows 60 anonymous requests an hour. After that, Palm shows stored data and says when it can ask again. Signing in to GitHub raises the limit to 5,000.
 - Palm asks Microsoft Defender to check every download before opening it, and refuses what Defender flags. A clean result is no proof of safety. Mods run as programs with your account's access, so install only from authors you trust.
 
 ## For developers
@@ -106,6 +137,8 @@ Rust and Tauri 2 do all file work. React and TypeScript draw the interface.
 ```
 src-tauri/src/
   app.rs         commands, settings, start-up, log
+  agent.rs       palm --mcp and --json, for AI agents and scripts
+  signin.rs      optional GitHub sign-in, token in the Credential Manager
   detect.rs      finds Vodka, Shadder and the game
   runner.rs      reads a Vodka or Shadder folder; on/off switches
   transfer.rs    copies tracked mods from one runner to the other
@@ -120,6 +153,9 @@ src-tauri/src/
   keys.rs        reads hotkeys from settings files
   policy.rs      what Palm declines to list or install
   library.rs     install, update, uninstall, switch, undo, records
+  foundation.rs  VISE and ViceHook as packages, with the mods that need them
+  known.rs       recognises files put there by hand; sources/known_files.json
+  places.rs      the standing check: one place per file, one loader per file
   txn.rs         journal, backups, crash recovery
   play.rs        finds and starts the launcher
   sets.rs        mod sets, all mods off and back on

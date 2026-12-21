@@ -44,6 +44,15 @@ pub struct Record {
     /// Was already in the folder; Palm only started keeping track of it.
     pub adopted: bool,
     pub report: Option<Report>,
+    /// The user keeps this version: "Update all" leaves it out and an update asks first.
+    #[serde(default)]
+    pub keep: bool,
+    /// Palm found its files changed since install, such as a translation or the user's own build.
+    #[serde(default)]
+    pub self_built: bool,
+    /// Another repository updates come from, such as a fork.
+    #[serde(default)]
+    pub update_from: Option<ModInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -134,6 +143,34 @@ impl Record {
     pub fn owns(&self, path: &Path) -> bool {
         let k = key(path);
         self.files.iter().any(|f| key(&f.path) == k || f.parked().iter().any(|p| key(p) == k))
+    }
+    /// Files that differ from what Palm installed. Settings files and game archives change for other reasons.
+    pub fn changed(&self) -> Vec<PathBuf> {
+        self.files
+            .iter()
+            .filter(|f| !f.game && !is_settings(&f.path))
+            .filter_map(|f| f.locate().map(|(at, _)| (at, f)))
+            .filter(|(at, f)| fsx::sha256_file(at).is_ok_and(|h| h != f.sha256))
+            .map(|(at, _)| at)
+            .collect()
+    }
+    /// A mod no source lists: put there by hand or installed from a file on this PC.
+    pub fn is_own(&self) -> bool {
+        self.info.source == "file"
+    }
+    /// Where updates come from: the chosen repository, else the mod's own listing.
+    pub fn source(&self) -> ModInfo {
+        match &self.update_from {
+            Some(f) => ModInfo {
+                source: f.source.clone(),
+                forge: f.forge.clone(),
+                repo: f.repo.clone(),
+                repo_url: f.repo_url.clone(),
+                page: f.page.clone(),
+                ..self.info.clone()
+            },
+            None => self.info.clone(),
+        }
     }
 }
 
@@ -339,10 +376,16 @@ impl Library {
         dirs.extend(old.iter().flat_map(|o| o.dirs.clone()));
         let change = new_id();
         let label = format!("{} {}", if old.is_some() { "Update" } else { "Install" }, job.info.name);
+        let mut info = job.info.clone();
+        // Fetched from the chosen repository, but still the same mod with its own listing.
+        if let Some(o) = old.as_ref().filter(|o| o.update_from.is_some()) {
+            (info.source, info.forge, info.repo, info.repo_url, info.page) =
+                (o.info.source.clone(), o.info.forge.clone(), o.info.repo.clone(), o.info.repo_url.clone(), o.info.page.clone());
+        }
         let mut record = Record {
             id: old.as_ref().map_or_else(|| change.clone(), |o| o.id.clone()),
             change: change.clone(),
-            info: job.info.clone(),
+            info,
             version: job.version,
             asset: job.asset,
             runner_dir: r.dir.clone(),
@@ -357,6 +400,10 @@ impl Library {
             seen_build: job.game_build,
             adopted: false,
             report: Some(job.report),
+            // A choice the user made stays; one Palm made because files had changed is settled by the update.
+            keep: old.as_ref().is_some_and(|o| o.keep && !o.self_built),
+            self_built: false,
+            update_from: old.as_ref().and_then(|o| o.update_from.clone()),
         };
         self.store.run(&change, &label, changes, progress, |steps| {
             for s in steps {
@@ -468,10 +515,26 @@ impl Library {
         Ok(())
     }
 
-    /// Start tracking a file that was already in a mod folder.
-    pub fn adopt(&self, r: &Runner, found: &FoundMod, info: ModInfo) -> Result<Record> {
+    /// Start tracking files that were already in the mod folders, as one mod. `version` is known when
+    /// their checksums match a release; `keep` is set for a changed or self-built copy.
+    pub fn adopt(&self, r: &Runner, found: &[FoundMod], info: ModInfo, version: Option<String>, keep: bool) -> Result<Record> {
+        ensure!(!found.is_empty(), "Choose a file first");
+        let files = found
+            .iter()
+            .map(|f| Ok(RecFile { path: runner::toggled_path(&f.path, f.slot, true)?, sha256: fsx::sha256_file(&f.path)?, slot: Some(f.slot), backup: None, game: false }))
+            .collect::<Result<Vec<_>>>()?;
+        let needs = if found.iter().all(|f| f.slot == Slot::Native) { vec![] } else { vec!["vise".into()] };
+        self.adopt_files(r, files, found[0].name.clone(), info, version, keep, None, needs)
+    }
+
+    /// Files that were already there become a record. `framework` marks VISE or ViceHook itself.
+    #[allow(clippy::too_many_arguments)]
+    pub fn adopt_files(&self, r: &Runner, files: Vec<RecFile>, asset: String, info: ModInfo, version: Option<String>, keep: bool, framework: Option<String>, needs: Vec<String>) -> Result<Record> {
         let mut records = self.load()?;
-        ensure!(!records.iter().any(|x| x.owns(&found.path)), "Palm already tracks this file");
+        ensure!(!files.is_empty(), "Choose a file first");
+        for f in &files {
+            ensure!(!records.iter().any(|x| x.owns(&f.path)), "Palm already tracks {}", f.path.display());
+        }
         ensure!(
             !records.iter().any(|x| x.info.uid == info.uid && x.runner_dir == r.dir),
             "{} is already in your installed list",
@@ -482,30 +545,116 @@ impl Library {
             change: id.clone(),
             id,
             info,
-            version: None,
-            asset: found.name.clone(),
+            version,
+            asset,
             runner_dir: r.dir.clone(),
             installed_at: now(),
             updated_at: now(),
-            files: vec![RecFile {
-                path: runner::toggled_path(&found.path, found.slot, true)?,
-                sha256: fsx::sha256_file(&found.path)?,
-                slot: Some(found.slot),
-                backup: None,
-                game: false,
-            }],
+            files,
             dirs: vec![],
-            framework: None,
+            framework,
             manifest_id: None,
-            needs: if found.slot == Slot::Native { vec![] } else { vec!["vise".into()] },
+            needs,
             builds: None,
             seen_build: None,
             adopted: true,
             report: None,
+            keep,
+            self_built: keep,
+            update_from: None,
         };
         records.push(rec.clone());
         self.save(&records)?;
         Ok(rec)
+    }
+
+    /// Change one record and save it.
+    fn edit(&self, id: &str, f: impl FnOnce(&mut Record) -> Result<()>) -> Result<Record> {
+        let mut records = self.load()?;
+        let rec = records.iter_mut().find(|r| r.id == id).context("This mod is no longer installed")?;
+        f(rec)?;
+        let out = rec.clone();
+        self.save(&records)?;
+        Ok(out)
+    }
+
+    /// "Keep this version". Turning it off also forgets that Palm found the files changed.
+    pub fn set_keep(&self, id: &str, keep: bool) -> Result<Record> {
+        self.edit(id, |r| {
+            r.keep = keep;
+            r.self_built &= keep;
+            Ok(())
+        })
+    }
+
+    /// Take updates from another repository, or from the mod's own listing again.
+    pub fn set_source(&self, id: &str, from: Option<ModInfo>) -> Result<Record> {
+        self.edit(id, |r| {
+            r.update_from = from;
+            Ok(())
+        })
+    }
+
+    /// Give an own mod, one Palm did not get from a source, a name of the user's choice.
+    pub fn rename(&self, id: &str, name: &str) -> Result<Record> {
+        let name = name.trim();
+        ensure!(!name.is_empty() && name.chars().count() <= 80, "Give it a name of up to 80 letters");
+        self.edit(id, |r| {
+            ensure!(r.is_own(), "Only your own mods can be renamed. This one keeps the name from its source.");
+            r.info.name = name.into();
+            Ok(())
+        })
+    }
+
+    /// Put the files of other own mods into this one, so several files become one mod.
+    pub fn merge(&self, into: &str, from: &[String]) -> Result<Record> {
+        let mut records = self.load()?;
+        let target = records.iter().position(|r| r.id == into).context("This mod is no longer installed")?;
+        ensure!(records[target].is_own(), "Only your own mods can take in other files");
+        let dir = records[target].runner_dir.clone();
+        let mut taken = vec![];
+        for id in from.iter().filter(|id| *id != into) {
+            let r = records.iter().find(|r| &r.id == id).context("That mod is no longer installed")?;
+            ensure!(r.is_own() && runner::same_path(&r.runner_dir, &dir), "{} is not one of your own mods in this runner", r.info.name);
+            taken.push(r.clone());
+        }
+        ensure!(!taken.is_empty(), "Choose another of your own mods to add");
+        records.retain(|r| !taken.iter().any(|t| t.id == r.id));
+        let rec = records.iter_mut().find(|r| r.id == into).expect("still there");
+        for t in taken {
+            rec.files.extend(t.files);
+            for d in t.dirs {
+                if !rec.dirs.contains(&d) {
+                    rec.dirs.push(d);
+                }
+            }
+            for n in t.needs {
+                if !rec.needs.contains(&n) {
+                    rec.needs.push(n);
+                }
+            }
+        }
+        rec.updated_at = now();
+        let out = rec.clone();
+        self.save(&records)?;
+        Ok(out)
+    }
+
+    /// Mods whose files changed since install are kept from now on, so no update replaces them unasked.
+    /// Returns their names.
+    pub fn note_changes(&self) -> Result<Vec<String>> {
+        let mut records = self.load()?;
+        let mut names = vec![];
+        for r in records.iter_mut().filter(|r| !r.self_built) {
+            if !r.changed().is_empty() {
+                (r.keep, r.self_built) = (true, true);
+                names.push(r.info.name.clone());
+            }
+        }
+        if !names.is_empty() {
+            self.save(&records)?;
+        }
+        Ok(names)
     }
 
     /// Note the game version mods are used with: for these mods, or for all that have none yet.
@@ -766,11 +915,60 @@ mod tests {
         let r = f.runner();
         let found = runner::scan(&r).into_iter().find(|m| m.name == "radio.asi").unwrap();
         let info = ModInfo { uid: "local:radio.asi".into(), name: "radio".into(), ..Default::default() };
-        let rec = f.lib.adopt(&r, &found, info).unwrap();
+        let rec = f.lib.adopt(&r, &[found], info, None, false).unwrap();
         f.lib.uninstall(&rec.id, false, &|_, _, _| {}).unwrap();
         assert!(!f.p("mods/radio.asi").exists());
         let set = f.lib.store.sets().remove(0);
         assert_eq!(fs::read_to_string(&set.files[0].copy).unwrap(), "MZ radio");
+    }
+
+    #[test]
+    fn several_files_by_hand_become_one_mod_kept_at_its_version_when_changed() {
+        let f = Fx::new();
+        fs::write(f.p("scripts/c.luau"), "x").unwrap();
+        fs::write(f.p("scripts/c_import.luau"), "y").unwrap();
+        let r = f.runner();
+        let found: Vec<FoundMod> = runner::scan(&r).into_iter().filter(|m| m.name.starts_with("c")).collect();
+        let info = ModInfo { uid: "github:a/c".into(), name: "C".into(), ..Default::default() };
+        let rec = f.lib.adopt(&r, &found, info.clone(), None, true).unwrap();
+        assert_eq!((rec.files.len(), rec.keep, rec.self_built, rec.needs.as_slice()), (2, true, true, ["vise".to_string()].as_slice()));
+        assert!(f.lib.adopt(&r, &found, info, None, false).is_err(), "already managed");
+    }
+
+    #[test]
+    fn a_loader_put_there_by_hand_becomes_a_record_with_its_own_files() {
+        let f = Fx::new();
+        fs::write(f.p("mods/ViceHook.dll"), "MZ hook").unwrap();
+        let r = f.runner();
+        let path = f.p("mods/ViceHook.dll");
+        let files = vec![RecFile { sha256: fsx::sha256_file(&path).unwrap(), path, slot: Some(Slot::Native), backup: None, game: false }];
+        let info = ModInfo { uid: "github:0x000null/vicehook".into(), name: "ViceHook".into(), ..Default::default() };
+        let rec = f.lib.adopt_files(&r, files.clone(), "ViceHook".into(), info.clone(), Some("0.19.0".into()), false, Some("vicehook".into()), vec![]).unwrap();
+        assert_eq!((rec.framework.as_deref(), rec.version.as_deref(), rec.adopted, rec.keep), (Some("vicehook"), Some("0.19.0"), true, false));
+        assert_eq!(fs::read_to_string(f.p("mods/ViceHook.dll")).unwrap(), "MZ hook", "no file is changed");
+        assert!(f.lib.adopt_files(&r, files, "ViceHook".into(), info, None, false, None, vec![]).is_err(), "already managed");
+    }
+
+    #[test]
+    fn own_mods_can_be_renamed_and_merged_into_one() {
+        let mut f = Fx::new();
+        fs::write(f.p("mods/a.asi"), "MZ a").unwrap();
+        fs::write(f.p("plugins/b.asi"), "MZ b").unwrap();
+        let r = f.runner();
+        let own = |n: &str| ModInfo { uid: format!("file:{n}"), source: "file".into(), name: n.into(), ..Default::default() };
+        let found = runner::scan(&r);
+        let pick = |n: &str| found.iter().find(|m| m.name == n).unwrap().clone();
+        let a = f.lib.adopt(&r, &[pick("a.asi")], own("a"), None, false).unwrap();
+        let b = f.lib.adopt(&r, &[pick("b.asi")], own("b"), None, false).unwrap();
+        assert_eq!(f.lib.rename(&a.id, "  My radio ").unwrap().info.name, "My radio");
+        assert!(f.lib.rename(&a.id, " ").is_err());
+        let m = f.lib.merge(&a.id, &[b.id.clone()]).unwrap();
+        assert_eq!((m.files.len(), m.needs.as_slice()), (2, ["vise".to_string()].as_slice()));
+        assert_eq!(f.lib.load().unwrap().len(), 1);
+        f.lib.set_enabled(&a.id, false).unwrap();
+        assert_eq!(f.lib.load().unwrap()[0].state(), State::Off);
+        let listed = f.install("listed", &[("mods/l.asi", "MZ")]).unwrap();
+        assert!(f.lib.rename(&listed.id, "x").is_err() && f.lib.merge(&a.id, &[listed.id]).is_err());
     }
 
     #[test]
@@ -836,6 +1034,36 @@ mod tests {
         fs::remove_file(c.files[0].backup.as_ref().unwrap()).unwrap();
         f.lib.uninstall(&c.id, true, &|_, _, _| {}).unwrap();
         assert_eq!(now(), "mod 5");
+    }
+
+    #[test]
+    fn a_changed_mod_is_kept_until_an_update_settles_it() {
+        let mut f = Fx::new();
+        let a = f.install("a", &[("mods/a.asi", "MZ1"), ("mods/a.ini", "d")]).unwrap();
+        fs::write(f.p("mods/a.ini"), "my settings").unwrap();
+        assert!(f.lib.note_changes().unwrap().is_empty(), "settings files are the user's anyway");
+        fs::write(f.p("mods/a.asi"), "MZ my own build").unwrap();
+        assert_eq!(f.lib.note_changes().unwrap(), ["a"]);
+        let r = &f.lib.load().unwrap()[0];
+        assert!(r.keep && r.self_built && r.changed() == [f.p("mods/a.asi")]);
+        let fork = ModInfo { source: "link".into(), forge: "github".into(), repo: "me/a".into(), ..Default::default() };
+        f.lib.set_source(&a.id, Some(fork)).unwrap();
+        let b = f.install("a", &[("mods/a.asi", "MZ2"), ("mods/a.ini", "d2")]).unwrap();
+        assert!(!b.keep && !b.self_built && b.changed().is_empty());
+        assert_eq!((b.update_from.as_ref().unwrap().repo.as_str(), b.source().repo.as_str(), b.info.repo.as_str()), ("me/a", "me/a", ""));
+        // A choice the user made outlives the update.
+        f.lib.set_keep(&a.id, true).unwrap();
+        assert!(f.install("a", &[("mods/a.asi", "MZ3")]).unwrap().keep);
+        assert!(!f.lib.set_keep(&a.id, false).unwrap().keep);
+    }
+
+    #[test]
+    fn records_from_an_earlier_palm_still_load() {
+        let old = r#"[{"id":"1","change":"1","info":{"uid":"a"},"version":"v1","asset":"a.zip","runnerDir":"C:\\r","installedAt":"","updatedAt":"",
+            "files":[{"path":"C:\\r\\mods\\a.asi","sha256":"x","slot":"native","backup":null}],"dirs":[],"framework":null,"manifestId":null,
+            "needs":[],"builds":null,"seenBuild":null,"adopted":false,"report":null}]"#;
+        let r: Vec<Record> = serde_json::from_str(old).unwrap();
+        assert!(!r[0].keep && !r[0].self_built && r[0].update_from.is_none());
     }
 
     #[test]

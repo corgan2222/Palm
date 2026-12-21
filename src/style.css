@@ -112,6 +112,8 @@ small.bad-text {
 }
 .path {
   overflow-wrap: anywhere;
+  /* Barlow joins "--" into a dash, which would misprint a command such as "palm.exe --mcp". */
+  font-variant-ligatures: no-common-ligatures;
 }
 :focus-visible {
   outline: 2px solid var(--accent);
@@ -1172,6 +1174,15 @@ h2 + .mods {
 .more > * + * {
   margin-top: 12px;
 }
+.keep {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
+}
+.keep p {
+  margin: 0;
+}
 .set {
   display: flex;
   flex-wrap: wrap;
@@ -1189,6 +1200,13 @@ h2 + .mods {
 }
 .set > div:first-child > * {
   display: block;
+}
+/* A code to type or copy elsewhere, such as GitHub's sign-in code. */
+kbd.code {
+  padding: 4px 10px;
+  color: var(--text);
+  font: 600 18px/24px "Barlow Condensed";
+  letter-spacing: 0.12em;
 }
 
 /* Dialogs, messages, first run */
@@ -1268,6 +1286,15 @@ dialog .body > * + * {
   font-size: 12.5px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+/* Text to copy into another program, such as an MCP client's settings. */
+.log.snippet {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  max-height: 260px;
+  overflow: auto;
 }
 .toasts {
   position: fixed;
@@ -1417,7 +1444,19 @@ dialog .body > * + * {
   background: #0d0b15;
 }
 .fav[aria-pressed="true"],
-.card .fav[aria-pressed="true"] {
+.card .fav[aria-pressed="true"],
+.lists[aria-pressed="true"] {
+  color: var(--accent);
+}
+.card .lists {
+  position: absolute;
+  top: 10px;
+  right: 52px;
+  z-index: 1;
+  background: #0d0b15b8;
+  color: var(--text);
+}
+.card .lists[aria-pressed="true"] {
   color: var(--accent);
 }
 .lead .row {
@@ -2060,7 +2099,8 @@ body {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-areas:
     "runner mods updates"
-    "settings settings go";
+    "settings settings go"
+    "sources sources sources";
   gap: 14px;
 }
 .controls > .panel {
@@ -2202,7 +2242,8 @@ body {
     grid-template-areas:
       "runner mods"
       "updates go"
-      "settings settings";
+      "settings settings"
+      "sources sources";
   }
 }
 /* The startup notice about game files */
@@ -2736,4 +2777,235 @@ nav.rail > .rail-play:not(:disabled):hover {
   .mrow .art {
     width: 96px;
   }
+}.faq details {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.faq summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.faq p {
+  margin: 8px 0 0;
+  max-width: 75ch;
+}
+.src {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--soft, #a9a3b8);
+  font-size: 12px;
+}
+.src > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.details .step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.details .step .push {
+  flex: 1;
+}
+
+/* A repair: something Palm found and can take into its care. */
+.btn.fix {
+  background: color-mix(in srgb, var(--green) 14%, transparent);
+  border-color: color-mix(in srgb, var(--green) 45%, transparent);
+  color: var(--green);
+}
+.btn.fix:not(:disabled):hover {
+  background: color-mix(in srgb, var(--green) 24%, transparent);
+}
+.mod.has-update {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 10px;
+  padding: 1px 9px;
+  border-radius: 99px;
+  background: var(--accent);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  vertical-align: 2px;
+}
+.card .top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+}
+.card .src {
+  position: relative;
+  z-index: 1;
+  flex: none;
+}
+.mark {
+  --c: var(--soft);
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+  border-radius: 5px;
+  color: var(--c);
+  font: 700 10.5px/16px Barlow, sans-serif;
+  letter-spacing: 0.04em;
+}
+.mark[data-src="portwatch"] {
+  --c: #6fc3ff;
+}
+.mark[data-src="github"] {
+  --c: #d7d2e6;
+}
+.mark[data-src="gta6mods"] {
+  --c: #ffb45e;
+}
+.mark[data-src="gta6modsfr"] {
+  --c: #62d79f;
+}
+.new.seen {
+  background: #0009;
+  color: var(--text);
+}
+.ctl-sources {
+  grid-area: sources;
+}
+.sites {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+.sites button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: none;
+  text-align: left;
+  color: var(--text);
+}
+.sites button:hover {
+  border-color: var(--line-hi);
+}
+.sites button.off {
+  opacity: 0.55;
+}
+.sites button > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.sites button b,
+.sites button small {
+  display: block;
+}
+.sites button > svg {
+  color: var(--soft);
+}
+
+.loaders {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.loaders > li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.loaders > li > svg {
+  flex: none;
+  color: var(--soft);
+}
+.loaders > li > svg.ok {
+  color: var(--green);
+}
+.loaders .who b small {
+  display: inline;
+  margin-left: 6px;
+  font-weight: 400;
+}
+.safe {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.safe svg {
+  flex: none;
+}
+
+nav > .mine-btn.waiting {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+}
+nav > .mine-btn i {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+button.pill {
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+}
+button.pill:not(:disabled):hover {
+  filter: brightness(1.12);
+}
+.menus {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0 14px 12px;
+  list-style: none;
+}
+.loaders .menus {
+  padding: 10px 0 0 32px;
+}
+.menus li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  font-size: 14px;
+  color: var(--soft);
+}
+.menus li > span {
+  flex: 1;
+}
+.menus li b {
+  color: var(--text);
+}
+.menus li.dim b {
+  color: var(--soft);
+}
+.loaders > li {
+  display: block;
+}
+.loaders > li > .row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.loaders > li > .row > svg {
+  flex: none;
+  color: var(--soft);
+}
+.loaders > li > .row > svg.ok {
+  color: var(--green);
+}
+.warn-text {
+  color: var(--yellow);
 }

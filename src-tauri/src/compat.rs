@@ -240,7 +240,7 @@ pub fn before_download(info: &ModInfo, env: &Env) -> Report {
     }
     unreviewed(info, &mut out);
     vodka_finding(info, env.runner, &mut out);
-    rivals(info, env, &mut out);
+    rivals(info, env, false, &mut out);
     out.close()
 }
 
@@ -265,20 +265,37 @@ fn unreviewed(info: &ModInfo, out: &mut Report) {
 }
 
 /// Two trainers at once is the most common clash, and needs no file overlap.
-fn rivals(info: &ModInfo, env: &Env, out: &mut Report) {
+/// `installing`: asked before an install. An update then changes nothing, so it is not asked again.
+fn rivals(info: &ModInfo, env: &Env, installing: bool, out: &mut Report) {
     if info.category != "menus" {
         return;
     }
-    let others: Vec<String> = env
+    // An update changes nothing about which menus share the game: both were there before.
+    if installing && env.records.iter().any(|r| r.info.uid == info.uid && env.runner.is_none_or(|x| crate::runner::same_path(&x.dir, &r.runner_dir))) {
+        return;
+    }
+    // A loader is no menu. The menu it brings is named below, by its own file.
+    let mut others: Vec<String> = env
         .active(&info.uid)
-        .filter(|r| r.info.category == "menus")
+        .filter(|r| r.info.category == "menus" && r.framework.is_none())
         .map(|r| r.info.name.clone())
         .collect();
+    let own = crate::foundation::info(&info.uid).map(|m| m.name);
+    let menus: Vec<crate::foundation::Menu> = env
+        .runner
+        .map(crate::foundation::active_menus)
+        .unwrap_or_default()
+        .into_iter()
+        // Not the menu of the loader that is being installed.
+        .filter(|m| !(own.as_deref() == Some("ViceHook") && m.name == "ViceMenu") && !(own.as_deref() == Some("VISE") && m.name == "VISE Menu"))
+        .collect();
+    others.extend(menus.iter().map(|m| format!("{} ({})", m.name, m.key)));
     if !others.is_empty() {
         let f = out.add(Level::Warn, Basis::Checked, "You already have a mod menu", "Mod menus often share hotkeys and change the same game values.");
+        f.files = menus.iter().filter_map(|m| m.file.as_ref()).map(|p| p.display().to_string()).collect();
         f.mods = others;
         f.risk("Keys may open both menus, and one can undo the other's settings.")
-            .advice("Switch the other menu off first, or give them different keys.");
+            .advice("Keep both, or switch the other menu off below. You can switch it back on in Your mods.");
     }
 }
 
@@ -366,12 +383,13 @@ pub fn full(c: &Candidate, env: &Env) -> Report {
     }
     unreviewed(c.info, &mut out);
     files_overlap(c, r, env, &mut out);
+    kept(c, r, env, &mut out);
     libraries(plan, &mut out);
     frameworks(c, r, &mut out);
     builds(plan, env, &mut out);
     declared(plan, env, &mut out);
     vodka_finding(c.info, Some(r), &mut out);
-    rivals(c.info, env, &mut out);
+    rivals(c.info, env, true, &mut out);
     // An update keeps the settings already there, so those are the ones that count.
     let settings: Vec<PathBuf> = plan
         .files
@@ -393,7 +411,8 @@ pub fn full(c: &Candidate, env: &Env) -> Report {
         out.add(Level::Warn, Basis::Checked, "Vodka setup needs a look", w.clone());
     }
     let helpers = plan.programs.clone();
-    if !helpers.is_empty() && !plan.files.is_empty() {
+    // A loader's own release may pack tools for mod authors. The loader works without them.
+    if !helpers.is_empty() && !plan.files.is_empty() && plan.framework.is_none() {
         let f = out.add(Level::Warn, Basis::Checked, format!("Needs {}, which Palm does not install", helpers.join(", ")), "Palm installs only the game-side files. This mod also has its own program that has to run for it to work.");
         f.files = helpers;
         f.fix = Some("program".into());
@@ -443,7 +462,7 @@ fn files_overlap(c: &Candidate, r: &Runner, env: &Env, out: &mut Report) {
         env.records.iter().filter(|o| !(o.info.uid == c.info.uid && o.runner_dir == r.dir)).collect();
     let mine = env.records.iter().find(|o| o.info.uid == c.info.uid && o.runner_dir == r.dir);
     let before = out.findings.len();
-    let (mut owned, mut owners, mut differ, mut vital) = (vec![], vec![], vec![], vec![]);
+    let (mut owned, mut owners, mut differ, mut vital, mut older) = (vec![], vec![], vec![], vec![], vec![]);
     for (f, path) in c.plan.files.iter().zip(c.targets) {
         if let Some(o) = others.iter().find(|o| o.owns(path)) {
             owned.push(f.rel.clone());
@@ -462,6 +481,9 @@ fn files_overlap(c: &Candidate, r: &Runner, env: &Env, out: &mut Report) {
         let loader = c.plan.framework.is_some();
         if !loader && path.parent() == Some(r.dir.as_path()) {
             vital.push(f.rel.clone());
+        } else if !same && loader {
+            // A loader's release over files nobody recorded is that loader's older version, put there by hand.
+            older.push(f.rel.clone());
         } else if !same {
             differ.push(f.rel.clone());
         }
@@ -477,6 +499,10 @@ fn files_overlap(c: &Candidate, r: &Runner, env: &Env, out: &mut Report) {
         let f = out.add(Level::Block, Basis::Checked, "Would replace part of Vodka", "These files belong to the runner itself.");
         f.files = vital;
         f.risk("Vodka might stop starting.").advice("Look for a version of this mod made for Vodka.");
+    }
+    if !older.is_empty() {
+        let f = out.add(Level::Pass, Basis::Checked, "Replaces the older version", "These files belong to the version that is already there. Palm backs them up first and puts them back when you uninstall.");
+        f.files = older;
     }
     if !differ.is_empty() {
         let f = out.add(Level::Warn, Basis::Checked, "Replaces files already there", "Palm did not install these files, so it does not know what put them there.");
@@ -511,6 +537,21 @@ fn files_overlap(c: &Candidate, r: &Runner, env: &Env, out: &mut Report) {
     }
     if !c.plan.files.is_empty() && out.findings.len() == before {
         out.add(Level::Pass, Basis::Checked, "No file conflicts", format!("None of its {} files clash with what is in your mod folders.", c.plan.files.len()));
+    }
+}
+
+/// An update never replaces the user's own version unasked: changed files, or "Keep this version".
+fn kept(c: &Candidate, r: &Runner, env: &Env, out: &mut Report) {
+    let Some(mine) = env.records.iter().find(|o| o.info.uid == c.info.uid && crate::runner::same_path(&o.runner_dir, &r.dir)) else { return };
+    let changed = mine.changed();
+    if !changed.is_empty() {
+        let f = out.add(Level::Warn, Basis::Checked, "Replaces your changed files", "These files differ from the version Palm installed, for example a translation or your own build.");
+        f.files = changed.iter().map(|p| p.display().to_string()).collect();
+        f.risk("The update puts the files from the source in their place.")
+            .advice("Palm backs them up first, so Settings, Backups can undo the update. To keep your version, cancel.");
+    } else if mine.keep {
+        out.add(Level::Warn, Basis::Checked, "You keep this version", "This mod is set to Keep this version, so Palm asks before it updates.")
+            .advice("Go on to update it anyway, or cancel to keep the version you have.");
     }
 }
 
@@ -583,15 +624,14 @@ fn frameworks(c: &Candidate, r: &Runner, out: &mut Report) {
             out.add(Level::Pass, Basis::Checked, "ViceHook found through VISE", "VISE includes its own ViceHook. A mod written for a newer ViceHook may still need the original.");
         } else if own != Some("vicehook") {
             let f = out.add(Level::Block, Basis::Checked, "Needs ViceHook", "Its library links to ViceHook.dll, which is not installed.");
-            f.fix = Some("vise".into());
-            f.risk("Windows will refuse to load the mod.").advice("Install VISE, which includes ViceHook, or install ViceHook itself.");
+            f.fix = Some("vicehook".into());
+            f.risk("Windows will refuse to load the mod.").advice("Install ViceHook first. VISE also includes it.");
         }
     }
     if !brings.is_empty() && r.vise.as_ref().is_some_and(|v| v.enabled && v.has_vicehook) {
-        let f = out.add(Level::Warn, Basis::Checked, "VISE already provides ViceHook", "This download brings its own copy, so two script hooks would be active at once.");
+        // VISE checks for a ViceHook that is already loaded and then skips its own bridge, so both can stay.
+        let f = out.add(Level::Pass, Basis::Checked, "Runs side by side with VISE", "This download brings ViceHook. VISE notices it and leaves its own ViceHook bridge out.");
         f.files = brings;
-        f.risk("Mods could attach to the wrong one, or the game could crash.")
-            .advice("If the game misbehaves, turn VISE off on the Installed page or uninstall this mod.");
     }
     if n.scripthook {
         if r.vise.is_some() {
@@ -743,7 +783,7 @@ pub fn health(rec: &Record, env: &Env) -> Report {
         f.advice("Switch the copy you do not want off on the Installed page.");
     }
     if rec.state() != State::Off {
-        rivals(&rec.info, env, &mut out);
+        rivals(&rec.info, env, false, &mut out);
         hotkeys(env.keys().get(&rec.id).map_or(&[], Vec::as_slice), &rec.info, env, &mut out);
     }
     game_moved(rec, env, &mut out);
@@ -870,6 +910,14 @@ mod tests {
     }
 
     #[test]
+    fn a_loaders_update_over_its_hand_installed_version_is_no_conflict() {
+        let old = |d: &Path| fs::write(d.join("mods/ViceHook.dll"), "MZ 0.19").unwrap();
+        let r = check(old, &[("bin/ViceHook.dll", "MZ 0.24"), ("bin/ViceMenu.asi", "MZ")], None, ModInfo::default());
+        assert!(!has(&r, Level::Warn, "Replaces files already there"), "{:#?}", r.findings.iter().map(|f| &f.title).collect::<Vec<_>>());
+        assert!(has(&r, Level::Pass, "Replaces the older version"));
+    }
+
+    #[test]
     fn same_library_in_two_loaders_is_flagged() {
         let r = check(|d| fs::write(d.join("plugins/a.asi"), "MZ").unwrap(), &[("mods/a.asi", "MZ")], None, ModInfo::default());
         assert!(has(&r, Level::Warn, "load twice"));
@@ -926,6 +974,28 @@ mod tests {
         assert!(on.findings.iter().any(|f| f.detail.contains("two: F5")));
         fs::rename(dir.join("mods/two.asi"), dir.join("mods/two.asi.disabled")).unwrap();
         assert_eq!(look().verdict, Verdict::Green, "{:#?}", look().findings);
+    }
+
+    #[test]
+    fn an_update_asks_before_replacing_the_users_own_version() {
+        let (t, exe) = fixture();
+        let r = runner::inspect(&exe, None, None).unwrap();
+        let mut recs = two(exe.parent().unwrap(), &r, "", "");
+        let stage = t.path().join("s");
+        fs::create_dir_all(stage.join("mods")).unwrap();
+        fs::write(stage.join("mods/one.asi"), "MZ new").unwrap();
+        let plan = plan::build(&stage, &r, None, Place::Auto).unwrap();
+        let targets = library::targets(&r, &plan, None).unwrap();
+        let info = recs[0].info.clone();
+        let run = |recs: &[Record]| {
+            full(&Candidate { info: &info, plan: &plan, stage: &stage, targets: &targets, integrity: Integrity::Verified }, &Env::new(Some(&r), None, recs, &[]))
+        };
+        assert!(has(&run(&recs), Level::Warn, "Replaces your changed files"));
+        recs[0].files[0].sha256 = fsx::sha256_file(&recs[0].files[0].path).unwrap();
+        let same = run(&recs);
+        assert!(!has(&same, Level::Warn, "Replaces your changed") && !has(&same, Level::Warn, "You keep this version"));
+        recs[0].keep = true;
+        assert!(has(&run(&recs), Level::Warn, "You keep this version"));
     }
 
     #[test]

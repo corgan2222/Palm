@@ -4,6 +4,7 @@ import { api, pickFolder, pickRunner, type Candidate } from "../api";
 import { Button, useStore } from "../ui";
 import logo from "../logo.svg";
 import { t } from "../i18n";
+import { Loaders } from "./Loaders";
 
 function Pick({ title, text, value, found, searched, onPick, onBrowse }: {
   title: string;
@@ -44,6 +45,7 @@ export function Setup() {
   const [game, setGame] = useState(s.boot.settings.gameDir);
   const [found, setFound] = useState<{ games: Candidate[]; runners: Candidate[] } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState(1);
 
   const search = async () => {
     setBusy(true);
@@ -56,12 +58,39 @@ export function Setup() {
     });
     setBusy(false);
   };
-  const finish = async () => {
-    const ok = await s.attempt(async () =>
-      s.setBoot(await api.saveSettings({ ...s.boot.settings, runnerExe: runner, gameDir: game, onboarded: true })),
-    );
+  const save = async (onboarded: boolean) => {
+    const ok = await s.attempt(async () => s.setBoot(await api.saveSettings({ ...s.boot.settings, runnerExe: runner, gameDir: game, onboarded })));
     if (ok) await s.reload();
+    return ok;
   };
+  // With a runner chosen, its loaders come next; without one there is nothing to install them into.
+  const finish = async () => {
+    if (!runner) return void save(true);
+    if (await save(false)) setStep(2);
+  };
+
+  if (step === 2)
+    return (
+      <div className="setup">
+        <div className="intro">
+          <img src={logo} alt="" width={92} height={92} />
+          <h1>{t("Foundations")}</h1>
+          <p>{t("Most mods run on VISE or ViceHook. Palm shows what your runner already has and installs what is missing. You can skip this and do it later in Settings.")}</p>
+        </div>
+        <div className="steps">
+          <section className="panel">
+            <h2>{s.boot.runner ? t("Foundations in {name}", { name: s.boot.runner.name }) : t("Foundations")}</h2>
+            <Loaders />
+          </section>
+          <div className="row end">
+            <Button onClick={() => setStep(1)}>{t("Back")}</Button>
+            <Button kind="main" disabled={Object.keys(s.jobs).length > 0} onClick={() => void save(true)}>
+              {t("Start using Palm")}
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
 
   return (
     <div className="setup">
@@ -95,7 +124,7 @@ export function Setup() {
         <div className="row end">
           {!runner && <span className="soft">{t("You can browse mods without a Vodka folder, but not install them.")}</span>}
           <Button kind="main" onClick={finish}>
-            {runner ? t("Start using Palm") : t("Skip for now")}
+            {runner ? t("Next: foundations") : t("Skip for now")}
           </Button>
         </div>
       </div>

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Check, Compass, Cpu, Download, House, ScrollText, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
+import { ArrowUpCircle, Check, Compass, Cpu, Download, House, ScrollText, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
 import { api, MOD_FILES, pickLauncher, versionText, type Boot, type Catalogue, type Installed, type Item, type Updates } from "./api";
-import { useInstaller } from "./install";
+import { useInstaller, type Failed } from "./install";
 import { en, resolve, setLang, t, tn, tr } from "./i18n";
 import { play, setSounds } from "./sound";
-import { Button, Ctx, playLabel, type Page, type Store } from "./ui";
+import { Button, Ctx, playLabel, shownList, type Page, type Store } from "./ui";
 import logo from "./logo.svg";
 import { Home } from "./pages/Home";
 import { Discover } from "./pages/Discover";
@@ -20,6 +20,10 @@ import { Finder } from "./pages/Finder";
 import { Notes } from "./pages/Notes";
 import { Legal } from "./pages/Legal";
 import { Runners } from "./pages/Runners";
+import { AskAi, type AiCase } from "./pages/AskAi";
+
+/** A button on a toast. */
+type Action = { label: string; run: () => void };
 
 const NAV: [Page, string, typeof House][] = [
   ["home", en("Home"), House],
@@ -59,6 +63,9 @@ export function App() {
   const [boot, setBoot] = useState<Boot | null>(null);
   const [fatal, setFatal] = useState("");
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
+  // Read when a toast's button is pressed, long after the toast was made.
+  const catalogueRef = useRef(catalogue);
+  catalogueRef.current = catalogue;
   const [loading, setLoading] = useState(false);
   const [installed, setInstalled] = useState<Installed[]>([]);
   const [updates, setUpdates] = useState<Updates | null>(null);
@@ -67,12 +74,14 @@ export function App() {
   // The mods opened one from another, so Back goes to the one before.
   const [trail, setTrail] = useState<string[]>([]);
   const mod = trail.at(-1) ?? null;
+  // For each opened mod, the list it was opened from, so the arrows step through that list.
+  const near = useRef<(string[] | null)[]>([]);
   const [views, setViews] = useState<Store["views"]>({});
   const [finding, setFinding] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [starting, setStarting] = useState(false);
   const [tick, setTick] = useState(0);
-  const [toasts, setToasts] = useState<{ id: number; text: string; bad?: boolean; leaving?: boolean }[]>([]);
+  const [toasts, setToasts] = useState<{ id: number; text: string; bad?: boolean; leaving?: boolean; action?: Action }[]>([]);
   const [palmUpdate, setPalmUpdate] = useState<string | null>(null);
   const [notes, setNotes] = useState<"update" | "asked" | null>(null);
   const [legal, setLegal] = useState(false);
@@ -85,10 +94,10 @@ export function App() {
     setToasts((t) => t.map((x) => (x.id === id ? { ...x, leaving: true } : x)));
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 220);
   };
-  const toast = useCallback((text: string, bad?: boolean) => {
+  const toast = useCallback((text: string, bad?: boolean, action?: Action) => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t.slice(-2), { id, text, bad }]);
-    setTimeout(() => dismiss(id), bad ? 9000 : 4000);
+    setToasts((t) => [...t.slice(-2), { id, text, bad, action }]);
+    if (!action) setTimeout(() => dismiss(id), bad ? 9000 : 4000);
   }, []);
 
   const attempt = useCallback<Store["attempt"]>(
@@ -134,8 +143,21 @@ export function App() {
     },
     [toast, reload],
   );
-  const fail = useCallback((text: string) => toast(text, true), [toast]);
-  const { jobs, ask, install, onDownloads } = useInstaller(installedNow, fail);
+  const [ai, setAi] = useState<AiCase | null>(null);
+  // A failed install offers a ready request for an AI assistant, so its toast stays until dismissed.
+  const fail = useCallback(
+    (text: string, f: Failed) =>
+      toast(text, true, {
+        label: t("Ask an AI"),
+        run: () => {
+          const m = catalogueRef.current?.mods.find((x) => x.uid === f.uid);
+          setAi({ tried: t("I tried to install {name} with Palm.", { name: f.name }), mod: { name: f.name, version: f.tag ?? m?.version, source: m?.source, page: m?.page }, error: f.error });
+        },
+      }),
+    [toast],
+  );
+  const wantLoaders = useRef(false);
+  const { jobs, ask, install, onDownloads } = useInstaller(installedNow, fail, useCallback(() => wantLoaders.current, []));
 
   // A soft click for the buttons that matter, wherever they are.
   useEffect(() => {
@@ -227,27 +249,44 @@ export function App() {
   const live = useMemo(() => {
     if (!updates) return null;
     const bare = (v: string | null) => (v ?? "").replace(/^v/i, "");
-    const left = Object.entries(updates.updates).filter(([id, u]) => !installed.some((i) => i.record.id === id && bare(i.record.version) === bare(u.tag)));
-    return { ...updates, updates: Object.fromEntries(left) };
+    const left = Object.entries(updates.updates)
+      // A loader that was there by hand has a record once Palm manages it: its update moves to that record.
+      .map(([id, u]) => [installed.find((i) => `foundation:${i.record.framework}` === id)?.record.id ?? id, u] as const)
+      .filter(([id, u]) => !installed.some((i) => i.record.id === id && bare(i.record.version) === bare(u.tag)));
+    // A mod whose version the user keeps only shows its update as a hint, so nothing updates it in passing.
+    const kept = (id: string) => installed.find((i) => i.record.id === id)?.record.keep;
+    return { ...updates, updates: Object.fromEntries(left.filter(([id]) => !kept(id))), kept: Object.fromEntries(left.filter(([id]) => kept(id))) };
   }, [updates, installed]);
 
   const store = useMemo<Store | null>(
     () =>
       boot && {
         boot, setBoot, setPalmUpdate, catalogue, loading, refreshCatalogue, installed, updates: live, reload, tick, items, page, jobs, toast, attempt,
+        askAi: setAi,
         install: (t) => void install(t),
         checkUpdates: async () => {
           await attempt(async () => {
             const u = await api.checkUpdates();
             setUpdates(u);
-            const n = Object.keys(u.updates).length;
-            toast(u.errors.length ? t("Could not check: {why}", { why: u.errors.map(tr).join("; ") }) : n ? tn(n, "1 update available", "{n} updates available") : t("No updates found"), u.errors.length > 0);
+            const n = Object.values(u.updates).filter((x) => !x.kept).length;
+            const kept = Object.keys(u.updates).length - n;
+            toast(
+              u.errors.length
+                ? t("Could not check: {why}", { why: u.errors.map(tr).join("; ") })
+                : n
+                  ? tn(n, "1 update available", "{n} updates available")
+                  : kept
+                    ? tn(kept, "1 update for a mod whose version you keep", "{n} updates for mods whose version you keep")
+                    : t("No updates found"),
+              u.errors.length > 0,
+            );
           });
         },
         views,
         setView: (p, v) => setViews((all) => ({ ...all, [p]: v })),
         go: (p, v) => {
           scrolled.current = {}; // a page opened from the menu starts at the top
+          near.current = [];
           setTrail([]);
           setPage(p);
           if (v) setViews((all) => ({ ...all, [p]: v }));
@@ -256,7 +295,12 @@ export function App() {
           if (uid === mod) return;
           scrolled.current[mod ?? page] = main.current?.scrollTop ?? 0;
           delete scrolled.current[uid]; // and so does a mod
+          near.current = [...near.current.slice(0, trail.length), !mod && shownList.uids.includes(uid) ? [...shownList.uids] : null];
           setTrail((t) => [...t, uid]);
+        },
+        stepMod: (uid) => {
+          delete scrolled.current[uid];
+          setTrail((t) => [...t.slice(0, -1), uid]);
         },
         playGame: () => void playGame(),
         useRunner: async (exe) => {
@@ -264,12 +308,13 @@ export function App() {
         },
         starting,
       },
-    [views, playGame, starting, boot, catalogue, loading, refreshCatalogue, installed, live, reload, tick, items, page, mod, jobs, install, toast, attempt],
+    [views, playGame, starting, boot, catalogue, loading, refreshCatalogue, installed, live, reload, tick, items, page, mod, trail, jobs, install, toast, attempt],
   );
 
   // Read through a ref, so the listeners below are set up once.
   const now = useRef(store);
   now.current = store;
+  wantLoaders.current = !!boot?.settings.fetchLoaders;
   useEffect(() => {
     const ready = () => now.current?.boot.settings.onboarded && !document.querySelector("dialog[open]");
     const key = (e: KeyboardEvent) => {
@@ -313,7 +358,10 @@ export function App() {
 
   const active = items.filter((i) => i.state === "active" || i.state === "queued").length;
   const rail = !boot.settings.classicLayout;
-  const count: Partial<Record<Page, number>> ={ downloads: active, installed: installed.filter((m) => live?.updates[m.record.id]).length };
+  const count: Partial<Record<Page, number>> = { downloads: active,
+    // Every update that waits: mods, mods kept at their version, and VISE or ViceHook put there by hand.
+    installed: Object.keys(live?.updates ?? {}).length + Object.keys(live?.kept ?? {}).length,
+  };
 
   return (
     <Ctx.Provider value={store}>
@@ -400,7 +448,7 @@ export function App() {
             )}
             <button
               type="button"
-              className="mine-btn"
+              className={`mine-btn ${count.installed ? "waiting" : ""}`}
               aria-current={page === "installed" && !mod ? "page" : undefined}
               title={t("Your installed mods: switch on or off, update, uninstall (Ctrl I)")}
               onClick={() => {
@@ -412,7 +460,11 @@ export function App() {
               <span>
                 {t("Your mods")} <small>{installed.length}</small>
               </span>
-              {!!count.installed && <i aria-label={tn(count.installed, "1 update waiting", "{n} updates waiting")}>{count.installed}</i>}
+              {!!count.installed && (
+                <i aria-label={tn(count.installed, "1 update waiting", "{n} updates waiting")} title={tn(count.installed, "1 update waiting", "{n} updates waiting")}>
+                  <ArrowUpCircle size={12} aria-hidden /> {count.installed}
+                </i>
+              )}
             </button>
             <button type="button" className="notes-btn" onClick={() => setNotes("asked")}>
               <ScrollText size={17} />
@@ -444,7 +496,7 @@ export function App() {
           )}
           <main ref={main} key={mod ?? page}>
             {mod ? (
-              <Details uid={mod} onBack={() => setTrail((t) => t.slice(0, -1))} />
+              <Details uid={mod} near={near.current[trail.length - 1] ?? null} onBack={() => setTrail((t) => t.slice(0, -1))} />
             ) : page === "home" ? (
               <Home />
             ) : page === "discover" ? (
@@ -462,6 +514,7 @@ export function App() {
         </div>
       )}
       {ask && <AskDialog key={ask.review?.token ?? ask.uid} ask={ask} />}
+      {ai && <AskAi c={ai} onClose={() => setAi(null)} />}
       {finding && <Finder onClose={() => setFinding(false)} />}
       {legal && store && (
         <Legal
@@ -499,6 +552,17 @@ export function App() {
           <div key={x.id} className={`${x.bad ? "bad" : ""} ${x.leaving ? "leaving" : ""}`}>
             {x.bad ? <TriangleAlert size={17} /> : <Check size={17} />}
             <span>{tr(x.text)}</span>
+            {x.action && (
+              <Button
+                kind="quiet"
+                onClick={() => {
+                  x.action!.run();
+                  dismiss(x.id);
+                }}
+              >
+                {x.action.label}
+              </Button>
+            )}
             <button type="button" className="icon" aria-label={t("Dismiss")} onClick={() => dismiss(x.id)}>
               <X size={14} />
             </button>

@@ -85,6 +85,8 @@ export type Settings = {
   launcherExe: string | null;
   saveCopies: boolean;
   favourites: string[];
+  /** The user's own named lists of mods, by uid. Not mod sets: they never switch anything. */
+  lists: Record<string, string[]>;
   notes: Record<string, string>;
   seenCrash: number;
   targets: { exe: string; modsDir: string | null; launcherExe: string | null }[];
@@ -94,6 +96,12 @@ export type Settings = {
   language: "auto" | "en" | "de";
   /** The older sidebar and card grid. */
   classicLayout: boolean;
+  /** Agents connected through palm --mcp may change mods. */
+  agentsMayChange: boolean;
+  /** VISE and ViceHook update only on their own button. */
+  loadersByHand: boolean;
+  /** Get a missing VISE or ViceHook with the mod that needs it, without asking. */
+  fetchLoaders: boolean;
 };
 /** A runner set up in Palm. The current one comes first. */
 export type RunnerTarget = {
@@ -151,6 +159,8 @@ export type Boot = {
   showNotes: boolean;
   /** The Windows account name, for the welcome on Home. */
   userName: string | null;
+  /** This palm.exe, for connecting an AI agent. */
+  exe: string;
 };
 export type Candidate = { path: string; foundBy: string; version: string | null };
 export type SourceState = { id: string; count: number; fetchedAt: number | null; stale: string | null; error: string | null };
@@ -205,15 +215,60 @@ export type Rec = {
   updatedAt: string;
   files: RecFile[];
   needs: string[];
+  framework: string | null;
   adopted: boolean;
   report: Report | null;
+  /** The user keeps this version: left out of "Update all", an update asks first. */
+  keep: boolean;
+  /** Palm found its files changed since install. */
+  selfBuilt: boolean;
+  /** Another repository updates come from, such as a fork. */
+  updateFrom: ModInfo | null;
+};
+/** VISE or ViceHook: a loader mods run on, shown as one package. */
+export type Foundation = {
+  id: "vise" | "vicehook";
+  uid: string;
+  name: string;
+  present: boolean;
+  enabled: boolean;
+  version: string | null;
+  /** The record, when Palm installed it. */
+  record: string | null;
+  files: string[];
+  /** Installed mods that need it. */
+  neededBy: string[];
+  /** ViceHook only: VISE brings its own copy. */
+  viaVise: boolean;
+  /** The in-game menus and keys this loader brings. */
+  menus: LoaderMenu[];
+};
+/** A menu or key a loader brings. `file` is null for a key without a file, such as plugin reload. `chosen`: read from its settings, not the default. */
+export type LoaderMenu = { name: string; file: string | null; enabled: boolean; key: string; chosen: boolean };
+/** A finding of the folder check, with the one way out Palm offers. */
+export type Spot = {
+  kind: "twice" | "nowhere";
+  title: string;
+  detail: string;
+  files: string[];
+  fix: { action: "park"; path: string } | { action: "move"; path: string; to: string } | { action: "get"; uid: string; name: string };
 };
 export type Installed = { record: Rec; state: "on" | "off" | "partly" | "fixed" | "damaged"; health: Report; vodka: Word };
 export type Preview = { remove: string[]; restore: string[]; changed: string[]; missing: string[]; kept: string[]; dependents: string[] };
-export type Loose = { name: string; path: string; slot: Slot; enabled: boolean; size: number; shadowed: boolean; owner: string | null };
+/** The mod a file nobody manages was recognised as. `exact`: its checksum matches a release. */
+export type Hit = { uid: string; name: string; version: string | null; exact: boolean };
+export type Loose = { name: string; path: string; slot: Slot; enabled: boolean; size: number; shadowed: boolean; owner: string | null; known: Hit | null };
 export type Backup = { id: string; label: string; at: string; files: { target: string; copy: string }[]; record: unknown };
-export type Updates = { updates: Record<string, { tag: string; at: string | null }>; errors: string[] };
+export type Update = { tag: string; at: string | null; kept: boolean };
+/** `updates` waits for "Update all"; `kept` are hints for mods whose version the user keeps. */
+export type Updates = { updates: Record<string, Update>; errors: string[]; kept?: Record<string, Update> };
 export type From = { download: string } | { file: string } | { page: { uid: string; path: string } };
+/** An install that failed, or whose check found something worth asking about. */
+export type Problem = { at: string; uid: string; name: string; version: string | null; source: string; page: string; error: string | null; findings: Finding[] };
+/** What "Ask an AI" puts in its request; the user's folder name is left out. */
+export type AiContext = { diagnostics: string; log: string[]; problems: Problem[] };
+/** The GitHub sign-in; the token itself never reaches the interface. */
+export type GitHub = { login: string | null; device: boolean; dropped: boolean };
 
 export const api = {
   boot: () => invoke<Boot>("boot"),
@@ -255,10 +310,20 @@ export const api = {
   uninstall: (id: string, removeChanged: boolean) => invoke<string[]>("uninstall", { id, removeChanged }),
   setEnabled: (id: string, on: boolean) => invoke<void>("set_enabled", { id, on }),
   checkUpdates: () => invoke<Updates>("check_updates"),
+  setKeep: (id: string, keep: boolean) => invoke<Rec>("set_keep", { id, keep }),
+  renameMod: (id: string, name: string) => invoke<Rec>("rename_mod", { id, name }),
+  mergeMods: (into: string, from: string[]) => invoke<Rec>("merge_mods", { into, from }),
+  /** A GitHub link, or null for the mod's own listing. */
+  setSource: (id: string, link: string | null) => invoke<Rec>("set_source", { id, link }),
   modFiles: () => invoke<Loose[]>("mod_files"),
+  foundations: () => invoke<Foundation[]>("foundations"),
+  placeCheck: () => invoke<Spot[]>("place_check"),
+  moveFile: (path: string) => invoke<void>("move_file", { path }),
   toggleFile: (path: string, on: boolean) => invoke<void>("toggle_file", { path, on }),
   toggleVise: (on: boolean) => invoke<void>("toggle_vise", { on }),
-  adopt: (path: string) => invoke<Rec>("adopt", { path }),
+  /** Manage files put there by hand, as one mod. */
+  adopt: (paths: string[]) => invoke<Rec>("adopt", { paths }),
+  adoptBase: (id: string) => invoke<Rec>("adopt_base", { id }),
   backups: () => invoke<Backup[]>("backups"),
   restore: (id: string) => invoke<void>("restore_backup", { id }),
   purge: (days: number) => invoke<number>("purge_backups", { days }),
@@ -283,6 +348,13 @@ export const api = {
   readOptions: (id: string, path: string) => invoke<string>("options_read", { id, path }),
   writeOptions: (id: string, path: string, was: string, now: string) => invoke<void>("options_write", { id, path, was, now }),
   browserFiles: (uid: string, since: number) => invoke<NewFile[]>("browser_files", { uid, since }),
+  aiContext: () => invoke<AiContext>("ai_context"),
+  github: () => invoke<GitHub>("github_state"),
+  githubSignIn: (token: string) => invoke<GitHub>("github_sign_in", { token }),
+  githubSignOut: () => invoke<GitHub>("github_sign_out"),
+  githubDeviceStart: () => invoke<{ userCode: string; uri: string }>("github_device_start"),
+  githubDeviceWait: () => invoke<GitHub>("github_device_wait"),
+  githubDeviceCancel: () => invoke<void>("github_device_cancel"),
 };
 
 export const pickFolder = (title: string) => open({ directory: true, title }) as Promise<string | null>;
@@ -332,5 +404,6 @@ export const CATEGORIES: Record<string, string> = {
 };
 export const SOURCES: Record<string, string> = { portwatch: "PortWatch", github: "GitHub", gta6mods: "GTA6-Mods.io", gta6modsfr: "GTA6-Mods.fr", link: en("Your link"), file: en("From your PC") };
 export const VISE = "github:letilav0/vise";
+export const VICEHOOK = "github:0x000null/vicehook";
 /** "0.7.6 · 428925b": the commit tells a self-built copy from an official one. */
 export const versionText = (b: Boot) => (b.commit ? `${b.version} · ${b.commit}` : b.version);

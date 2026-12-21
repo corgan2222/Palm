@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Ban, Download, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
-import { api, pickMod, size, type NewFile, type Place, type Review } from "../api";
+import { api, pickMod, size, VICEHOOK, type NewFile, type Place, type Review } from "../api";
 import type { Ask } from "../install";
 import { Button, Findings, Modal, useStore } from "../ui";
 import { t, tn, tr } from "../i18n";
@@ -8,6 +8,7 @@ import { t, tn, tr } from "../i18n";
 const OVERLAP = ["Another mod uses the same files", "Replaces files already there", "Would replace part of Vodka"];
 const CHOOSE = "Choose a version";
 const GAME = "Replaces game files";
+const MENU = "You already have a mod menu";
 
 export function AskDialog({ ask }: { ask: Ask }) {
   return ask.review ? <Problem ask={ask} first={ask.review} /> : <ByHand ask={ask} />;
@@ -99,6 +100,8 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
   const owners = [...new Set(overlap.flatMap((f) => f.mods))];
   const pick = findings.some((f) => f.title === CHOOSE);
   const vise = serious.some((f) => f.fix === "vise");
+  // Needs ViceHook, and VISE is not the fix already offered.
+  const hook = !vise && serious.some((f) => f.fix === "vicehook");
   const only = serious[0];
   // Other mods and programs it needs, each with a way to get it.
   const depIds = [...new Set(serious.filter((f) => f.fix === "mods").flatMap((f) => f.mods))];
@@ -109,8 +112,34 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
   const open = (url: string) => void s.attempt(() => api.openUrl(url));
   const others = serious.filter((f) => f.fix !== "mods" && f.fix !== "program");
   // Blocked only until the user says whether the game's own files may be replaced.
-  const game = !pick && !vise && findings.some((f) => f.title === GAME && f.level === "block");
-  const needs = !pick && !vise && !game && (depIds.length > 0 || programs.length > 0);
+  const game = !pick && !vise && !hook && findings.some((f) => f.title === GAME && f.level === "block");
+  const needs = !pick && !vise && !hook && !game && (depIds.length > 0 || programs.length > 0);
+  // Other mod menus that are on: each can be switched off right here instead of leaving that to the user.
+  const rivals = serious
+    .filter((f) => f.title === MENU)
+    .flatMap((f) => f.mods)
+    .map((name) => s.installed.find((m) => m.record.info.name === name && m.state !== "off" && m.state !== "fixed"))
+    .filter((m) => !!m);
+  // Menus a loader brings are switched off by their own file.
+  const rivalFiles = serious.filter((f) => f.title === MENU).flatMap((f) => f.files);
+  const fileName = (p: string) => p.replace(/^.*[\\/]/, "").replace(/\.asi$/i, "");
+  const parkFile = (path: string) =>
+    void s.attempt(async () => {
+      await api.toggleFile(path, false);
+      await s.reload();
+      const next = await api.choose(r.token, r.plan.variant, place, r.plan.replaceGame);
+      if (next.report.verdict === "green") ask.answer({ token: next.token });
+      else setR(next);
+    }, t("{name} is off", { name: fileName(path) }));
+  const turnOff = (id: string, name: string) =>
+    void s.attempt(async () => {
+      await api.setEnabled(id, false);
+      await s.reload();
+      const next = await api.choose(r.token, r.plan.variant, place, r.plan.replaceGame);
+      // With nothing else to decide, the install goes on.
+      if (next.report.verdict === "green") ask.answer({ token: next.token });
+      else setR(next);
+    }, t("{name} is off", { name }));
   const stop = () => ask.answer(null);
   const go = () => ask.answer({ token: r.token });
   const choose = (variant: string | null, p: Place) => {
@@ -129,7 +158,7 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
   const bare =
     !r.plan.framework && r.plan.files.some((f) => /\.(asi|dll)$/i.test(f.src)) && !r.plan.files.some((f) => /(^|\/)(mods|plugins|scripts)\//i.test(f.src));
 
-  const title = game ? t("This mod replaces game files") : overlap.length ? t("Potential conflict detected") : pick ? t("Which version do you want?") : vise ? t("This mod needs VISE") : needs ? (depIds.length ? t("This mod needs other mods") : t("This mod needs a program")) : t("Check this first");
+  const title = game ? t("This mod replaces game files") : overlap.length ? t("Potential conflict detected") : pick ? t("Which version do you want?") : vise ? t("This mod needs VISE") : hook ? t("This mod needs ViceHook") : needs ? (depIds.length ? t("This mod needs other mods") : t("This mod needs a program")) : t("Check this first");
   return (
     <Modal
       title={title}
@@ -138,9 +167,35 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
       foot={
         <>
           <Button onClick={stop}>{game ? t("Cancel") : t("Cancel installation")}</Button>
+          {serious.length > 0 && (
+            <Button
+              kind="quiet"
+              onClick={() =>
+                s.askAi({ tried: t("I tried to install {name} with Palm.", { name: ask.name }), mod: { ...r.info, version: r.version }, findings: serious })
+              }
+            >
+              {t("Ask an AI")}
+            </Button>
+          )}
+          {!vise && !hook && !needs && !game && !pick &&
+            rivals.map((m) => (
+              <Button key={m.record.id} disabled={s.boot.runner?.running} onClick={() => turnOff(m.record.id, m.record.info.name)}>
+                {t("Turn off {name} and install", { name: m.record.info.name })}
+              </Button>
+            ))}
+          {!vise && !hook && !needs && !game && !pick &&
+            rivalFiles.map((p) => (
+              <Button key={p} disabled={s.boot.runner?.running} onClick={() => parkFile(p)}>
+                {t("Turn off {name} and install", { name: fileName(p) })}
+              </Button>
+            ))}
           {vise ? (
             <Button kind="main" onClick={() => ask.answer("vise")}>
               {t("Install VISE too")}
+            </Button>
+          ) : hook ? (
+            <Button kind="main" onClick={() => ask.answer({ dep: VICEHOOK, name: "ViceHook" })}>
+              {t("Install ViceHook too")}
             </Button>
           ) : needs ? (
             <Button kind={depIds.length ? "danger" : "main"} onClick={go}>
@@ -163,7 +218,7 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
             </Button>
           ) : verdict === "yellow" ? (
             <Button kind="danger" onClick={go}>
-              {t("Install anyway")}
+              {serious.every((f) => f.title === MENU) ? t("Keep both menus") : t("Install anyway")}
             </Button>
           ) : null}
         </>
@@ -185,6 +240,8 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
         </label>
       ) : vise ? (
         <p>{t("{name} is loaded by VISE, which you do not have yet. Palm can install both, VISE first.", { name: ask.name })}</p>
+      ) : hook ? (
+        <p>{t("{name} links to ViceHook, which you do not have yet. Palm can install both, ViceHook first.", { name: ask.name })}</p>
       ) : needs ? (
         <div className="deps">
           {depIds.length > 0 && (
@@ -256,7 +313,7 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
           {overlap.length ? (owners.length ? t("This mod may overwrite files used by another installed mod.") : t("This mod may overwrite files that are already there.")) : tr(only?.detail)}
         </p>
       )}
-      {!pick && !vise && !game && !needs && verdict !== "green" && (
+      {!pick && !vise && !hook && !game && !needs && verdict !== "green" && (
         <dl className={`risk ${verdict}`}>
           {overlap.length > 0 ? (
             <>

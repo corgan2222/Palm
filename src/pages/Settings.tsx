@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Copy, ExternalLink, FolderOpen } from "lucide-react";
-import { ago, api, day, versionText, pickFolder, pickLauncher, pickRunner, size, type Backup, type SaveCopy, type Settings } from "../api";
+import { ago, api, day, versionText, pickFolder, pickLauncher, pickRunner, size, type Backup, type GitHub, type SaveCopy, type Settings } from "../api";
 import { Button, Head, Link, Modal, Switch, Tabs, useStore } from "../ui";
 import { en, locale, t, tn, tr } from "../i18n";
+import { Faq } from "./Faq";
+import { Loaders } from "./Loaders";
 
 const Line = ({ name, text, children }: { name: string; text?: ReactNode; children?: ReactNode }) => (
   <div className="set">
@@ -17,11 +19,14 @@ const Line = ({ name, text, children }: { name: string; text?: ReactNode; childr
 /** The tabs, in order. Also read by quick search. */
 export const SETTINGS: [id: string, name: string][] = [
   ["folders", en("Folders")],
+  ["loaders", en("Foundations")],
   ["sources", en("Mod sources")],
   ["look", en("Look and sound")],
   ["behaviour", en("Behaviour")],
   ["saves", en("Game saves")],
   ["backups", en("Backups")],
+  ["agents", en("AI agents")],
+  ["questions", en("Questions")],
   ["about", en("About Palm")],
 ];
 export const COLOURS = [
@@ -35,9 +40,142 @@ const KEYS = [
   [en("Ctrl 1 to 5"), en("Go to a page")],
   [en("Ctrl I"), en("Your mods")],
   [en("Alt Left"), en("Back from a mod")],
+  [en("Left, Right"), en("Previous or next mod of the list you came from")],
 ];
 
 type Ask = { title: string; text: string; go: string; run: () => Promise<unknown> };
+
+/** How to connect an AI agent, and whether it may change mods. */
+function Agents({ save }: { save: (p: Partial<Settings>) => Promise<boolean> }) {
+  const s = useStore();
+  const command = `"${s.boot.exe}" --mcp`;
+  const config = JSON.stringify({ mcpServers: { palm: { command: s.boot.exe, args: ["--mcp"] } } }, null, 2);
+  const copy = (text: string) => void s.attempt(() => navigator.clipboard.writeText(text), t("Copied"));
+  return (
+    <section className="panel">
+      <h2>{t("AI agents")}</h2>
+      <p className="soft">
+        {t("An AI assistant that supports the Model Context Protocol (MCP) can work with Palm: search mods, read their checks, see your installed mods and find out why an install failed.")}
+      </p>
+      <Line
+        name={t("AI agents may change mods")}
+        text={t("Lets a connected agent install, update, switch and uninstall mods, with the same checks and backups as your own clicks. It can never install past a conflict. Reading works without this.")}
+      >
+        <Switch on={s.boot.settings.agentsMayChange} label={t("AI agents may change mods")} onChange={(v) => void save({ agentsMayChange: v })} />
+      </Line>
+      <Line name={t("Command")} text={<span className="path">{command}</span>}>
+        <Button icon={<Copy size={15} />} onClick={() => copy(command)}>
+          {t("Copy")}
+        </Button>
+      </Line>
+      <Line name={t("For an MCP client's settings")} text={t("Paste this where your assistant lists its MCP servers, often a file named like mcp.json.")}>
+        <Button icon={<Copy size={15} />} onClick={() => copy(config)}>
+          {t("Copy")}
+        </Button>
+      </Line>
+      <pre className="log snippet">{config}</pre>
+      <p className="soft">
+        {t("Scripts run the same tools with JSON output:")} <span className="path">palm.exe --json</span> {t("lists them,")} <span className="path">palm.exe --json status</span> {t("runs one.")}
+      </p>
+    </section>
+  );
+}
+
+const TOKEN_PAGE = "https://github.com/settings/personal-access-tokens/new";
+
+/** Optional: signed in, GitHub answers 5,000 requests an hour instead of 60. */
+function GitHubSignIn() {
+  const s = useStore();
+  const [gh, setGh] = useState<GitHub | null>(null);
+  const [token, setToken] = useState("");
+  const [code, setCode] = useState<{ userCode: string; uri: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => void api.github().then(setGh, () => {}), [s.tick]);
+  if (!gh) return null;
+  const signIn = async () => {
+    setBusy(true);
+    await s.attempt(async () => {
+      const g = await api.githubSignIn(token);
+      setGh(g);
+      setToken("");
+      s.toast(t("Signed in to GitHub as {login}", { login: g.login ?? "" }));
+    });
+    setBusy(false);
+  };
+  const device = async () => {
+    await s.attempt(async () => {
+      const c = await api.githubDeviceStart();
+      setCode(c);
+      await api.openUrl(c.uri);
+      const g = await api.githubDeviceWait();
+      setGh(g);
+      s.toast(t("Signed in to GitHub as {login}", { login: g.login ?? "" }));
+    });
+    setCode(null);
+  };
+  return (
+    <>
+      <Line
+        name={t("GitHub sign-in")}
+        text={
+          <>
+            {gh.login
+              ? t("Signed in as {login}. GitHub now allows 5,000 requests an hour instead of 60.", { login: gh.login })
+              : t("Optional. GitHub allows Palm 60 requests an hour without it, 5,000 with it. Palm only reads public data.")}{" "}
+            {t("The token is kept in the Windows Credential Manager, not in Palm's settings.")}
+            {gh.dropped && <span className="bad-text"> {tr("GitHub no longer accepts your sign-in, so Palm signed you out. Sign in again in Settings, Mod sources.")}</span>}
+          </>
+        }
+      >
+        {gh.login ? (
+          <Button onClick={() => void s.attempt(async () => setGh(await api.githubSignOut()), t("Signed out of GitHub"))}>{t("Sign out")}</Button>
+        ) : (
+          gh.device &&
+          !code && (
+            <Button kind="main" icon={<ExternalLink size={15} />} onClick={() => void device()}>
+              {t("Sign in with GitHub")}
+            </Button>
+          )
+        )}
+      </Line>
+      {code && (
+        <Line name={t("Enter this code on GitHub")} text={t("GitHub's page opened in your browser. Palm signs in by itself once you have entered the code there.")}>
+          <kbd className="code">{code.userCode}</kbd>
+          <Button icon={<Copy size={15} />} onClick={() => void s.attempt(() => navigator.clipboard.writeText(code.userCode), t("Copied"))}>
+            {t("Copy")}
+          </Button>
+          <Button kind="quiet" onClick={() => void api.githubDeviceCancel()}>
+            {t("Cancel")}
+          </Button>
+        </Line>
+      )}
+      {!gh.login && !code && (
+        <Line
+          name={t("Sign in with a token")}
+          text={
+            <>
+              {t("A token without any permission is enough.")} <Link url={TOKEN_PAGE}>{t("Create one on GitHub")}</Link>
+            </>
+          }
+        >
+          <input
+            type="password"
+            value={token}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={t("Paste the token")}
+            aria-label={t("GitHub token")}
+            onChange={(e) => setToken(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && token.trim() && void signIn()}
+          />
+          <Button busy={busy} disabled={!token.trim()} onClick={() => void signIn()}>
+            {t("Sign in")}
+          </Button>
+        </Line>
+      )}
+    </>
+  );
+}
 
 export function SettingsPage() {
   const s = useStore();
@@ -62,7 +200,7 @@ export function SettingsPage() {
     const p = await pickFolder(title);
     if (p) await save({ [k]: p });
   };
-  const toggle = (k: "reduceMotion" | "sounds" | "refreshOnStart" | "deleteAfterInstall" | "saveCopies" | "startupNotice" | "classicLayout", name: string, text?: string) => (
+  const toggle = (k: "reduceMotion" | "sounds" | "refreshOnStart" | "deleteAfterInstall" | "saveCopies" | "startupNotice" | "loadersByHand" | "fetchLoaders" | "classicLayout", name: string, text?: string) => (
     <Line name={name} text={text}>
       <Switch on={set[k]} label={name} onChange={(v) => void save({ [k]: v })} />
     </Line>
@@ -155,6 +293,16 @@ export function SettingsPage() {
         </section>
       )}
 
+      {view === "loaders" && (
+        <section className="panel">
+          <h2>{s.boot.runner ? t("Foundations in {name}", { name: s.boot.runner.name }) : t("Foundations")}</h2>
+          <p className="soft">{t("Most mods run on VISE or ViceHook. Both can be installed side by side.")}</p>
+          <Loaders />
+          {toggle("loadersByHand", t("Update VISE and ViceHook only on their own button"), t("Update all leaves them out, because a new loader can break mods that worked before."))}
+          {toggle("fetchLoaders", t("Get a missing VISE or ViceHook with the mod that needs it"), t("Without this, Palm asks before it installs one."))}
+        </section>
+      )}
+
       {view === "sources" && (
         <section className="panel">
           <h2>{t("Mod sources")}</h2>
@@ -187,6 +335,7 @@ export function SettingsPage() {
               </Line>
             );
           })}
+          <GitHubSignIn />
           <Line name={t("Saved listings and pictures")} text={t("Palm keeps these so it asks each site as little as possible.")}>
             <Button onClick={() => void s.attempt(api.clearCache, t("Cleared"))}>{t("Clear")}</Button>
           </Line>
@@ -368,6 +517,9 @@ export function SettingsPage() {
           ))}
         </section>
       )}
+
+      {view === "agents" && <Agents save={save} />}
+      {view === "questions" && <Faq />}
 
       {view === "about" && (
         <section className="panel">
