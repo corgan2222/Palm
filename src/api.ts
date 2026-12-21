@@ -297,6 +297,8 @@ export const api = {
   setEnabled: (id: string, on: boolean) => invoke<void>("set_enabled", { id, on }),
   checkUpdates: () => invoke<Updates>("check_updates"),
   setKeep: (id: string, keep: boolean) => invoke<Rec>("set_keep", { id, keep }),
+  renameMod: (id: string, name: string) => invoke<Rec>("rename_mod", { id, name }),
+  mergeMods: (into: string, from: string[]) => invoke<Rec>("merge_mods", { into, from }),
   /** A GitHub link, or null for the mod's own listing. */
   setSource: (id: string, link: string | null) => invoke<Rec>("set_source", { id, link }),
   modFiles: () => invoke<Loose[]>("mod_files"),

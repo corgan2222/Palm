@@ -154,6 +154,10 @@ impl Record {
             .map(|(at, _)| at)
             .collect()
     }
+    /// A mod no source lists: put there by hand or installed from a file on this PC.
+    pub fn is_own(&self) -> bool {
+        self.info.source == "file"
+    }
     /// Where updates come from: the chosen repository, else the mod's own listing.
     pub fn source(&self) -> ModInfo {
         match &self.update_from {
@@ -583,6 +587,51 @@ impl Library {
         })
     }
 
+    /// Give an own mod, one Palm did not get from a source, a name of the user's choice.
+    pub fn rename(&self, id: &str, name: &str) -> Result<Record> {
+        let name = name.trim();
+        ensure!(!name.is_empty() && name.chars().count() <= 80, "Give it a name of up to 80 letters");
+        self.edit(id, |r| {
+            ensure!(r.is_own(), "Only your own mods can be renamed. This one keeps the name from its source.");
+            r.info.name = name.into();
+            Ok(())
+        })
+    }
+
+    /// Put the files of other own mods into this one, so several files become one mod.
+    pub fn merge(&self, into: &str, from: &[String]) -> Result<Record> {
+        let mut records = self.load()?;
+        let target = records.iter().position(|r| r.id == into).context("This mod is no longer installed")?;
+        ensure!(records[target].is_own(), "Only your own mods can take in other files");
+        let dir = records[target].runner_dir.clone();
+        let mut taken = vec![];
+        for id in from.iter().filter(|id| *id != into) {
+            let r = records.iter().find(|r| &r.id == id).context("That mod is no longer installed")?;
+            ensure!(r.is_own() && runner::same_path(&r.runner_dir, &dir), "{} is not one of your own mods in this runner", r.info.name);
+            taken.push(r.clone());
+        }
+        ensure!(!taken.is_empty(), "Choose another of your own mods to add");
+        records.retain(|r| !taken.iter().any(|t| t.id == r.id));
+        let rec = records.iter_mut().find(|r| r.id == into).expect("still there");
+        for t in taken {
+            rec.files.extend(t.files);
+            for d in t.dirs {
+                if !rec.dirs.contains(&d) {
+                    rec.dirs.push(d);
+                }
+            }
+            for n in t.needs {
+                if !rec.needs.contains(&n) {
+                    rec.needs.push(n);
+                }
+            }
+        }
+        rec.updated_at = now();
+        let out = rec.clone();
+        self.save(&records)?;
+        Ok(out)
+    }
+
     /// Mods whose files changed since install are kept from now on, so no update replaces them unasked.
     /// Returns their names.
     pub fn note_changes(&self) -> Result<Vec<String>> {
@@ -876,6 +925,28 @@ mod tests {
         let rec = f.lib.adopt(&r, &found, info.clone(), None, true).unwrap();
         assert_eq!((rec.files.len(), rec.keep, rec.self_built, rec.needs.as_slice()), (2, true, true, ["vise".to_string()].as_slice()));
         assert!(f.lib.adopt(&r, &found, info, None, false).is_err(), "already managed");
+    }
+
+    #[test]
+    fn own_mods_can_be_renamed_and_merged_into_one() {
+        let mut f = Fx::new();
+        fs::write(f.p("mods/a.asi"), "MZ a").unwrap();
+        fs::write(f.p("plugins/b.asi"), "MZ b").unwrap();
+        let r = f.runner();
+        let own = |n: &str| ModInfo { uid: format!("file:{n}"), source: "file".into(), name: n.into(), ..Default::default() };
+        let found = runner::scan(&r);
+        let pick = |n: &str| found.iter().find(|m| m.name == n).unwrap().clone();
+        let a = f.lib.adopt(&r, &[pick("a.asi")], own("a"), None, false).unwrap();
+        let b = f.lib.adopt(&r, &[pick("b.asi")], own("b"), None, false).unwrap();
+        assert_eq!(f.lib.rename(&a.id, "  My radio ").unwrap().info.name, "My radio");
+        assert!(f.lib.rename(&a.id, " ").is_err());
+        let m = f.lib.merge(&a.id, &[b.id.clone()]).unwrap();
+        assert_eq!((m.files.len(), m.needs.as_slice()), (2, ["vise".to_string()].as_slice()));
+        assert_eq!(f.lib.load().unwrap().len(), 1);
+        f.lib.set_enabled(&a.id, false).unwrap();
+        assert_eq!(f.lib.load().unwrap()[0].state(), State::Off);
+        let listed = f.install("listed", &[("mods/l.asi", "MZ")]).unwrap();
+        assert!(f.lib.rename(&listed.id, "x").is_err() && f.lib.merge(&a.id, &[listed.id]).is_err());
     }
 
     #[test]

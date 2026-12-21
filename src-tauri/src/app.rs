@@ -1213,6 +1213,18 @@ fn is_newer(tag: &str, have: &str) -> bool {
     }
 }
 
+/// A new name for an own mod.
+#[tauri::command]
+async fn rename_mod(app: AppHandle, id: String, name: String) -> Res<Record> {
+    work(app, "Renaming the mod", move |s| s.library.rename(&id, &name)).await
+}
+
+/// Several own mods become one.
+#[tauri::command]
+async fn merge_mods(app: AppHandle, into: String, from: Vec<String>) -> Res<Record> {
+    work(app, "Merging mods", move |s| s.library.merge(&into, &from)).await
+}
+
 /// "Keep this version" on or off.
 #[tauri::command]
 async fn set_keep(app: AppHandle, id: String, keep: bool) -> Res<Record> {
@@ -2265,7 +2277,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
-            uninstall, set_enabled, check_updates, set_keep, set_source, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, backups, restore_backup,
+            uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves,
