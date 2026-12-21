@@ -3,6 +3,7 @@ import { ArrowUpCircle, Check, ChevronDown, Copy, Download, ExternalLink, Folder
 import { api, CATEGORIES, day, pickMod, size, VISE, type Foundation, type Installed, type Loose, type ModSets, type Preview, type Rec, type Release, type Spot } from "../api";
 import { Art, Button, Category, Empty, Findings, gameMoved, Get, Head, Modal, Switch, Tabs, useStore, verdictText, VodkaTag } from "../ui";
 import { Text } from "./Details";
+import { fields, IniForm } from "./IniForm";
 import { KeyClash, Menus } from "./Loaders";
 import { Share } from "./Share";
 import { Transfer } from "./Transfer";
@@ -159,6 +160,9 @@ function Options({ id, name, paths, onClose }: { id: string; name: string; paths
   const [now, setNow] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // A form where the file is a list of options; the plain text is always one click away.
+  const [plain, setPlain] = useState(false);
+  const form = !plain && /\.(ini|cfg|conf|toml)$/i.test(path) && fields(now).length > 0;
   useEffect(() => {
     setWas(null);
     setError("");
@@ -214,9 +218,15 @@ function Options({ id, name, paths, onClose }: { id: string; name: string; paths
           {tr(error)}
         </p>
       )}
-      {was !== null && (
-        <textarea className="edit" spellCheck={false} aria-label={base(path)} value={now} onChange={(e) => setNow(e.target.value)} />
+      {was !== null && /\.(ini|cfg|conf|toml)$/i.test(path) && fields(now).length > 0 && (
+        <div className="row">
+          <small className="path">{path}</small>
+          <Button kind="quiet" onClick={() => setPlain(!plain)}>
+            {plain ? t("Show as a form") : t("Edit as text")}
+          </Button>
+        </div>
       )}
+      {was !== null && (form ? <IniForm text={now} onChange={setNow} /> : <textarea className="edit" spellCheck={false} aria-label={base(path)} value={now} onChange={(e) => setNow(e.target.value)} />)}
       <p className="soft">{t("Most mods read this when the game starts. What each line does is up to the mod's author.")}</p>
     </Modal>
   );

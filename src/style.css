@@ -3010,6 +3010,41 @@ button.pill:not(:disabled):hover {
   color: var(--yellow);
 }
 
+.ini section + section {
+  margin-top: 18px;
+}
+.ini h3 {
+  margin: 0 0 6px;
+  font: 600 17px "Barlow Condensed";
+  color: var(--accent);
+}
+.ini .opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ini .opt > span {
+  min-width: 0;
+  flex: 1;
+}
+.ini .opt b,
+.ini .opt small {
+  display: block;
+}
+.ini .opt small {
+  color: var(--soft);
+}
+.ini .opt input {
+  flex: none;
+  width: 240px;
+  max-width: 45%;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 13.5px;
+}
+
 /* A Vodka test build, beside its name on Runners. */
 .tag.test {
   margin-left: 10px;
