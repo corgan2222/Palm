@@ -76,6 +76,8 @@ pub struct Settings {
     pub startup_notice: bool,
     /// "auto" follows the Windows language; otherwise "en" or "de".
     pub language: String,
+    /// The older sidebar and card grid instead of the icon rail and list.
+    pub classic_layout: bool,
 }
 
 impl Settings {
@@ -142,6 +144,7 @@ impl Default for Settings {
             seen_notes: String::new(),
             startup_notice: true,
             language: "auto".into(),
+            classic_layout: false,
         }
     }
 }
@@ -571,6 +574,7 @@ async fn catalogue(s: Tauri<'_, App>, fresh: bool) -> Res<Catalogue> {
     }
     // Compared with what is really shown, so a mod is never hidden by a listing that is not.
     gta6modsfr::drop_known(&mut mods);
+    mods.iter_mut().for_each(sources::genre);
     for st in &mut states {
         st.count = mods.iter().filter(|m| m.source == st.id).count();
     }

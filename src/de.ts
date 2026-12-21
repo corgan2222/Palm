@@ -913,6 +913,20 @@ export const de: Record<string, string> = {
   "Open Protection history": "Schutzverlauf öffnen",
   "Windows Security found a threat in this file and removed it, so Palm stopped. Palm will not install it or get around Windows Security. Open Protection history to see what it found. Only if you trust the mod's author, choose Actions, Allow on device there, then Retry. Allowed files run inside your game with full access to your PC.": "Windows-Sicherheit hat in dieser Datei eine Bedrohung gefunden und sie entfernt, deshalb hat Palm angehalten. Palm installiert sie nicht und umgeht die Windows-Sicherheit nicht. Öffne den Schutzverlauf, um zu sehen, was gefunden wurde. Nur wenn du dem Autor der Mod vertraust, wähle dort Aktionen, Auf Gerät zulassen, dann Erneut versuchen. Zugelassene Dateien laufen in deinem Spiel mit vollem Zugriff auf deinen PC.",
   "This VISE download is for the Kelvaroq runner. Vodka and Shadder need VISE-Runner-Bundle.": "Dieser VISE-Download ist für den Kelvaroq-Runner. Vodka und Shadder brauchen VISE-Runner-Bundle.",
+  Visuals: "Optik",
+  Vehicles: "Fahrzeuge",
+  Characters: "Figuren",
+  "Audio & radio": "Audio & Radio",
+  "Maps & places": "Karten & Orte",
+  "{n} downloads": "{n} Downloads",
+  "{n} stars on GitHub": "{n} Sterne auf GitHub",
+  "{n} likes": "{n} Likes",
+  "Most downloaded": "Meiste Downloads",
+  Mod: "Mod",
+  Type: "Art",
+  Popularity: "Beliebtheit",
+  "Classic layout": "Klassisches Layout",
+  "The older wide sidebar and mod cards instead of the icon rail and list.": "Die ältere breite Seitenleiste und Mod-Karten statt Symbolleiste und Liste.",
 };
 
 /** Texts with variable parts that come from the app's core: the English pattern, then the German with $1, $2. */

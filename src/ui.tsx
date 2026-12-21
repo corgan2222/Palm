@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Check, CircleHelp, Download, Heart, Loader2, Palmtree, TriangleAlert, X } from "lucide-react";
-import { api, CATEGORIES, thumb, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
+import { Ban, Check, CircleHelp, Download, Heart, Loader2, Palmtree, Star, TriangleAlert, X } from "lucide-react";
+import { ago, api, CATEGORIES, thumb, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
 import type { Job, Target } from "./install";
-import { en, t, tn, tr } from "./i18n";
+import { en, locale, t, tn, tr } from "./i18n";
 
 export type Page = "home" | "discover" | "installed" | "downloads" | "runners" | "settings";
 
@@ -380,6 +380,84 @@ export function ModCard({ mod }: { mod: Listed }) {
           <Get mod={mod} />
         </div>
       </div>
+    </article>
+  );
+}
+
+/** Which runner's mods Palm shows, with a switch when more than one is set up. */
+export function RunnerPick() {
+  const s = useStore();
+  const { runner, targets, settings } = s.boot;
+  const name = runner ? (runner.running ? t("{name} is running", { name: tr(runner.name) }) : `${tr(runner.name)} ${runner.version ?? ""}`.trim()) : t("Vodka not set up");
+  return (
+    <div className="runner-pick" title={t("Palm shows and installs mods for this runner")}>
+      <span className={`dot ${runner ? (runner.running ? "warn" : "ok") : "bad"}`} />
+      {targets.length > 1 ? (
+        <select value={settings.runnerExe ?? ""} aria-label={t("Runner whose mods Palm shows")} onChange={(e) => void s.useRunner(e.target.value)}>
+          {targets.map((x) => (
+            <option key={x.exe} value={x.exe} disabled={!!x.error}>
+              {x.current ? name : tr(x.name)}
+            </option>
+          ))}
+        </select>
+      ) : runner ? (
+        <span>{name}</span>
+      ) : (
+        <button type="button" onClick={() => s.go("runners")}>
+          {name}
+        </button>
+      )}
+    </div>
+  );
+}
+
+const short = (n: number) => new Intl.NumberFormat(locale(), { notation: "compact", maximumFractionDigits: 1 }).format(n);
+
+/** The one number that says how many people use a mod: downloads where the site counts them. */
+export function Reach({ mod }: { mod: Pick<ModInfo, "downloads" | "stars" | "likes"> }) {
+  const [Icon, n, label] = mod.downloads
+    ? [Download, mod.downloads, t("{n} downloads", { n: mod.downloads })]
+    : mod.stars
+      ? [Star, mod.stars, t("{n} stars on GitHub", { n: mod.stars })]
+      : [Heart, mod.likes, t("{n} likes", { n: mod.likes })];
+  return n ? (
+    <span className="reach" title={label}>
+      <Icon size={13} aria-hidden />
+      {short(n)}
+    </span>
+  ) : (
+    <span className="reach none">–</span>
+  );
+}
+
+/** A mod as one line of the list: the compact layout's Discover. */
+export function ModRow({ mod }: { mod: Listed }) {
+  const s = useStore();
+  return (
+    <article className="mrow">
+      <Art mod={mod} />
+      <div className="who">
+        <h3>
+          <button type="button" title={mod.name} onClick={() => s.openMod(mod.uid)}>
+            {mod.name}
+          </button>
+          {isNew(mod) && <span className="new">{t("New")}</span>}
+        </h3>
+        <small>
+          {t("by {author}", { author: mod.author || t("unknown") })}
+          {mod.summary && <span> · {mod.summary}</span>}
+        </small>
+      </div>
+      <Category id={mod.category} />
+      <span className="ver" title={t("Version")}>
+        {mod.version ? (/^\d/.test(mod.version) ? `v${mod.version}` : mod.version) : "–"}
+      </span>
+      <Reach mod={mod} />
+      <span className="when" title={t("Updated")}>
+        {mod.updated ? ago(mod.updated) : "–"}
+      </span>
+      <Fav mod={mod} />
+      <Get mod={mod} />
     </article>
   );
 }

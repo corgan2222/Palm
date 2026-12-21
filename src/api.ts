@@ -17,6 +17,8 @@ export type ModInfo = {
   listed: string | null;
   stars: number;
   likes: number;
+  /** Downloads the listing site counted; 0 when it does not say. */
+  downloads: number;
   licence: string | null;
   image: string | null;
   page: string;
@@ -90,6 +92,8 @@ export type Settings = {
   startupNotice: boolean;
   /** "auto" follows the Windows language. */
   language: "auto" | "en" | "de";
+  /** The older sidebar and card grid. */
+  classicLayout: boolean;
 };
 /** A runner set up in Palm. The current one comes first. */
 export type RunnerTarget = {
@@ -313,11 +317,15 @@ export const ago = (s: string | number | null) => {
 };
 
 export const CATEGORIES: Record<string, string> = {
-  fixes: en("Fixes"),
   fun: en("Gameplay"),
-  graphics: en("Graphics"),
-  hooks: en("Loaders"),
+  graphics: en("Visuals"),
+  vehicles: en("Vehicles"),
+  characters: en("Characters"),
+  audio: en("Audio & radio"),
+  maps: en("Maps & places"),
   menus: en("Trainers"),
+  hooks: en("Loaders"),
+  fixes: en("Fixes"),
   multiplayer: en("Multiplayer"),
   other: en("Other"),
   unsorted: en("Other"),

@@ -62,11 +62,23 @@ fn convert(url: &str, html: &str) -> Option<ModInfo> {
         updated: some(&app["dateModified"]),
         listed: some(&app["datePublished"]),
         image: some(&app["image"]).filter(|u| u.starts_with("https://media.gta6-mods.io/")),
+        downloads: downloads(&app["interactionStatistic"]),
         page: url.into(),
         // Set only for mods the site links to on GitHub; tells `same` whose repository it is.
         repo_url: if author_url.starts_with("https://github.com/") { author_url } else { String::new() },
         ..Default::default()
     })
+}
+
+/// The page's download counter: one statistic or a list of them.
+fn downloads(stat: &Value) -> u32 {
+    let all = stat.as_array().cloned().unwrap_or_else(|| vec![stat.clone()]);
+    let n: u64 = all
+        .iter()
+        .filter(|s| s["interactionType"].as_str().is_some_and(|t| t.ends_with("DownloadAction")))
+        .filter_map(|s| s["userInteractionCount"].as_u64())
+        .sum();
+    n.min(u32::MAX.into()) as u32
 }
 
 /// The versions a mod page lists, newest first. They carry no files: only the page has those.
@@ -176,10 +188,11 @@ mod tests {
 
         let page = |name: &str, kind: &str, author: &str| {
             let version = if author.contains("github") { "" } else { "1.0.0" };
-            format!(r#"<script type="application/ld+json">{{"@graph":[{{"@type":"WebSite"}}]}}</script><script type="application/ld+json">{{"@graph":[{{"@type":"SoftwareApplication","name":"{name}","description":"Cars grip","image":"https://media.gta6-mods.io/covers/a.webp","applicationSubCategory":"{kind}","softwareVersion":"{version}","author":{{"name":"maf","url":"{author}"}}}}]}}</script>"#)
+            format!(r#"<script type="application/ld+json">{{"@graph":[{{"@type":"WebSite"}}]}}</script><script type="application/ld+json">{{"@graph":[{{"@type":"SoftwareApplication","name":"{name}","description":"Cars grip","image":"https://media.gta6-mods.io/covers/a.webp","applicationSubCategory":"{kind}","softwareVersion":"{version}","interactionStatistic":{{"@type":"InteractionCounter","interactionType":"https://schema.org/DownloadAction","userInteractionCount":42}},"author":{{"name":"maf","url":"{author}"}}}}]}}</script>"#)
         };
         let m = convert(&p[0].0, &page("Real Handling", "GTA 6 script mod", "https://gta6-mods.io/u/maf")).unwrap();
         assert_eq!((m.uid.as_str(), m.version.as_deref(), m.category.as_str()), ("gta6mods:real-handling", Some("1.0.0"), "fun"));
+        assert_eq!(m.downloads, 42);
         assert!(m.image.is_some() && m.repo_url.is_empty());
         assert!(convert(&p[0].0, &page("100% Save Game", "GTA 6 misc mod", "")).is_none());
         assert!(convert(&p[0].0, &page("Old", "GTA 5 script mod", "")).is_none());

@@ -62,7 +62,7 @@ export function SettingsPage() {
     const p = await pickFolder(title);
     if (p) await save({ [k]: p });
   };
-  const toggle = (k: "reduceMotion" | "sounds" | "refreshOnStart" | "deleteAfterInstall" | "saveCopies" | "startupNotice", name: string, text?: string) => (
+  const toggle = (k: "reduceMotion" | "sounds" | "refreshOnStart" | "deleteAfterInstall" | "saveCopies" | "startupNotice" | "classicLayout", name: string, text?: string) => (
     <Line name={name} text={text}>
       <Switch on={set[k]} label={name} onChange={(v) => void save({ [k]: v })} />
     </Line>
@@ -203,6 +203,7 @@ export function SettingsPage() {
               <option value="de">Deutsch</option>
             </select>
           </Line>
+          {toggle("classicLayout", t("Classic layout"), t("The older wide sidebar and mod cards instead of the icon rail and list."))}
           <Line name={t("Colours")}>
             <div className="chips" role="group" aria-label={t("Colours")}>
               {COLOURS.map(([id, name]) => (

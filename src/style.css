@@ -2368,3 +2368,372 @@ nav > button {
 .scene .sea {
   height: 44px;
 }
+/* New layout (default): icon rail, a category column and mods as rows.
+   Everything here is under [data-layout="rail"], so Classic layout keeps the older look. */
+.c-vehicles {
+  --c: var(--orange);
+}
+.c-characters {
+  --c: #f58fd0;
+}
+.c-audio {
+  --c: var(--cyan);
+}
+.c-maps {
+  --c: var(--green);
+}
+.c-graphics {
+  --c: #9d8cff;
+}
+.c-hooks {
+  --c: var(--purple);
+}
+.c-other,
+.c-unsorted {
+  --c: var(--soft);
+}
+[data-layout="rail"].shell {
+  grid-template-columns: 68px minmax(0, 1fr);
+}
+nav.rail {
+  align-items: center;
+  gap: 4px;
+  padding: 12px 0 14px;
+}
+.rail-logo {
+  margin-bottom: 14px;
+  filter: drop-shadow(0 4px 12px color-mix(in srgb, var(--accent) 45%, transparent));
+}
+nav.rail > button {
+  position: relative;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 12px;
+}
+nav.rail > button[aria-current] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+nav.rail > button[aria-current]::before {
+  content: "";
+  position: absolute;
+  left: -12px;
+  top: 11px;
+  bottom: 11px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+nav.rail > button:active {
+  translate: 0;
+  scale: 0.94;
+}
+nav.rail > button > i {
+  position: absolute;
+  top: 4px;
+  right: 2px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--ink);
+  font: 700 10px/17px Barlow;
+  font-style: normal;
+  text-align: center;
+}
+nav.rail > .fresh {
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 14%, transparent);
+}
+nav.rail > .rail-play {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: var(--ink);
+  margin-bottom: 4px;
+}
+nav.rail > .rail-play:disabled {
+  opacity: 0.45;
+}
+nav.rail > .rail-play:not(:disabled):hover {
+  filter: brightness(1.1);
+  color: var(--ink);
+}
+.rail-dot {
+  margin: 10px 0 0;
+}
+
+/* Discover: one strip of category pills over the list. */
+.disc-main {
+  min-width: 0;
+}
+.disc-main > * + * {
+  margin-top: 12px;
+}
+.cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cats::-webkit-scrollbar {
+  display: none;
+}
+.cats button {
+  --c: var(--accent);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 10px 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.03);
+  color: var(--soft);
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+  transition: background 0.16s, color 0.16s, border-color 0.16s;
+}
+.cats button svg {
+  flex: none;
+  color: var(--c);
+}
+.cats button small {
+  padding: 0 6px;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 0.07);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.cats button:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+.cats button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--c) 55%, transparent);
+  background: color-mix(in srgb, var(--c) 16%, transparent);
+  color: var(--text);
+}
+.cats button[aria-pressed="true"] small {
+  background: color-mix(in srgb, var(--c) 30%, transparent);
+}
+.disc .tools {
+  align-items: center;
+}
+.disc .tools .ttl {
+  font-size: 30px;
+  margin-right: 6px;
+}
+.disc .tools select,
+.disc .tools .box,
+.disc .search input:not([type="checkbox"]) {
+  min-height: 40px;
+  border-radius: 10px;
+}
+.disc .tools .box {
+  width: 40px;
+  height: 40px;
+}
+.disc .search > svg {
+  top: 11px;
+  left: 14px;
+}
+.disc .search input:not([type="checkbox"]) {
+  font-size: 15px;
+  padding-left: 42px;
+}
+.disc .search .icon {
+  top: 3px;
+}
+.runner-pick {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 4px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.runner-pick .dot {
+  margin-right: 6px;
+}
+.runner-pick select {
+  min-height: 0;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  font-weight: 600;
+}
+.runner-pick > span:not(.dot),
+.runner-pick > button {
+  padding-right: 10px;
+  border: 0;
+  background: none;
+  font-weight: 600;
+}
+.disc .chips {
+  align-items: center;
+}
+.disc .chips .apart {
+  margin-left: auto;
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+
+/* One mod per line. */
+.mlist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mhead,
+.mrow {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) 150px 84px 70px 92px 34px 104px;
+  align-items: center;
+  gap: 14px;
+}
+.mhead {
+  padding: 0 10px 2px 8px;
+  color: var(--soft);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.mhead > :nth-child(n + 4) {
+  font-variant-numeric: tabular-nums;
+}
+.mrow {
+  position: relative;
+  padding: 7px 10px 7px 7px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  transition: border-color 0.18s, background 0.18s, translate 0.2s var(--ease);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 78px;
+}
+.mrow:hover {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+  translate: 2px 0;
+}
+.mrow .art {
+  width: 112px;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+}
+.mrow .art.none span small {
+  display: none;
+}
+.mrow .who {
+  min-width: 0;
+}
+.mrow h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.mrow h3 button {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 600 18px/1.25 "Barlow Condensed";
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mrow h3 button:hover {
+  color: var(--accent);
+}
+.mrow h3 button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.mrow .new {
+  position: static;
+  flex: none;
+  font-size: 11px;
+  padding: 0 7px;
+}
+.mrow .who small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+.mrow .who small span {
+  opacity: 0.75;
+}
+.mrow .cat {
+  font-size: 12.5px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mrow .ver,
+.mrow .when,
+.reach {
+  color: var(--soft);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.reach {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.reach.none {
+  opacity: 0.5;
+}
+.mrow .fav,
+.mrow .get {
+  position: relative;
+  z-index: 1;
+}
+.mrow .fav {
+  justify-self: center;
+}
+.mrow .get {
+  justify-self: end;
+  min-width: 96px;
+  height: 32px;
+  font-size: 13px;
+  border-radius: 9px;
+}
+.mrow .get.have {
+  min-width: 0;
+}
+.mrow.ghost {
+  height: 78px;
+  animation: pulse 1.2s ease-in-out infinite alternate;
+}
+@media (max-width: 1180px) {
+  .mhead,
+  .mrow {
+    grid-template-columns: 96px minmax(0, 1fr) 130px 70px 34px 100px;
+  }
+  .mhead > :nth-child(4),
+  .mhead > :nth-child(6),
+  .mrow .ver,
+  .mrow .when {
+    display: none;
+  }
+  .mrow .art {
+    width: 96px;
+  }
+}

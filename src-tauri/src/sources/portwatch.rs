@@ -83,6 +83,7 @@ fn convert(e: Entry) -> Option<ModInfo> {
         listed: e.listed_at,
         stars: gh.stars.unwrap_or(0),
         likes: e.likes,
+        downloads: 0,
         licence: gh.licence,
         image: gh.image.filter(|u| u.starts_with("https://")),
         page: format!("https://portwatch-vi.xyz/mods/#{}", e.id),

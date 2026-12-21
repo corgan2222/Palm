@@ -28,6 +28,14 @@ const NAV: [Page, string, typeof House][] = [
   ["runners", en("Runners"), Cpu],
   ["settings", en("Settings"), Gear],
 ];
+/** The icon rail: Settings sits at the bottom instead. */
+const RAIL: [Page, string, typeof House][] = [
+  ["home", en("Home"), House],
+  ["discover", en("Discover"), Compass],
+  ["installed", en("Your mods"), Layers],
+  ["downloads", en("Downloads"), Download],
+  ["runners", en("Runners"), Cpu],
+];
 
 function Titlebar() {
   const w = getCurrentWindow();
@@ -304,7 +312,8 @@ export function App() {
   if (!store || !boot) return <Titlebar />;
 
   const active = items.filter((i) => i.state === "active" || i.state === "queued").length;
-  const count: Partial<Record<Page, number>> = { downloads: active, installed: installed.filter((m) => live?.updates[m.record.id]).length };
+  const rail = !boot.settings.classicLayout;
+  const count: Partial<Record<Page, number>> ={ downloads: active, installed: installed.filter((m) => live?.updates[m.record.id]).length };
 
   return (
     <Ctx.Provider value={store}>
@@ -312,7 +321,48 @@ export function App() {
       {!boot.settings.onboarded ? (
         <Setup />
       ) : (
-        <div className="shell" data-page={mod ? "details" : page}>
+        <div className="shell" data-page={mod ? "details" : page} data-layout={rail ? "rail" : "classic"}>
+          {rail ? (
+            <nav className="rail" aria-label={t("Main")}>
+              <img className="rail-logo" src={logo} alt="Palm" width={34} height={34} />
+              {RAIL.map(([id, name, Icon]) => {
+                const n = count[id];
+                return (
+                  <button key={id} type="button" aria-label={t(name)} title={t(name)} aria-current={page === id && !mod ? "page" : undefined} onClick={() => {
+                      if (page !== id || mod) play("nav");
+                      store.go(id);
+                    }}>
+                    <Icon size={21} />
+                    {!!n && <i aria-label={t("{n} waiting", { n })}>{n}</i>}
+                  </button>
+                );
+              })}
+              <button type="button" aria-label={t("Search")} title={`${t("Search")} (${t("Ctrl K")})`} onClick={() => setFinding(true)}>
+                <Search size={21} />
+              </button>
+              <div className="push" />
+              {palmUpdate && !updating && (
+                <button type="button" className="fresh" title={t("Update to {version}", { version: palmUpdate })} aria-label={t("Update to {version}", { version: palmUpdate })} onClick={() => void updatePalm()}>
+                  <Download size={21} />
+                </button>
+              )}
+              {boot.runner && !boot.runner.custom && (
+                <button type="button" className="rail-play" title={playLabel(boot)} aria-label={playLabel(boot)} disabled={starting || boot.runner.running} onClick={store.playGame}>
+                  <Play size={19} fill="currentColor" />
+                </button>
+              )}
+              <button type="button" aria-label={t("Release notes")} title={t("Release notes")} onClick={() => setNotes("asked")}>
+                <ScrollText size={21} />
+              </button>
+              <button type="button" aria-label={t("Settings")} title={t("Settings")} aria-current={page === "settings" && !mod ? "page" : undefined} onClick={() => {
+                  if (page !== "settings" || mod) play("nav");
+                  store.go("settings");
+                }}>
+                <Gear size={21} />
+              </button>
+              <span className={`rail-dot dot ${boot.runner ? (boot.runner.running ? "warn" : "ok") : "bad"}`} title={boot.runner ? `${tr(boot.runner.name)} ${boot.runner.version ?? ""}` : t("Vodka not set up")} />
+            </nav>
+          ) : (
           <nav aria-label={t("Main")}>
             <div className="brand">
               <img src={logo} alt="" width={34} height={34} />
@@ -391,6 +441,7 @@ export function App() {
             </div>
             <small className="ver">Palm {versionText(boot)}</small>
           </nav>
+          )}
           <main ref={main} key={mod ?? page}>
             {mod ? (
               <Details uid={mod} onBack={() => setTrail((t) => t.slice(0, -1))} />
