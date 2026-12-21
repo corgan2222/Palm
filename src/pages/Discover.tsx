@@ -18,9 +18,9 @@ const SORTS: Record<string, [string, (a: Listed, b: Listed) => number]> = {
 const group = (c: string) => (c === "unsorted" ? "other" : c);
 
 // Kept while the app runs, so going back from a mod lands on the same list.
-const kept = { q: "", cat: "", sort: "featured", works: false, saved: false, fresh: false, hide: false };
+const kept = { q: "", cat: "", sort: "featured", works: false, saved: false, fresh: false, hide: false, list: "" };
 /** Open Discover on one filter alone. */
-export const showOnly = (f: "saved" | "fresh") => Object.assign(kept, { q: "", cat: "", works: false, saved: false, fresh: false, hide: false, [f]: true });
+export const showOnly = (f: "saved" | "fresh") => Object.assign(kept, { q: "", cat: "", works: false, saved: false, fresh: false, hide: false, list: "", [f]: true });
 
 export function Discover() {
   const s = useStore();
@@ -31,10 +31,12 @@ export function Discover() {
   const [saved, setSaved] = useState(kept.saved);
   const [fresh, setFresh] = useState(kept.fresh);
   const [hide, setHide] = useState(kept.hide);
+  const lists = s.boot.settings.lists ?? {};
+  const [list, setList] = useState(kept.list in lists ? kept.list : "");
   const [adding, setAdding] = useState(false);
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
-  Object.assign(kept, { q, cat, sort, works, saved, fresh, hide });
+  Object.assign(kept, { q, cat, sort, works, saved, fresh, hide, list });
 
   const favs = s.boot.settings.favourites;
   const all = useMemo(() => s.catalogue?.mods ?? [], [s.catalogue]);
@@ -47,9 +49,10 @@ export function Discover() {
       .filter((m) => !saved || favs.includes(m.uid))
       .filter((m) => !fresh || isNew(m))
       .filter((m) => !hide || !here.has(m.uid))
+      .filter((m) => !list || (lists[list] ?? []).includes(m.uid))
       .filter((m) => words.every((w) => `${m.name} ${m.summary} ${m.author}`.toLowerCase().includes(w)))
       .sort(SORTS[sort][1]);
-  }, [all, q, sort, works, saved, fresh, hide, favs, s.installed]);
+  }, [all, q, sort, works, saved, fresh, hide, list, lists, favs, s.installed]);
   const shown = matching.filter((m) => !cat || group(m.category) === cat);
   const cats = Object.keys(CATEGORIES).filter((c) => c !== "unsorted" && all.some((m) => group(m.category) === c));
   const filters: [name: string, on: boolean, set: (v: boolean) => void, title: string][] = [
@@ -64,6 +67,7 @@ export function Discover() {
     setSaved(false);
     setFresh(false);
     setHide(false);
+    setList("");
   };
 
   const add = async () => {
@@ -96,6 +100,16 @@ export function Discover() {
             </option>
           ))}
         </select>
+        {Object.keys(lists).length > 0 && (
+          <select value={list} onChange={(e) => setList(e.target.value)} aria-label={t("Show a list")}>
+            <option value="">{t("All mods, no list")}</option>
+            {Object.keys(lists).map((l) => (
+              <option key={l} value={l}>
+                {t("List: {name}", { name: l })}
+              </option>
+            ))}
+          </select>
+        )}
         <button type="button" className="icon box" aria-label={t("Add a mod by link")} title={t("Add a mod by link")} onClick={() => setAdding(true)}>
           <Link2 size={18} />
         </button>
@@ -115,7 +129,7 @@ export function Discover() {
             {name}
           </button>
         ))}
-        {(q || cat || filters.some((f) => f[1])) && (
+        {(q || cat || list || filters.some((f) => f[1])) && (
           <Button kind="quiet" onClick={reset}>
             {t("Clear filters")}
           </Button>

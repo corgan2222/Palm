@@ -1,5 +1,20 @@
 // German texts, keyed by the English. Keep each entry's {placeholders}; scripts/check-i18n.mjs checks them.
 export const de: Record<string, string> = {
+  // Own lists
+  "Your lists": "Deine Listen",
+  "Add {name} to a list": "{name} auf eine Liste setzen",
+  "Lists remember mods for you, installed or not, such as ones to try later. They change nothing. Mod sets are different: they switch your installed mods on and off.": "Listen merken sich Mods für dich, installiert oder nicht, etwa solche zum späteren Ausprobieren. Sie ändern nichts. Mod-Sets sind etwas anderes: Sie schalten deine installierten Mods ein und aus.",
+  "Delete the list {name}": "Liste {name} löschen",
+  "List {name} deleted": "Liste {name} gelöscht",
+  "New list": "Neue Liste",
+  "Try later": "Später ausprobieren",
+  "Add to new list": "Auf neue Liste setzen",
+  "{name} is on {list}": "{name} steht auf {list}",
+  "Show a list": "Eine Liste zeigen",
+  "All mods, no list": "Alle Mods, keine Liste",
+  "List: {name}": "Liste: {name}",
+  "What is the difference between my lists and mod sets?": "Was unterscheidet meine Listen von Mod-Sets?",
+  "A list remembers mods you are interested in, installed or not, for example to try later. Add a mod with the list button on its tile or page, and show one list in Discover. A list never changes your game. A mod set remembers which of your installed mods are on, and choosing it switches exactly those on and the rest off.": "Eine Liste merkt sich Mods, die dich interessieren, installiert oder nicht, etwa zum späteren Ausprobieren. Du setzt einen Mod mit dem Listen-Knopf auf seiner Kachel oder Seite darauf und zeigst in „Entdecken“ eine Liste an. Eine Liste ändert nie etwas an deinem Spiel. Ein Mod-Set merkt sich, welche deiner installierten Mods an sind, und wer es wählt, schaltet genau diese ein und alle anderen aus.",
   // Questions and answers
   "Questions": "Fragen",
   "Questions and answers": "Fragen und Antworten",

@@ -5,7 +5,7 @@ import { ArrowLeft, ExternalLink } from "lucide-react";
 import { ago, api, day, size, SOURCES, thumb, type ModInfo, type Release, type Report } from "../api";
 import { byFeatured } from "./Discover";
 import { t, tr } from "../i18n";
-import { Art, Button, Category, Empty, Fav, Findings, Get, Link, ModCard, Tabs, useStore, verdictLook, verdictText, VodkaTag } from "../ui";
+import { Art, Button, Category, Empty, Fav, Findings, Get, Link, Lists, ModCard, Tabs, useStore, verdictLook, verdictText, VodkaTag } from "../ui";
 
 const RAW: Record<string, (r: string) => string> = {
   github: (r) => `https://raw.githubusercontent.com/${r}/HEAD/`,
@@ -107,6 +107,7 @@ export function Details({ uid, onBack }: { uid: string; onBack: () => void }) {
           <div className="row">
             <Get mod={mod} big />
             <Fav mod={mod} />
+            <Lists mod={mod} />
           </div>
           {report && (
             <p className={`health ${report.verdict} ${verdictLook(report)}`}>

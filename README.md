@@ -53,6 +53,8 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 
 **Mods that must be downloaded by hand:** after you open the mod's page from Palm, it watches your Downloads folder while that window is open. It installs the file by itself when the file clearly belongs to that mod, and otherwise asks first.
 
+**Your lists:** put any mod on lists of your own, such as "Try later", with the list button on its tile or page, and show one list in Discover. Lists only remember mods; mod sets switch your installed mods on and off.
+
 **Share a mod list** as plain text with names, versions and links. Someone else pastes it into their Palm, which installs the newest version of each listed mod that is in Discover, with the usual checks.
 
 **Shortcuts:** drop a mod file anywhere on Palm to install it. `Ctrl K` searches mods, pages and settings, `Ctrl F` searches the page, `Ctrl 1` to `Ctrl 5` switch pages, `Ctrl I` opens your mods, and `Alt Left` goes back from a mod.

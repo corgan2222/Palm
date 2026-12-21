@@ -32,6 +32,10 @@ const FAQ: [question: string, answer: string][] = [
   ],
   [en("What is an own mod?"), en("A mod Palm did not get from a source and cannot recognise. One click makes such a file your own mod, with a name of your choice, a note, a switch, backups and undo. Several files can be merged into one own mod. Enter a GitHub repository under Change source and it gets updates too.")],
   [
+    en("What is the difference between my lists and mod sets?"),
+    en("A list remembers mods you are interested in, installed or not, for example to try later. Add a mod with the list button on its tile or page, and show one list in Discover. A list never changes your game. A mod set remembers which of your installed mods are on, and choosing it switches exactly those on and the rest off."),
+  ],
+  [
     en("What stays as before?"),
     en("Everything Palm already did: the journal and undo for every change, a backup before any file is overwritten, the Microsoft Defender check of every download, mod sets, and copying mods between runners."),
   ],
