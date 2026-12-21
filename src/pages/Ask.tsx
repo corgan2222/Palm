@@ -138,6 +138,16 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
       foot={
         <>
           <Button onClick={stop}>{game ? t("Cancel") : t("Cancel installation")}</Button>
+          {serious.length > 0 && (
+            <Button
+              kind="quiet"
+              onClick={() =>
+                s.askAi({ tried: t("I tried to install {name} with Palm.", { name: ask.name }), mod: { ...r.info, version: r.version }, findings: serious })
+              }
+            >
+              {t("Ask an AI")}
+            </Button>
+          )}
           {vise ? (
             <Button kind="main" onClick={() => ask.answer("vise")}>
               {t("Install VISE too")}

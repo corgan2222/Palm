@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { Ban, Check, CircleHelp, Download, Heart, Loader2, Palmtree, TriangleAlert, X } from "lucide-react";
 import { api, CATEGORIES, thumb, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
 import type { Job, Target } from "./install";
+import type { AiCase } from "./pages/AskAi";
 import { en, t, tn, tr } from "./i18n";
 
 export type Page = "home" | "discover" | "installed" | "downloads" | "runners" | "settings";
@@ -37,6 +38,8 @@ export type Store = {
   jobs: Record<string, Job>;
   install: (t: Target) => void;
   toast: (text: string, bad?: boolean) => void;
+  /** Open a ready request for an AI assistant about a problem. */
+  askAi: (c: AiCase) => void;
   /** Run something, showing any failure. Returns whether it worked. */
   attempt: (f: () => Promise<unknown>, done?: string) => Promise<boolean>;
 };

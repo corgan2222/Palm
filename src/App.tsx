@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Check, Compass, Cpu, Download, House, ScrollText, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
 import { api, MOD_FILES, pickLauncher, versionText, type Boot, type Catalogue, type Installed, type Item, type Updates } from "./api";
-import { useInstaller } from "./install";
+import { useInstaller, type Failed } from "./install";
 import { en, resolve, setLang, t, tn, tr } from "./i18n";
 import { play, setSounds } from "./sound";
 import { Button, Ctx, playLabel, type Page, type Store } from "./ui";
@@ -20,6 +20,10 @@ import { Finder } from "./pages/Finder";
 import { Notes } from "./pages/Notes";
 import { Legal } from "./pages/Legal";
 import { Runners } from "./pages/Runners";
+import { AskAi, type AiCase } from "./pages/AskAi";
+
+/** A button on a toast. */
+type Action = { label: string; run: () => void };
 
 const NAV: [Page, string, typeof House][] = [
   ["home", en("Home"), House],
@@ -51,6 +55,9 @@ export function App() {
   const [boot, setBoot] = useState<Boot | null>(null);
   const [fatal, setFatal] = useState("");
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
+  // Read when a toast's button is pressed, long after the toast was made.
+  const catalogueRef = useRef(catalogue);
+  catalogueRef.current = catalogue;
   const [loading, setLoading] = useState(false);
   const [installed, setInstalled] = useState<Installed[]>([]);
   const [updates, setUpdates] = useState<Updates | null>(null);
@@ -64,7 +71,7 @@ export function App() {
   const [dragging, setDragging] = useState(false);
   const [starting, setStarting] = useState(false);
   const [tick, setTick] = useState(0);
-  const [toasts, setToasts] = useState<{ id: number; text: string; bad?: boolean; leaving?: boolean }[]>([]);
+  const [toasts, setToasts] = useState<{ id: number; text: string; bad?: boolean; leaving?: boolean; action?: Action }[]>([]);
   const [palmUpdate, setPalmUpdate] = useState<string | null>(null);
   const [notes, setNotes] = useState<"update" | "asked" | null>(null);
   const [legal, setLegal] = useState(false);
@@ -77,10 +84,10 @@ export function App() {
     setToasts((t) => t.map((x) => (x.id === id ? { ...x, leaving: true } : x)));
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 220);
   };
-  const toast = useCallback((text: string, bad?: boolean) => {
+  const toast = useCallback((text: string, bad?: boolean, action?: Action) => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t.slice(-2), { id, text, bad }]);
-    setTimeout(() => dismiss(id), bad ? 9000 : 4000);
+    setToasts((t) => [...t.slice(-2), { id, text, bad, action }]);
+    if (!action) setTimeout(() => dismiss(id), bad ? 9000 : 4000);
   }, []);
 
   const attempt = useCallback<Store["attempt"]>(
@@ -126,7 +133,19 @@ export function App() {
     },
     [toast, reload],
   );
-  const fail = useCallback((text: string) => toast(text, true), [toast]);
+  const [ai, setAi] = useState<AiCase | null>(null);
+  // A failed install offers a ready request for an AI assistant, so its toast stays until dismissed.
+  const fail = useCallback(
+    (text: string, f: Failed) =>
+      toast(text, true, {
+        label: t("Ask an AI"),
+        run: () => {
+          const m = catalogueRef.current?.mods.find((x) => x.uid === f.uid);
+          setAi({ tried: t("I tried to install {name} with Palm.", { name: f.name }), mod: { name: f.name, version: f.tag ?? m?.version, source: m?.source, page: m?.page }, error: f.error });
+        },
+      }),
+    [toast],
+  );
   const { jobs, ask, install, onDownloads } = useInstaller(installedNow, fail);
 
   // A soft click for the buttons that matter, wherever they are.
@@ -227,6 +246,7 @@ export function App() {
     () =>
       boot && {
         boot, setBoot, setPalmUpdate, catalogue, loading, refreshCatalogue, installed, updates: live, reload, tick, items, page, jobs, toast, attempt,
+        askAi: setAi,
         install: (t) => void install(t),
         checkUpdates: async () => {
           await attempt(async () => {
@@ -411,6 +431,7 @@ export function App() {
         </div>
       )}
       {ask && <AskDialog key={ask.review?.token ?? ask.uid} ask={ask} />}
+      {ai && <AskAi c={ai} onClose={() => setAi(null)} />}
       {finding && <Finder onClose={() => setFinding(false)} />}
       {legal && store && (
         <Legal
@@ -448,6 +469,17 @@ export function App() {
           <div key={x.id} className={`${x.bad ? "bad" : ""} ${x.leaving ? "leaving" : ""}`}>
             {x.bad ? <TriangleAlert size={17} /> : <Check size={17} />}
             <span>{tr(x.text)}</span>
+            {x.action && (
+              <Button
+                kind="quiet"
+                onClick={() => {
+                  x.action!.run();
+                  dismiss(x.id);
+                }}
+              >
+                {x.action.label}
+              </Button>
+            )}
             <button type="button" className="icon" aria-label={t("Dismiss")} onClick={() => dismiss(x.id)}>
               <X size={14} />
             </button>
