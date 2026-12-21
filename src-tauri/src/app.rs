@@ -367,10 +367,14 @@ impl App {
     fn save_store(&self) -> PathBuf {
         self.data.join("saves")
     }
+    fn copy_saves(&self, r: &Runner, why: &str, by_hand: bool) -> Result<Option<saves::Copy>> {
+        let titles = self.titles(r);
+        saves::keep(&self.save_store(), &titles, &saves::settings(r, &titles), why, by_hand)
+    }
     /// Copy the saves before mods change. A failure is logged and never stops the change.
     fn keep_saves(&self, r: &Runner, why: &str) {
         if self.settings().save_copies
-            && let Err(e) = saves::keep(&self.save_store(), &self.titles(r), why, false)
+            && let Err(e) = self.copy_saves(r, why, false)
         {
             say(&self.data, &format!("Copying the saves failed: {e:#}"));
         }
@@ -1647,29 +1651,33 @@ fn start_game(s: Tauri<App>) -> Res<()> {
 }
 
 #[tauri::command(async)]
-fn save_list(s: Tauri<App>) -> Vec<saves::Copy> {
-    saves::list(&s.save_store())
+fn save_list(s: Tauri<App>) -> Vec<saves::Listed> {
+    saves::listed(&s.save_store())
 }
 
 /// Copy the saves now. False when the newest copy is already the same.
 #[tauri::command]
 async fn save_now(app: AppHandle) -> Res<bool> {
     work(app, "Copying the saves", |s| {
-        let titles = s.titles(&s.idle_runner()?);
-        ensure!(titles.iter().any(|t| t.join("saves").is_dir()), "Palm found no saves yet. Play and save once first.");
-        Ok(saves::keep(&s.save_store(), &titles, "Saved by you", true)?.is_some())
+        let r = s.idle_runner()?;
+        ensure!(s.titles(&r).iter().any(|t| t.join("saves").is_dir()), "Palm found no saves yet. Play and save once first.");
+        Ok(s.copy_saves(&r, "Saved by you", true)?.is_some())
     })
     .await
 }
 
 #[tauri::command]
-async fn save_restore(app: AppHandle, id: String) -> Res<()> {
+async fn save_restore(app: AppHandle, id: String, settings: bool) -> Res<()> {
     work(app, "Restoring the saves", move |s| {
         let r = s.idle_runner()?;
         // Not optional here: restoring must itself be possible to undo.
-        saves::keep(&s.save_store(), &s.titles(&r), "Before restoring a save", true)?;
-        saves::restore(&s.save_store(), &id)?;
-        say(&s.data, &format!("Restored saves {id}"));
+        s.copy_saves(&r, if settings { "Before restoring settings" } else { "Before restoring a save" }, true)?;
+        if settings {
+            saves::restore_settings(&s.save_store(), &id)?;
+        } else {
+            saves::restore(&s.save_store(), &id)?;
+        }
+        say(&s.data, &format!("Restored {} {id}", if settings { "settings" } else { "saves" }));
         Ok(())
     })
     .await
@@ -1749,7 +1757,7 @@ async fn import_saves(app: AppHandle, from: PathBuf, to: PathBuf) -> Res<()> {
         let src = s.save_home(&a).context("This runner has no saves")?;
         let dst = s.save_home(&b).context("A custom folder has no saves")?;
         ensure!(!runner::same_path(&src, &dst), "{} and {} already share one saves folder", a.name, b.name);
-        saves::keep(&s.save_store(), &s.titles(&b), &format!("Before importing saves from {}", a.name), true)?;
+        s.copy_saves(&b, &format!("Before importing saves from {}", a.name), true)?;
         fs::create_dir_all(&dst)?;
         saves::import(&src, &dst)?;
         say(&s.data, &format!("Imported saves from {} into {}", a.name, b.name));

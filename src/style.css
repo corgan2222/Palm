@@ -3017,3 +3017,9 @@ button.pill:not(:disabled):hover {
   background: color-mix(in srgb, var(--orange) 18%, transparent);
   color: var(--orange);
 }
+.slot {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 3px 0;
+}

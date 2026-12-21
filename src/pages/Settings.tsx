@@ -42,6 +42,8 @@ const KEYS = [
   [en("Left, Right"), en("Previous or next mod of the list you came from")],
 ];
 
+const when = (at: string) => new Date(at).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
+
 type Ask = { title: string; text: string; go: string; run: () => Promise<unknown> };
 
 const TOKEN_PAGE = "https://github.com/settings/personal-access-tokens/new";
@@ -356,8 +358,12 @@ export function SettingsPage() {
       {view === "saves" && (
         <section className="panel">
           <h2>{t("Game saves")}</h2>
-          {toggle("saveCopies", t("Copy my saves before mods change"), t("Palm keeps the last 20 of these copies, and every copy you make yourself."))}
-          <Line name={t("Copy my saves now")}>
+          {toggle(
+            "saveCopies",
+            t("Copy my saves before mods change"),
+            t("Your settings are copied with them. Palm keeps the last 20 of these copies, and every copy you make yourself."),
+          )}
+          <Line name={t("Copy my saves and settings now")}>
             <Button
               disabled={s.boot.runner?.running}
               onClick={() =>
@@ -378,8 +384,23 @@ export function SettingsPage() {
               {saves.map((c) => (
                 <Line
                   key={c.id}
-                  name={new Date(c.at).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })}
-                  text={`${tr(c.why)}, ${size(c.size)}`}
+                  name={when(c.at)}
+                  text={
+                    <>
+                      {tr(c.why)}, {size(c.size)}
+                      {c.slots.length > 0 && (
+                        <details>
+                          <summary>{tn(c.slots.length, "1 saved game, last: {name}", "{n} saved games, last: {name}", { name: c.slots[0].name || t("No name") })}</summary>
+                          {c.slots.map((g, i) => (
+                            <span className="slot" key={i}>
+                              {g.name || t("No name")}
+                              {g.at && <span className="num">{when(g.at)}</span>}
+                            </span>
+                          ))}
+                        </details>
+                      )}
+                    </>
+                  }
                 >
                   <Button
                     disabled={s.boot.runner?.running}
@@ -398,6 +419,25 @@ export function SettingsPage() {
                   >
                     {t("Restore")}
                   </Button>
+                  {c.settings.length > 0 && (
+                    <Button
+                      disabled={s.boot.runner?.running}
+                      onClick={() =>
+                        setAsk({
+                          title: t("Go back to these settings?"),
+                          text: t("The settings of the runner and of your mods are replaced. Your saves stay as they are. Palm copies your present settings first, so you can return to them."),
+                          go: t("Restore settings"),
+                          run: async () => {
+                            await api.restoreSave(c.id, true);
+                            s.toast(t("Settings restored"));
+                            await s.reload();
+                          },
+                        })
+                      }
+                    >
+                      {t("Restore settings")}
+                    </Button>
+                  )}
                   <Button
                     kind="quiet"
                     onClick={() =>

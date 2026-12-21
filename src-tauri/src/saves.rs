@@ -31,6 +31,70 @@ pub struct Copy {
     sha: String,
     /// Save folders in order; each one's copy is the folder named by its position.
     from: Vec<PathBuf>,
+    /// Settings files in order; each one's copy is `settings/<position>`.
+    settings: Vec<PathBuf>,
+}
+
+/// A saved game, as the game's own list shows it.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Slot {
+    pub name: String,
+    pub at: Option<String>,
+}
+
+/// A copy and the saved games in it.
+#[derive(Debug, Serialize)]
+pub struct Listed {
+    #[serde(flatten)]
+    copy: Copy,
+    slots: Vec<Slot>,
+}
+
+pub fn listed(store: &Path) -> Vec<Listed> {
+    list(store)
+        .into_iter()
+        .map(|copy| Listed { slots: (0..copy.from.len()).flat_map(|i| slots(&store.join(i_dir(&copy.id, i)))).collect(), copy })
+        .collect()
+}
+
+/// The saved games in a save folder, newest first. Blob `1` of a slot is its header: the time
+/// is at byte 16, the name at byte 36.
+pub fn slots(dir: &Path) -> Vec<Slot> {
+    let mut newest: std::collections::BTreeMap<String, (u64, String)> = Default::default();
+    for f in fsx::walk(dir).unwrap_or_default() {
+        let parts: Vec<&str> = f.split('/').collect();
+        let [.., slot, version, "1"] = parts[..] else { continue };
+        let Some(n) = version.strip_prefix('v').and_then(|v| v.parse().ok()).filter(|_| slot.starts_with("SARC")) else { continue };
+        if newest.get(slot).is_none_or(|(old, _)| *old < n) {
+            newest.insert(slot.into(), (n, f.clone()));
+        }
+    }
+    let read = |f: &str| -> Option<Slot> {
+        let b = fs::read(dir.join(f)).ok().filter(|b| b.len() > 36)?;
+        let name: Vec<u16> = b[36..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|c| *c != 0).collect();
+        let time = u32::from_le_bytes([b[16], b[17], b[18], b[19]]);
+        let at = chrono::DateTime::<chrono::Utc>::from_timestamp(time.into(), 0).filter(|_| time > 0);
+        Some(Slot { name: String::from_utf16_lossy(&name), at: at.map(|t| t.to_rfc3339()) })
+    };
+    let mut out: Vec<Slot> = newest.values().filter_map(|(_, f)| read(f)).collect();
+    out.sort_by(|a, b| b.at.cmp(&a.at));
+    out
+}
+
+/// The settings that go with the saves: the runner's own, VISE's and those beside the mods.
+pub fn settings(r: &Runner, titles: &[PathBuf]) -> Vec<PathBuf> {
+    let own = ["settings.ini", "menu_style.ini", "controls.ini", "storage/settings/settings.xml"];
+    let mut out: Vec<PathBuf> = titles.iter().flat_map(|t| own.iter().map(|f| t.join(f))).collect();
+    out.push(r.dir.join("vise.ini"));
+    let plugins = r.vise.as_ref().map(|v| r.dir.join(&v.plugins));
+    for dir in r.native_dirs.iter().chain([&r.native_dir]).chain(&plugins) {
+        let mut found: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        found.retain(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ini")) && !out.contains(p));
+        found.sort();
+        out.append(&mut found);
+    }
+    out.retain(|p| p.is_file());
+    out
 }
 
 /// Every place this Vodka may keep the title's data. A launcher can point it elsewhere.
@@ -82,19 +146,22 @@ pub fn list(store: &Path) -> Vec<Copy> {
     all
 }
 
-/// Copy the saves. Returns `None` when there are none, or when the newest copy already matches.
-pub fn keep(store: &Path, titles: &[PathBuf], why: &str, by_hand: bool) -> Result<Option<Copy>> {
+/// Copy the saves, and the settings with them. Returns `None` when there are none, or when the newest copy already matches.
+pub fn keep(store: &Path, titles: &[PathBuf], settings: &[PathBuf], why: &str, by_hand: bool) -> Result<Option<Copy>> {
     let from: Vec<PathBuf> = titles.iter().map(|t| t.join("saves")).filter(|d| fsx::walk(d).is_ok_and(|f| !f.is_empty())).collect();
     if from.is_empty() {
         return Ok(None);
     }
     let read = || -> Result<(String, u64)> {
-        let all = from.iter().map(|d| read(d)).collect::<Result<Vec<_>>>()?;
+        let mut all = from.iter().map(|d| read(d)).collect::<Result<Vec<_>>>()?;
+        for p in settings {
+            all.push((fsx::sha256_file(p)?, fs::metadata(p)?.len()));
+        }
         Ok((all.iter().map(|(h, _)| h.as_str()).collect::<Vec<_>>().join("+"), all.iter().map(|(_, n)| n).sum()))
     };
     let (sha, size) = read()?;
     let old = list(store);
-    if let Some(c) = old.first().filter(|c| c.sha == sha && c.from == from) {
+    if let Some(c) = old.first().filter(|c| c.sha == sha && c.from == from && c.settings == settings) {
         if !by_hand || c.by_hand {
             return Ok(None);
         }
@@ -109,8 +176,12 @@ pub fn keep(store: &Path, titles: &[PathBuf], why: &str, by_hand: bool) -> Resul
         for (i, d) in from.iter().enumerate() {
             copy_dir(d, &dir.join(i.to_string()))?;
         }
+        fs::create_dir_all(dir.join("settings"))?;
+        for (i, p) in settings.iter().enumerate() {
+            fsx::copy_verified(p, &dir.join("settings").join(i.to_string()))?;
+        }
         ensure!(read()?.0 == sha, "The game was saving at that moment. Try again.");
-        let c = Copy { id: id.clone(), at: chrono::Utc::now().to_rfc3339(), why: why.into(), by_hand, size, sha: sha.clone(), from: from.clone() };
+        let c = Copy { id: id.clone(), at: chrono::Utc::now().to_rfc3339(), why: why.into(), by_hand, size, sha: sha.clone(), from: from.clone(), settings: settings.to_vec() };
         fsx::write_json(&dir.join("copy.json"), &c)?; // last: a copy without it is not listed
         Ok(c)
     };
@@ -167,6 +238,19 @@ pub fn restore(store: &Path, id: &str) -> Result<()> {
     }
     for d in &c.from {
         let _ = fs::remove_dir_all(beside(d, "old"));
+    }
+    Ok(())
+}
+
+/// Put a copy's settings back and leave the saves alone. The caller copies the present ones first.
+pub fn restore_settings(store: &Path, id: &str) -> Result<()> {
+    let c = list(store).into_iter().find(|c| c.id == id).context("This copy no longer exists")?;
+    ensure!(!c.settings.is_empty(), "This copy holds no settings");
+    // Everything is read before anything is written.
+    let read = |(i, p)| -> Result<(&PathBuf, Vec<u8>)> { Ok((p, fs::read(store.join(&c.id).join("settings").join(usize::to_string(&i)))?)) };
+    for (p, bytes) in c.settings.iter().enumerate().map(read).collect::<Result<Vec<_>>>()? {
+        fs::create_dir_all(p.parent().context("No folder")?)?;
+        fsx::write_atomic(p, &bytes)?;
     }
     Ok(())
 }
@@ -295,14 +379,14 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let (d, store) = (title(t.path()), t.path().join("store"));
         let dirs = [d.clone()];
-        let first = keep(&store, &dirs, "x", false).unwrap().unwrap();
-        assert!(keep(&store, &dirs, "x", false).unwrap().is_none());
-        assert!(keep(&store, &dirs, "mine", true).unwrap().is_some_and(|c| c.by_hand && c.id == first.id), "kept for good");
-        assert!(keep(&store, &dirs, "mine", true).unwrap().is_none());
+        let first = keep(&store, &dirs, &[], "x", false).unwrap().unwrap();
+        assert!(keep(&store, &dirs, &[], "x", false).unwrap().is_none());
+        assert!(keep(&store, &dirs, &[], "mine", true).unwrap().is_some_and(|c| c.by_hand && c.id == first.id), "kept for good");
+        assert!(keep(&store, &dirs, &[], "mine", true).unwrap().is_none());
         assert_eq!(list(&store).len(), 1);
         fs::write(d.join("saves/a/manifest"), "two").unwrap();
         fs::write(d.join("saves/new"), "n").unwrap();
-        assert!(keep(&store, &dirs, "y", true).unwrap().is_some());
+        assert!(keep(&store, &dirs, &[], "y", true).unwrap().is_some());
         restore(&store, &first.id).unwrap();
         assert_eq!(fs::read_to_string(d.join("saves/a/manifest")).unwrap(), "one");
         assert!(!d.join("saves/new").exists());
@@ -313,12 +397,64 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_shows_its_saved_games_and_gives_the_settings_back_alone() {
+        let t = tempfile::tempdir().unwrap();
+        let (d, store) = (title(t.path()), t.path().join("store"));
+        let game = |slot: &str, version: u32, name: &str, at: u32| {
+            let mut b = vec![0u8; 296];
+            b[16..20].copy_from_slice(&at.to_le_bytes());
+            for (i, u) in name.encode_utf16().enumerate() {
+                b[36 + i * 2..38 + i * 2].copy_from_slice(&u.to_le_bytes());
+            }
+            let v = d.join(format!("saves/0009/user/{slot}/v{version}"));
+            fs::create_dir_all(&v).unwrap();
+            fs::write(v.join("1"), b).unwrap();
+        };
+        game("SARC0000~a", 9, "Old", 1_700_000_000);
+        game("SARC0000~a", 10, "Première", 1_700_000_100);
+        game("SARC0015~b", 2, "(Auto) Last", 1_700_000_200);
+        let ini = d.join("settings.ini");
+        fs::write(&ini, "a=1").unwrap();
+        let settings = [ini.clone()];
+        let first = keep(&store, &[d.clone()], &settings, "x", false).unwrap().unwrap();
+        let all = listed(&store);
+        assert_eq!(all[0].slots.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["(Auto) Last", "Première"]);
+        assert_eq!(all[0].slots[0].at.as_deref(), Some("2023-11-14T22:16:40+00:00"));
+
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        fs::write(&ini, "a=2").unwrap();
+        fs::write(d.join("saves/a/manifest"), "two").unwrap();
+        assert!(keep(&store, &[d.clone()], &settings, "y", false).unwrap().is_some());
+        restore_settings(&store, &first.id).unwrap();
+        assert_eq!(fs::read_to_string(&ini).unwrap(), "a=1");
+        assert_eq!(fs::read_to_string(d.join("saves/a/manifest")).unwrap(), "two");
+        // Settings alone are a change too, and copies from before this have none to give back.
+        assert!(keep(&store, &[d.clone()], &settings, "z", false).unwrap().is_some());
+        let bare = keep(&store, &[d.clone()], &[], "w", false).unwrap().unwrap();
+        assert!(restore_settings(&store, &bare.id).is_err());
+    }
+
+    #[test]
+    fn settings_are_the_runners_own_and_those_beside_the_mods() {
+        let (_t, exe) = crate::runner::tests::fixture();
+        let dir = exe.parent().unwrap();
+        let d = title(dir);
+        for f in ["mods/a.ini", "mods/a.asi", "plugins/b.ini", "vise.ini"] {
+            fs::write(dir.join(f), "x").unwrap();
+        }
+        fs::write(d.join("settings.ini"), "x").unwrap();
+        let r = crate::runner::inspect(&exe, None, None).unwrap();
+        let found = settings(&r, &[d.clone()]);
+        assert_eq!(found, [d.join("settings.ini"), dir.join("vise.ini"), dir.join("mods/a.ini"), dir.join("plugins/b.ini")]);
+    }
+
+    #[test]
     fn old_automatic_copies_go_but_copies_by_hand_stay() {
         let t = tempfile::tempdir().unwrap();
         let (d, store) = (title(t.path()), t.path().join("store"));
         for i in 0..KEEP + 4 {
             fs::write(d.join("saves/a/manifest"), i.to_string()).unwrap();
-            keep(&store, &[d.clone()], "x", i == 0).unwrap().unwrap();
+            keep(&store, &[d.clone()], &[], "x", i == 0).unwrap().unwrap();
             std::thread::sleep(std::time::Duration::from_millis(3));
         }
         let all = list(&store);
@@ -329,7 +465,7 @@ mod tests {
     fn a_locked_save_leaves_everything_in_place() {
         let t = tempfile::tempdir().unwrap();
         let (d, store) = (title(t.path()), t.path().join("store"));
-        let c = keep(&store, &[d.clone()], "x", false).unwrap().unwrap();
+        let c = keep(&store, &[d.clone()], &[], "x", false).unwrap().unwrap();
         fs::write(d.join("saves/a/manifest"), "two").unwrap();
         let open = fs::File::open(d.join("saves/a/manifest")).unwrap();
         assert!(restore(&store, &c.id).is_err());
