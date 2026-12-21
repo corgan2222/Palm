@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowUpCircle, Check, Compass, Cpu, Download, House, ScrollText, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
 import { api, MOD_FILES, pickLauncher, versionText, type Boot, type Catalogue, type Installed, type Item, type Updates } from "./api";
-import { useInstaller, type Failed } from "./install";
+import { useInstaller } from "./install";
 import { en, resolve, setLang, t, tn, tr } from "./i18n";
 import { play, setSounds } from "./sound";
 import { Button, Ctx, playLabel, shownList, type Page, type Store } from "./ui";
@@ -20,7 +20,6 @@ import { Finder } from "./pages/Finder";
 import { Notes } from "./pages/Notes";
 import { Legal } from "./pages/Legal";
 import { Runners } from "./pages/Runners";
-import { AskAi, type AiCase } from "./pages/AskAi";
 
 /** A button on a toast. */
 type Action = { label: string; run: () => void };
@@ -143,19 +142,7 @@ export function App() {
     },
     [toast, reload],
   );
-  const [ai, setAi] = useState<AiCase | null>(null);
-  // A failed install offers a ready request for an AI assistant, so its toast stays until dismissed.
-  const fail = useCallback(
-    (text: string, f: Failed) =>
-      toast(text, true, {
-        label: t("Ask an AI"),
-        run: () => {
-          const m = catalogueRef.current?.mods.find((x) => x.uid === f.uid);
-          setAi({ tried: t("I tried to install {name} with Palm.", { name: f.name }), mod: { name: f.name, version: f.tag ?? m?.version, source: m?.source, page: m?.page }, error: f.error });
-        },
-      }),
-    [toast],
-  );
+  const fail = useCallback((text: string) => toast(text, true), [toast]);
   const wantLoaders = useRef(false);
   const { jobs, ask, install, onDownloads } = useInstaller(installedNow, fail, useCallback(() => wantLoaders.current, []));
 
@@ -262,7 +249,6 @@ export function App() {
     () =>
       boot && {
         boot, setBoot, setPalmUpdate, catalogue, loading, refreshCatalogue, installed, updates: live, reload, tick, items, page, jobs, toast, attempt,
-        askAi: setAi,
         install: (t) => void install(t),
         checkUpdates: async () => {
           await attempt(async () => {
@@ -514,7 +500,6 @@ export function App() {
         </div>
       )}
       {ask && <AskDialog key={ask.review?.token ?? ask.uid} ask={ask} />}
-      {ai && <AskAi c={ai} onClose={() => setAi(null)} />}
       {finding && <Finder onClose={() => setFinding(false)} />}
       {legal && store && (
         <Legal

@@ -96,8 +96,6 @@ export type Settings = {
   language: "auto" | "en" | "de";
   /** The older sidebar and card grid. */
   classicLayout: boolean;
-  /** Agents connected through palm --mcp may change mods. */
-  agentsMayChange: boolean;
   /** VISE and ViceHook update only on their own button. */
   loadersByHand: boolean;
   /** Get a missing VISE or ViceHook with the mod that needs it, without asking. */
@@ -159,8 +157,6 @@ export type Boot = {
   showNotes: boolean;
   /** The Windows account name, for the welcome on Home. */
   userName: string | null;
-  /** This palm.exe, for connecting an AI agent. */
-  exe: string;
 };
 export type Candidate = { path: string; foundBy: string; version: string | null };
 export type SourceState = { id: string; count: number; fetchedAt: number | null; stale: string | null; error: string | null };
@@ -263,10 +259,6 @@ export type Update = { tag: string; at: string | null; kept: boolean };
 /** `updates` waits for "Update all"; `kept` are hints for mods whose version the user keeps. */
 export type Updates = { updates: Record<string, Update>; errors: string[]; kept?: Record<string, Update> };
 export type From = { download: string } | { file: string } | { page: { uid: string; path: string } };
-/** An install that failed, or whose check found something worth asking about. */
-export type Problem = { at: string; uid: string; name: string; version: string | null; source: string; page: string; error: string | null; findings: Finding[] };
-/** What "Ask an AI" puts in its request; the user's folder name is left out. */
-export type AiContext = { diagnostics: string; log: string[]; problems: Problem[] };
 /** The GitHub sign-in; the token itself never reaches the interface. */
 export type GitHub = { login: string | null; device: boolean; dropped: boolean };
 
@@ -348,7 +340,6 @@ export const api = {
   readOptions: (id: string, path: string) => invoke<string>("options_read", { id, path }),
   writeOptions: (id: string, path: string, was: string, now: string) => invoke<void>("options_write", { id, path, was, now }),
   browserFiles: (uid: string, since: number) => invoke<NewFile[]>("browser_files", { uid, since }),
-  aiContext: () => invoke<AiContext>("ai_context"),
   github: () => invoke<GitHub>("github_state"),
   githubSignIn: (token: string) => invoke<GitHub>("github_sign_in", { token }),
   githubSignOut: () => invoke<GitHub>("github_sign_out"),

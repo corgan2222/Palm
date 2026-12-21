@@ -103,19 +103,6 @@ Optional. GitHub answers 60 anonymous requests an hour; signed in, 5,000. In Set
 
 The token is kept in the Windows Credential Manager, never in Palm's settings, log or diagnostics, and is sent to `api.github.com` only. If GitHub stops accepting it, Palm signs out by itself and says so.
 
-## AI agents
-
-An AI assistant that supports the [Model Context Protocol](https://modelcontextprotocol.io) can work with Palm. Settings > AI agents shows the command to connect it, `"<path to palm.exe>" --mcp`, and a ready entry for the assistant's MCP settings, each with a copy button. Palm then runs without a window and talks to the assistant only.
-
-- An agent can always read: Palm's status, the runner and game version, the mod list in Discover, a mod's versions and description, the check Palm shows before an install, your installed mods, available updates, and the last install problems with the end of the log.
-- It can install, update, switch and uninstall mods only after you turn on "AI agents may change mods". That switch is off by default.
-- Its changes take the same path as your clicks: the same checks, Defender scan, backups and undo. It cannot install past a conflict or a mod that unlocks GTA+, and nothing changes while the game runs. A mod whose site lets only people download it needs you to download the file; the agent then installs that file.
-- The window and an agent never change mods at the same moment: the second one is told "Palm is busy changing mods" and can try again a moment later.
-
-Scripts get the same tools with JSON output: `palm.exe --json` lists them, `palm.exe --json search_mods query=trainer` runs one.
-
-When an install runs into a problem, "Ask an AI" prepares a request with what you tried, the mod, the check's findings, your runner, game version, installed mods and the last log lines, for you to copy into any assistant. Palm sends it nowhere.
-
 ## Limits
 
 - Runners and launchers are not listed, because they are not mods. VIper mods are not supported: they are only released through VIper's own launcher.
@@ -137,7 +124,6 @@ Rust and Tauri 2 do all file work. React and TypeScript draw the interface.
 ```
 src-tauri/src/
   app.rs         commands, settings, start-up, log
-  agent.rs       palm --mcp and --json, for AI agents and scripts
   signin.rs      optional GitHub sign-in, token in the Credential Manager
   detect.rs      finds Vodka, Shadder and the game
   runner.rs      reads a Vodka or Shadder folder; on/off switches

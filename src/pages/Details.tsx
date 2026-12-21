@@ -226,21 +226,6 @@ export function Details({ uid, near, onBack }: { uid: string; near: string[] | n
           ) : view === "checks" ? (
             <>
               {report ? <Findings list={report.findings} /> : <p className="soft">{t("Checking.")}</p>}
-              {report?.findings.some((f) => f.level === "warn" || f.level === "block") && (
-                <p>
-                  <Button
-                    onClick={() =>
-                      s.askAi({
-                        tried: t("I looked at {name} in Palm before installing it.", { name: mod.name }),
-                        mod,
-                        findings: report.findings.filter((f) => f.level === "warn" || f.level === "block"),
-                      })
-                    }
-                  >
-                    {t("Ask an AI")}
-                  </Button>
-                </p>
-              )}
               {mod.works.length > 0 && (
                 <>
                   <h2>{t("Test results")}</h2>

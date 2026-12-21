@@ -83,8 +83,6 @@ pub struct Settings {
     pub language: String,
     /// The older sidebar and card grid instead of the icon rail and list.
     pub classic_layout: bool,
-    /// AI agents connected through `palm --mcp` may install, update, switch and uninstall mods.
-    pub agents_may_change: bool,
     /// VISE and ViceHook update only on their own button: Update all leaves them out.
     pub loaders_by_hand: bool,
     /// Get a missing VISE or ViceHook together with the mod that needs it, without asking.
@@ -157,7 +155,6 @@ impl Default for Settings {
             startup_notice: true,
             language: "auto".into(),
             classic_layout: false,
-            agents_may_change: false,
             loaders_by_hand: true,
             fetch_loaders: false,
         }
@@ -454,8 +451,6 @@ pub struct Boot {
     show_notes: bool,
     /// The Windows account name, for the welcome on Home. Shown only inside the app.
     user_name: Option<String>,
-    /// This palm.exe, for the command that connects an AI agent.
-    exe: PathBuf,
 }
 
 /// The Windows account name with a capital first letter, so "josiah" greets as "Josiah".
@@ -464,27 +459,6 @@ fn user_name() -> Option<String> {
     let mut c = n.trim().chars();
     let first = c.next()?;
     Some(first.to_uppercase().chain(c).collect())
-}
-
-/// Where Palm stands, for an agent: versions, the runner, and whether the game runs.
-pub(crate) fn status_now(s: &App) -> serde_json::Value {
-    let (runner, error) = match s.runner() {
-        Ok(r) => (r, None),
-        Err(e) => (None, Some(text(e))),
-    };
-    serde_json::json!({
-        "palm": env!("CARGO_PKG_VERSION"),
-        "runner": runner.as_ref().map(|r| serde_json::json!({
-            "name": r.name, "version": r.version, "folder": r.dir, "modsFolder": r.native_dir,
-            "vise": r.vise.as_ref().map(|v| v.version.clone().unwrap_or_else(|| "unknown version".into())),
-            "warnings": r.warnings,
-        })),
-        "runnerError": error,
-        "gameBuild": s.game_build(),
-        "gameRunning": runner.as_ref().is_some_and(|r| r.running),
-        "agentsMayChange": s.settings().agents_may_change,
-        "signedInToGitHub": s.net.login().is_some(),
-    })
 }
 
 fn boot_now(s: &App) -> Boot {
@@ -508,7 +482,6 @@ fn boot_now(s: &App) -> Boot {
         targets: s.targets(),
         show_notes: settings.onboarded && settings.seen_notes != env!("CARGO_PKG_VERSION"),
         user_name: user_name(),
-        exe: std::env::current_exe().unwrap_or_default(),
         settings,
     }
 }
@@ -890,7 +863,6 @@ impl App {
                 (path, info, version, Integrity::Local, None)
             }
         };
-        let (what, was) = (info.clone(), version.clone());
         let got = (|| {
         if let Some(threat) = defender::scan(&path) {
             say(&s.data, &format!("{} flagged by Windows Security: {threat}", info.name));
@@ -926,17 +898,8 @@ impl App {
         }
         Ok(r)
         })();
-        match &got {
-            Ok(r) if r.report.verdict != compat::Verdict::Green => s.note_problem(&r.info, r.version.clone(), None, &r.report),
-            Err(e) => s.note_problem(&what, was, Some(text_of(e)), &Report::default()),
-            Ok(_) => {}
-        }
         got
     }
-}
-
-fn text_of(e: &anyhow::Error) -> String {
-    format!("{e:#}")
 }
 
 /// A file picked from disk says little; its mod.json or first heading may say more. The
@@ -1002,7 +965,6 @@ impl App {
     pub(crate) fn install_now(&self, token: &str, accepted: bool, tell: &dyn Fn(usize, usize, &str)) -> Result<Record> {
         let s = self;
         let (review, r) = s.review(token)?;
-        let (what, was, report) = (review.info.clone(), review.version.clone(), review.report.clone());
         let got = (|| {
         ensure!(!r.running, "Vodka is running. Close the game first.");
         // A missing mod it needs may have been added by hand under another name, so the user may go on.
@@ -1055,9 +1017,6 @@ impl App {
         }
         Ok(rec)
         })();
-        if let Err(e) = &got {
-            s.note_problem(&what, was, Some(text_of(e)), &report);
-        }
         got
     }
 }
@@ -2056,66 +2015,6 @@ fn github_device_cancel(s: Tauri<App>) {
     *lock(&s.device) = None;
 }
 
-/// An install that failed, or whose check found something worth asking about.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct Problem {
-    pub at: String,
-    pub uid: String,
-    pub name: String,
-    pub version: Option<String>,
-    pub source: String,
-    pub page: String,
-    pub error: Option<String>,
-    /// Warnings and conflicts only.
-    pub findings: Vec<compat::Finding>,
-}
-
-/// Kept in a file, not in memory: the window and an agent's `palm --mcp` are two processes.
-const PROBLEMS_KEPT: usize = 5;
-
-impl App {
-    fn note_problem(&self, info: &ModInfo, version: Option<String>, error: Option<String>, report: &Report) {
-        let path = self.data.join("problems.json");
-        let mut all: Vec<Problem> = fsx::read_json(&path).unwrap_or_default();
-        all.push(Problem {
-            at: chrono::Utc::now().to_rfc3339(),
-            uid: info.uid.clone(),
-            name: info.name.clone(),
-            version,
-            source: info.source.clone(),
-            page: info.page.clone(),
-            error: error.map(|e| scrub(&e)),
-            findings: report.findings.iter().filter(|f| f.level >= Level::Warn).cloned().collect(),
-        });
-        let extra = all.len().saturating_sub(PROBLEMS_KEPT);
-        all.drain(..extra);
-        let _ = fsx::write_json(&path, &all);
-    }
-
-    /// The last install problems, newest first.
-    pub(crate) fn problems(&self) -> Vec<Problem> {
-        let mut all: Vec<Problem> = fsx::read_json(&self.data.join("problems.json")).unwrap_or_default();
-        all.reverse();
-        all
-    }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AiContext {
-    diagnostics: String,
-    log: Vec<String>,
-    problems: Vec<Problem>,
-}
-
-/// What "Ask an AI" puts in its request: the diagnostics text, the last log lines and install
-/// problems, all with the user's folder name left out. Nothing here is sent anywhere.
-#[tauri::command(async)]
-fn ai_context(s: Tauri<App>) -> AiContext {
-    AiContext { diagnostics: diagnostics_now(&s), log: s.log_tail(40).iter().map(|l| scrub(l)).collect(), problems: s.problems() }
-}
-
 #[tauri::command(async)]
 fn clear_cache(s: Tauri<App>) -> Res<()> {
     s.net.clear().map_err(text)
@@ -2266,25 +2165,6 @@ impl App {
         *lock(&app.notice) = (!notes.is_empty()).then(|| notes.join("\n"));
         Ok(app)
     }
-
-    /// Settings and listing facts as the window last saved them. An agent reads them before each tool call.
-    pub(crate) fn reread(&self) {
-        if let Ok(mut set) = fsx::read_json::<Settings>(&self.data.join("settings.json")) {
-            if set.download_dir.as_os_str().is_empty() {
-                set.download_dir = self.data.join("downloads");
-            }
-            *lock(&self.settings) = set;
-        }
-        *lock(&self.facts) = facts::load(&self.data.join("facts.json"));
-    }
-
-    pub(crate) fn settings_now(&self) -> Settings {
-        self.settings()
-    }
-
-    pub(crate) fn say(&self, text: &str) {
-        say(&self.data, text);
-    }
 }
 
 /// The data folder: PALM_DATA keeps a second, separate set of data, for testing or a portable copy.
@@ -2307,10 +2187,6 @@ fn setup(app: &AppHandle) -> Result<()> {
 
 pub fn run() {
     let context = tauri::generate_context!();
-    // `palm --mcp` and `palm --json` serve AI agents and scripts: no window, no single-instance check.
-    if let Some(code) = crate::agent::main(&context.config().identifier) {
-        std::process::exit(code);
-    }
     let mut app = tauri::Builder::default();
     // Two copies writing the same records would damage them. A test build with its own data
     // may run beside the installed Palm.
@@ -2348,7 +2224,7 @@ pub fn run() {
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, open_protection_history, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves,
-            github_state, github_sign_in, github_sign_out, github_device_start, github_device_wait, github_device_cancel, ai_context
+            github_state, github_sign_in, github_sign_out, github_device_start, github_device_wait, github_device_cancel
         ])
         .run(context)
         .expect("Palm could not start");
