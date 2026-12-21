@@ -1198,6 +1198,11 @@ export const de: Record<string, string> = {
   Type: "Art",
   Popularity: "Beliebtheit",
   "Classic layout": "Klassisches Layout",
+  "View": "Ansicht",
+  "Compact list": "Kompakte Liste",
+  "Tiles": "Kacheln",
+  "List with pictures": "Liste mit Bildern",
+  "Large tiles with the summary": "Große Kacheln mit Beschreibung",
   "The older wide sidebar and mod cards instead of the icon rail and list.": "Die ältere breite Seitenleiste und Mod-Karten statt Symbolleiste und Liste.",
   // Vodka test builds
   "For Vodka's test builds, such as release candidates. Choose vodka.exe in the test build's folder. Its mods stay apart from the stable Vodka's.": "Für Testversionen von Vodka, etwa Release Candidates. Wähl vodka.exe im Ordner der Testversion. Ihre Mods bleiben getrennt von denen des stabilen Vodka.",

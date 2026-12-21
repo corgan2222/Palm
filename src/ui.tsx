@@ -472,7 +472,8 @@ export function SourceTag({ mod }: { mod: Listed }) {
   );
 }
 
-export function ModCard({ mod }: { mod: Listed }) {
+/** A mod as a tile. `full` adds its summary, for the view with three large tiles a row. */
+export function ModCard({ mod, full }: { mod: Listed; full?: boolean }) {
   const s = useStore();
   return (
     <article className="card">
@@ -513,6 +514,7 @@ export function ModCard({ mod }: { mod: Listed }) {
             .filter(Boolean)
             .join(" · ") || " "}
         </small>
+        {full && <p className="sum">{mod.summary}</p>}
         <div className="by">
           <small>{mod.author}</small>
           <Get mod={mod} />
@@ -567,6 +569,62 @@ export function Reach({ mod }: { mod: Pick<ModInfo, "downloads" | "stars" | "lik
     </span>
   ) : (
     <span className="reach none">–</span>
+  );
+}
+
+/** A listed mod as a wide row: picture, what it is, who tested it, and the button. */
+export function ModWide({ mod }: { mod: Listed }) {
+  const s = useStore();
+  const dates = [
+    mod.version && (/^v?\d/.test(mod.version) ? mod.version.replace(/^v?/, "v") : mod.version),
+    mod.listed && t("released {date}", { date: day(mod.listed) }),
+    mod.updated && day(mod.updated) !== day(mod.listed) && t("updated {date}", { date: day(mod.updated) }),
+  ].filter(Boolean);
+  return (
+    <article className="rowcard">
+      <button type="button" className="shot" tabIndex={-1} aria-hidden onClick={() => s.openMod(mod.uid)}>
+        <Art mod={mod} />
+      </button>
+      {isToday(mod) ? (
+        <span className="new" title={t("First listed in the last 24 hours")}>
+          <Star size={13} fill="currentColor" aria-hidden /> {t("New · 24 h")}
+        </span>
+      ) : isUnseen(mod) ? (
+        <span className="new" title={t("Listed since you last looked at Discover")}>
+          <Star size={13} fill="currentColor" aria-hidden /> {t("New for you")}
+        </span>
+      ) : (
+        isNew(mod) && (
+          <span className="new seen" title={t("First listed in the last seven days")}>
+            <Star size={13} aria-hidden /> {t("New")}
+          </span>
+        )
+      )}
+      <div className="body">
+        <div className="head">
+          <h3>
+            <button type="button" title={mod.name} onClick={() => s.openMod(mod.uid)}>
+              {mod.name}
+            </button>
+            {mod.author && <small>{t("by {author}", { author: mod.author })}</small>}
+          </h3>
+          <span className="acts">
+            <Lists mod={mod} />
+            <Fav mod={mod} />
+          </span>
+        </div>
+        {mod.summary && <p className="sum">{mod.summary}</p>}
+        <div className="tags">
+          <Category id={mod.category} />
+          <VodkaTag word={mod.vodka} />
+          <SourceTag mod={mod} />
+        </div>
+        <div className="foot">
+          <small>{dates.join(" · ")}</small>
+          <Get mod={mod} />
+        </div>
+      </div>
+    </article>
   );
 }
 

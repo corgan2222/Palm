@@ -2,13 +2,16 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Car,
   Gamepad2,
+  Grid2x2,
   LayoutGrid,
   Link2,
+  List,
   type LucideIcon,
   Map as MapIcon,
   Plug,
   Radio,
   RefreshCw,
+  Rows3,
   Search,
   Shapes,
   Shirt,
@@ -19,7 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { ago, api, CATEGORIES, SOURCES, type Listed } from "../api";
-import { Button, Empty, Ghosts, isNew, isToday, markSeen, Modal, ModCard, ModRow, RunnerPick, shownList, Tabs, useStore } from "../ui";
+import { Button, Empty, Ghosts, isNew, isToday, markSeen, Modal, ModCard, ModRow, ModWide, RunnerPick, shownList, Tabs, useStore } from "../ui";
 import { en, t, tn, tr } from "../i18n";
 
 const proof = (m: Listed) => ({ works: 6, early: 3, author: 2, none: 1, mixed: 0, broken: -6 })[m.vodka.kind];
@@ -51,6 +54,16 @@ const ICONS: Record<string, LucideIcon> = {
   multiplayer: Users,
   other: Shapes,
 };
+
+/** How Discover lays its mods out. Kept across starts: it is a matter of taste, not of the moment. */
+type View = "rows" | "tiles" | "wide" | "big";
+const VIEWS: [View, string, LucideIcon][] = [
+  ["rows", en("Compact list"), List],
+  ["tiles", en("Tiles"), LayoutGrid],
+  ["wide", en("List with pictures"), Rows3],
+  ["big", en("Large tiles with the summary"), Grid2x2],
+];
+const VIEW_KEY = "palm.discover.view";
 
 // Kept while the app runs, so going back from a mod lands on the same list.
 const kept = { q: "", cat: "", sort: "listed", works: false, saved: false, fresh: false, today: false, hide: false, list: "", source: "" };
@@ -133,6 +146,9 @@ export function Discover() {
   };
 
   const rail = !s.boot.settings.classicLayout;
+  // Until one is chosen, each layout keeps the view it came with.
+  const [picked, setPicked] = useState(localStorage.getItem(VIEW_KEY));
+  const view: View = VIEWS.find(([id]) => id === picked)?.[0] ?? (rail ? "rows" : "tiles");
   const count = (c: string) => (c ? matching.filter((m) => group(m.category) === c).length : matching.length);
   const tools = (
     <div className="tools">
@@ -180,6 +196,23 @@ export function Discover() {
       <button type="button" className="icon box" aria-label={t("Refresh")} title={t("Refresh")} disabled={s.loading} onClick={() => void s.refreshCatalogue(true)}>
         <RefreshCw size={18} className={s.loading ? "spin" : ""} />
       </button>
+      <div className="views" role="group" aria-label={t("View")}>
+        {VIEWS.map(([id, name, Icon]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={view === id}
+            aria-label={t(name)}
+            title={t(name)}
+            onClick={() => {
+              localStorage.setItem(VIEW_KEY, id);
+              setPicked(id);
+            }}
+          >
+            <Icon size={18} />
+          </button>
+        ))}
+      </div>
     </div>
   );
   const chips = (
@@ -209,7 +242,7 @@ export function Discover() {
       </div>
     ));
   const results = shown.length ? (
-    rail ? (
+    view === "rows" ? (
       <div className="mlist">
         <div className="mhead" aria-hidden>
           <span />
@@ -223,15 +256,21 @@ export function Discover() {
           <ModRow key={m.uid} mod={m} />
         ))}
       </div>
-    ) : (
-      <div className="grid">
+    ) : view === "wide" ? (
+      <div className="rows">
         {shown.map((m) => (
-          <ModCard key={m.uid} mod={m} />
+          <ModWide key={m.uid} mod={m} />
+        ))}
+      </div>
+    ) : (
+      <div className={view === "big" ? "grid big" : "grid"}>
+        {shown.map((m) => (
+          <ModCard key={m.uid} mod={m} full={view === "big"} />
         ))}
       </div>
     )
   ) : s.loading || !s.catalogue ? (
-    rail ? (
+    view === "rows" ? (
       <div className="mlist" aria-hidden>
         {Array.from({ length: 8 }, (_, i) => (
           <div key={i} className="mrow ghost" />
