@@ -61,6 +61,13 @@ const TOOLS: &[Tool] = &[
         run: |s, a| Box::pin(async move { Ok(report(&s.precheck(&known(s, &arg(&a, "uid")?).await?.uid)?)) }),
     },
     Tool { name: "installed_mods", about: "Mods installed in the current runner, with their version, state (on, off, partly, fixed, damaged) and health check.", args: NONE, change: false, run: |s, _| Box::pin(installed(s)) },
+    Tool {
+        name: "foundations",
+        about: "VISE and ViceHook in the current runner: whether they are there and on, their version, their files, and which installed mods need them.",
+        args: NONE,
+        change: false,
+        run: |s, _| Box::pin(async move { Ok(json!(app::foundations_now(s)?)) }),
+    },
     Tool { name: "check_updates", about: "Newer versions of the installed mods. Asks each mod's source, so call it rarely.", args: NONE, change: false, run: |s, _| Box::pin(updates(s)) },
     Tool {
         name: "problems",

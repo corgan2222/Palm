@@ -1,5 +1,23 @@
 // German texts, keyed by the English. Keep each entry's {placeholders}; scripts/check-i18n.mjs checks them.
 export const de: Record<string, string> = {
+  // Foundations
+  "Foundations": "Grundlagen",
+  "Not installed": "Nicht installiert",
+  "Not installed by itself. VISE brings its own copy, so mods that need ViceHook still load.": "Nicht einzeln installiert. VISE bringt eine eigene Kopie mit, deshalb laden Mods, die ViceHook brauchen, trotzdem.",
+  "version unknown": "Version unbekannt",
+  "installed by Palm": "von Palm installiert",
+  "installed by hand": "von Hand eingebaut",
+  "Needed by: {list}": "Gebraucht von: {list}",
+  "No installed mod names it as needed.": "Kein installierter Mod nennt es als Bedarf.",
+  "VISE loads the plugins in plugins and the scripts in scripts. It is not a mod but the ground mods stand on.": "VISE lädt die Plugins im Ordner plugins und die Skripte im Ordner scripts. Es ist kein Mod, sondern die Grundlage, auf der Mods laufen.",
+  "ViceHook loads the .asi files beside it in mods. It is not a mod but the ground mods stand on.": "ViceHook lädt die .asi-Dateien neben sich im Ordner mods. Es ist kein Mod, sondern die Grundlage, auf der Mods laufen.",
+  "Turn off {name}?": "{name} ausschalten?",
+  "Turn off anyway": "Trotzdem ausschalten",
+  "These mods need {name} and stop working until you turn it back on:": "Diese Mods brauchen {name} und laufen nicht mehr, bis du es wieder einschaltest:",
+  "This mod needs ViceHook": "Dieser Mod braucht ViceHook",
+  "Install ViceHook too": "ViceHook mitinstallieren",
+  "{name} links to ViceHook, which you do not have yet. Palm can install both, ViceHook first.": "{name} baut auf ViceHook auf, das du noch nicht hast. Palm kann beides installieren, zuerst ViceHook.",
+  "Install ViceHook first. VISE also includes it.": "Installier zuerst ViceHook. VISE enthält es ebenfalls.",
   // Keep this version, change source
   "Keep this version": "Fassung behalten",
   "Palm keeps this version": "Palm behält diese Fassung",
