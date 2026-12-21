@@ -2335,3 +2335,11 @@ body {
   align-items: center;
   gap: 3px;
 }
+.details .step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.details .step .push {
+  flex: 1;
+}

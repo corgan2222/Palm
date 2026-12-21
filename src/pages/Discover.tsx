@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link2, RefreshCw, Search, X } from "lucide-react";
 import { ago, api, CATEGORIES, SOURCES, type Listed } from "../api";
-import { Button, Empty, Ghosts, isNew, Modal, ModCard, Tabs, useStore } from "../ui";
+import { Button, Empty, Ghosts, isNew, Modal, ModCard, shownList, Tabs, useStore } from "../ui";
 import { en, t, tr } from "../i18n";
 
 const proof = (m: Listed) => ({ works: 6, early: 3, author: 2, none: 1, mixed: 0, broken: -6 })[m.vodka.kind];
@@ -60,6 +60,8 @@ export function Discover() {
       .sort(SORTS[sort][1]);
   }, [all, q, sort, works, saved, fresh, hide, list, lists, source, favs, s.installed]);
   const shown = matching.filter((m) => !cat || group(m.category) === cat);
+  shownList.uids = shown.map((m) => m.uid);
+  useEffect(() => () => void (shownList.uids = []), []);
   const cats = Object.keys(CATEGORIES).filter((c) => c !== "unsorted" && all.some((m) => group(m.category) === c));
   const filters: [name: string, on: boolean, set: (v: boolean) => void, title: string][] = [
     [t("New this week"), fresh, setFresh, t("First listed in the last seven days")],
