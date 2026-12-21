@@ -19,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { ago, api, CATEGORIES, SOURCES, type Listed } from "../api";
-import { Button, Empty, Ghosts, isNew, markSeen, Modal, ModCard, ModRow, RunnerPick, shownList, Tabs, useStore } from "../ui";
+import { Button, Empty, Ghosts, isNew, isToday, markSeen, Modal, ModCard, ModRow, RunnerPick, shownList, Tabs, useStore } from "../ui";
 import { en, t, tn, tr } from "../i18n";
 
 const proof = (m: Listed) => ({ works: 6, early: 3, author: 2, none: 1, mixed: 0, broken: -6 })[m.vodka.kind];
@@ -53,9 +53,9 @@ const ICONS: Record<string, LucideIcon> = {
 };
 
 // Kept while the app runs, so going back from a mod lands on the same list.
-const kept = { q: "", cat: "", sort: "featured", works: false, saved: false, fresh: false, hide: false, list: "", source: "" };
+const kept = { q: "", cat: "", sort: "listed", works: false, saved: false, fresh: false, today: false, hide: false, list: "", source: "" };
 /** Open Discover on one filter alone. */
-export const showOnly = (f: "saved" | "fresh") => Object.assign(kept, { q: "", cat: "", works: false, saved: false, fresh: false, hide: false, list: "", source: "", [f]: true });
+export const showOnly = (f: "saved" | "fresh") => Object.assign(kept, { q: "", cat: "", works: false, saved: false, fresh: false, today: false, hide: false, list: "", source: "", [f]: true });
 
 export function Discover() {
   const s = useStore();
@@ -65,6 +65,7 @@ export function Discover() {
   const [works, setWorks] = useState(kept.works);
   const [saved, setSaved] = useState(kept.saved);
   const [fresh, setFresh] = useState(kept.fresh);
+  const [today, setToday] = useState(kept.today);
   const [hide, setHide] = useState(kept.hide);
   const lists = s.boot.settings.lists ?? {};
   const [list, setList] = useState(kept.list in lists ? kept.list : "");
@@ -76,7 +77,7 @@ export function Discover() {
   const used = s.boot.sources.filter((x) => (x.optional ? settings.sourcesOn.includes(x.id) : !settings.sourcesOff.includes(x.id))).map((x) => [x.id, x.name]);
   const sources = [...used, ...(settings.links.length ? [["link", t(SOURCES.link)]] : [])];
   const [source, setSource] = useState(sources.some(([id]) => id === kept.source) ? kept.source : "");
-  Object.assign(kept, { q, cat, sort, works, saved, fresh, hide, list, source });
+  Object.assign(kept, { q, cat, sort, works, saved, fresh, today, hide, list, source });
 
   const favs = s.boot.settings.favourites;
   const all = useMemo(() => s.catalogue?.mods ?? [], [s.catalogue]);
@@ -88,12 +89,13 @@ export function Discover() {
       .filter((m) => !works || m.vodka.kind === "works")
       .filter((m) => !saved || favs.includes(m.uid))
       .filter((m) => !fresh || isNew(m))
+      .filter((m) => !today || isToday(m))
       .filter((m) => !hide || !here.has(m.uid))
       .filter((m) => !list || (lists[list] ?? []).includes(m.uid))
       .filter((m) => !source || m.source === source)
       .filter((m) => words.every((w) => `${m.name} ${m.summary} ${m.author}`.toLowerCase().includes(w)))
       .sort(SORTS[sort][1]);
-  }, [all, q, sort, works, saved, fresh, hide, list, lists, source, favs, s.installed]);
+  }, [all, q, sort, works, saved, fresh, today, hide, list, lists, source, favs, s.installed]);
   const shown = matching.filter((m) => !cat || group(m.category) === cat);
   shownList.uids = shown.map((m) => m.uid);
   useEffect(() => () => void (shownList.uids = []), []);
@@ -101,6 +103,7 @@ export function Discover() {
   useEffect(() => markSeen, []);
   const cats = Object.keys(CATEGORIES).filter((c) => c !== "unsorted" && all.some((m) => group(m.category) === c));
   const filters: [name: string, on: boolean, set: (v: boolean) => void, title: string][] = [
+    [t("New in 24 h"), today, setToday, t("First listed in the last 24 hours")],
     [t("New this week"), fresh, setFresh, t("First listed in the last seven days")],
     [t("Proven on Vodka"), works, setWorks, t("At least three testers, three in four say it works")],
     [t("Saved"), saved, setSaved, t("Mods you marked with the heart")],
@@ -112,6 +115,7 @@ export function Discover() {
     setWorks(false);
     setSaved(false);
     setFresh(false);
+    setToday(false);
     setHide(false);
     setList("");
     setSource("");
