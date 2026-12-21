@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Anchor, Ban, Check, CircleHelp, Download, GitBranch, Globe, HardDrive, Heart, Link2, ListPlus, Loader2, Palmtree, Star, ThumbsUp, Trash2, TriangleAlert, X } from "lucide-react";
-import { api, CATEGORIES, SOURCES, thumb, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
+import { Ban, Check, CircleHelp, Download, Heart, ListPlus, Loader2, Palmtree, Star, ThumbsUp, Trash2, TriangleAlert, X } from "lucide-react";
+import { api, CATEGORIES, SOURCES, thumb, VICEHOOK, VISE, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
 import type { Job, Target } from "./install";
 import type { AiCase } from "./pages/AskAi";
 import { en, t, tn, tr } from "./i18n";
@@ -58,7 +58,7 @@ export function Button({
   busy,
   children,
   ...rest
-}: { kind?: "main" | "plain" | "quiet" | "danger"; icon?: ReactNode; busy?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+}: { kind?: "main" | "plain" | "quiet" | "danger" | "fix"; icon?: ReactNode; busy?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button {...rest} type="button" className={`btn ${kind} ${rest.className ?? ""}`} disabled={rest.disabled || busy}>
       {busy ? <Loader2 size={16} className="spin" /> : icon}
@@ -115,7 +115,9 @@ export function Get({ mod, big }: { mod: Pick<ModInfo, "uid" | "name">; big?: bo
   const s = useStore();
   const job = s.jobs[mod.uid];
   const here = s.installed.find((i) => i.record.info.uid === mod.uid);
-  const update = here && s.updates?.updates[here.record.id];
+  // VISE or ViceHook put there by hand is installed too, without a record.
+  const base = mod.uid === VISE ? (s.boot.runner?.vise ? "vise" : "") : mod.uid === VICEHOOK ? (s.boot.runner?.vicehookNative ? "vicehook" : "") : "";
+  const update = here ? s.updates?.updates[here.record.id] : base && s.updates?.updates[`foundation:${base}`];
   const cls = `get ${big ? "big" : ""}`;
   if (job)
     return (
@@ -128,7 +130,7 @@ export function Get({ mod, big }: { mod: Pick<ModInfo, "uid" | "name">; big?: bo
         </span>
       </span>
     );
-  if (here && !update)
+  if ((here || base) && !update)
     return (
       <span className={`${cls} have`}>
         <Check size={15} /> {t("Installed")}
@@ -425,14 +427,30 @@ export function Lists({ mod }: { mod: Pick<ModInfo, "uid" | "name"> }) {
 /** First listed within the last week. */
 export const isNew = (m: Listed) => !!m.listed && Date.now() - Date.parse(m.listed) < 7 * 86400_000;
 
-const SOURCE_ICON: Record<string, typeof Globe> = { portwatch: Anchor, github: GitBranch, gta6mods: Globe, gta6modsfr: Globe, link: Link2, file: HardDrive };
+// When Discover was last open, read once so the marks hold while the app runs.
+const SEEN = "palm.seen";
+// Without an earlier visit nothing counts as unseen, or the first start would mark a whole week.
+const seenAt = Number(localStorage.getItem(SEEN)) || Date.now();
+/** Listed since you last looked at Discover. */
+export const isUnseen = (m: Listed) => isNew(m) && Date.parse(m.listed!) > seenAt;
+export const markSeen = () => localStorage.setItem(SEEN, String(Date.now()));
+
+/** Two letters per source, so a tile names its source without a line of text. */
+export const SOURCE_MARK: Record<string, string> = { portwatch: "PW", github: "GH", gta6mods: "IO", gta6modsfr: "FR", link: "LN", file: "PC" };
+export function SourceMark({ id }: { id: string }) {
+  const name = t(SOURCES[id] ?? id);
+  return (
+    <span className="mark" data-src={id} role="img" aria-label={t("Source: {name}", { name })} title={t("Source: {name}", { name })}>
+      {SOURCE_MARK[id] ?? id.slice(0, 2).toUpperCase()}
+    </span>
+  );
+}
 /** 1234 as 1.2k, so counts stay short on a tile. */
 const short = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n));
 
 /** Where a mod is listed, as a small icon, with the counts that source gives: stars, likes, downloads. */
 export function SourceTag({ mod }: { mod: Listed }) {
   const name = t(SOURCES[mod.source] ?? mod.source);
-  const Icon = SOURCE_ICON[mod.source] ?? Globe;
   const counts: [typeof Star, number, string][] = [
     [Star, mod.stars, t("{n} stars on GitHub", { n: mod.stars })],
     [ThumbsUp, mod.likes, t("{n} likes on PortWatch", { n: mod.likes })],
@@ -440,9 +458,6 @@ export function SourceTag({ mod }: { mod: Listed }) {
   ];
   return (
     <span className="src">
-      <span role="img" aria-label={t("Source: {name}", { name })} title={t("Source: {name}", { name })}>
-        <Icon size={14} aria-hidden />
-      </span>
       {counts
         .filter(([, n]) => n > 0)
         .map(([I, n, label]) => (
@@ -451,6 +466,7 @@ export function SourceTag({ mod }: { mod: Listed }) {
             {short(n)}
           </span>
         ))}
+      <SourceMark id={mod.source} />
     </span>
   );
 }
@@ -460,11 +476,14 @@ export function ModCard({ mod }: { mod: Listed }) {
   return (
     <article className="card">
       <Art mod={mod} />
-      {isNew(mod) && <span className="new">{t("New")}</span>}
+      {isUnseen(mod) ? <span className="new">{t("New for you")}</span> : isNew(mod) && <span className="new seen">{t("New")}</span>}
       <Fav mod={mod} />
       <Lists mod={mod} />
       <div className="info">
-        <Category id={mod.category} />
+        <div className="top">
+          <Category id={mod.category} />
+          <SourceTag mod={mod} />
+        </div>
         <h3>
           <button type="button" title={mod.name} onClick={() => s.openMod(mod.uid)}>
             {mod.name}
@@ -472,7 +491,6 @@ export function ModCard({ mod }: { mod: Listed }) {
         </h3>
         <div className="by">
           <small>{mod.author}</small>
-          <SourceTag mod={mod} />
           <Get mod={mod} />
         </div>
       </div>

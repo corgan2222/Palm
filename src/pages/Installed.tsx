@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronDown, Copy, Download, ExternalLink, FolderOpen, Info, Package, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { ArrowUpCircle, Check, ChevronDown, Copy, Download, ExternalLink, FolderOpen, Info, Package, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, Wrench, X } from "lucide-react";
 import { api, CATEGORIES, day, pickMod, size, VISE, type Foundation, type Installed, type Loose, type ModSets, type Preview, type Rec, type Release, type Spot } from "../api";
 import { Art, Button, Category, Empty, Findings, gameMoved, Get, Head, Modal, Switch, Tabs, useStore, verdictText, VodkaTag } from "../ui";
 import { Text } from "./Details";
@@ -451,18 +451,25 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
   const on = isOn(mod, vise || null);
   const note = s.boot.settings.notes[r.info.uid];
   const hint = s.updates?.kept?.[r.id];
+  const fresh = s.updates?.updates[r.id] ?? hint;
   return (
-    <li className={`mod ${open ? "open" : ""} ${on ? "" : "dim"}`}>
+    <li className={`mod ${open ? "open" : ""} ${on ? "" : "dim"} ${fresh ? "has-update" : ""}`}>
       <div className="line">
         <Art mod={r.info} />
         <div className="who">
-          <b>{r.info.name}</b>
+          <b>
+            {r.info.name}
+            {fresh && (
+              <span className="pill">
+                <ArrowUpCircle size={13} aria-hidden /> {t("Update: {version}", { version: fresh.tag })}
+              </span>
+            )}
+          </b>
           <small>
             {[
               r.version,
               r.info.author || (r.info.source === "file" ? t("Own mod") : r.adopted && t("installed by hand")),
               r.selfBuilt ? t("Changed or self-built") : r.keep && t("Version kept"),
-              hint && t("{version} available", { version: hint.tag }),
               on && mod.vodka.kind === "none" && t("Not tested on Vodka"),
             ]
               .filter(Boolean)
@@ -585,16 +592,29 @@ function Base({ f }: { f: Foundation }) {
     await s.reload();
     setBusy(false);
   };
+  const adopt = async () => {
+    setBusy(true);
+    await s.attempt(() => api.adoptBase(f.id), t("Palm now manages it"));
+    await s.reload();
+    setBusy(false);
+  };
   const state = !f.present
     ? f.id === "vicehook" && f.viaVise
       ? t("Not installed by itself. VISE brings a ViceHook bridge, so mods that need ViceHook still load.")
       : t("Not installed")
-    : [f.version ?? t("version unknown"), rec ? t("installed by Palm") : t("installed by hand")].join(" · ");
+    : [f.version ?? t("version unknown"), rec ? (rec.adopted ? t("managed by Palm") : t("installed by Palm")) : t("installed by hand")].join(" · ");
   return (
-    <li className={`mod base ${open ? "open" : ""} ${f.present && !f.enabled ? "dim" : ""}`}>
+    <li className={`mod base ${open ? "open" : ""} ${f.present && !f.enabled ? "dim" : ""} ${update && f.present ? "has-update" : ""}`}>
       <div className="line">
         <div className="who">
-          <b>{f.name}</b>
+          <b>
+            {f.name}
+            {update && f.present && (
+              <span className="pill">
+                <ArrowUpCircle size={13} aria-hidden /> {t("Update: {version}", { version: update.tag })}
+              </span>
+            )}
+          </b>
           <small>{state}</small>
           <small>{needed ? t("Needed by: {list}", { list: f.neededBy.join(", ") }) : t("No installed mod names it as needed.")}</small>
           {f.id === "vicehook" && f.present && f.enabled && f.viaVise && <small>{t("Runs side by side with VISE: VISE notices this ViceHook and leaves its own bridge out.")}</small>}
@@ -605,6 +625,11 @@ function Base({ f }: { f: Foundation }) {
           </Button>
         )}
         {!f.present && (needed || f.id === "vise") && !(f.id === "vicehook" && f.viaVise) && <Get mod={{ uid: f.uid, name: f.name }} />}
+        {f.present && !rec && f.enabled && (
+          <Button kind="fix" icon={<Wrench size={15} />} disabled={busy || running} title={t("Palm then manages {name} like a mod it installed: with uninstall, backups and undo. No file is changed.", { name: f.name })} onClick={() => void adopt()}>
+            {t("Let Palm manage it")}
+          </Button>
+        )}
         {f.present && (
           <Switch
             on={f.enabled}
@@ -622,7 +647,8 @@ function Base({ f }: { f: Foundation }) {
       {open && (
         <div className="more">
           <p className="soft">{f.id === "vise" ? t("VISE loads the plugins in plugins and the scripts in scripts. It is not a mod but the ground mods stand on.") : t("ViceHook loads the .asi files beside it in mods. It is not a mod but the ground mods stand on.")}</p>
-          <details>
+          {!rec && <p className="soft">{t("Installed by hand: Palm shows it and can switch and update it. Let Palm manage it adds uninstall, backups and undo, and changes no file.")}</p>}
+          <details open>
             <summary>{files(f.files.length)}</summary>
             <ul className="paths">
               {f.files.map((p) => (
@@ -630,6 +656,17 @@ function Base({ f }: { f: Foundation }) {
               ))}
             </ul>
           </details>
+          <div className="row">
+            <Button onClick={() => s.openMod(f.uid)}>{t("Details")}</Button>
+            <Button icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(`https://github.com/${f.uid.replace(/^github:/, "")}`))}>
+              {t("Original page")}
+            </Button>
+            {f.files[0] && (
+              <Button icon={<FolderOpen size={15} />} onClick={() => void s.attempt(() => api.reveal(dirOf(f.files[0])))}>
+                {t("Open folder")}
+              </Button>
+            )}
+          </div>
         </div>
       )}
       {ask && (
@@ -657,6 +694,7 @@ function Base({ f }: { f: Foundation }) {
   );
 }
 
+const dirOf = (p: string) => p.replace(/[\\/][^\\/]+$/, "");
 const folderOf = (p: string) => p.replace(/[\\/][^\\/]+$/, "").replace(/^.*[\\/]/, "");
 
 /** The standing check of the runner's folders: one place per file. */
@@ -709,6 +747,7 @@ export function Places({ list }: { list: Spot[] }) {
 function Unmanaged({ list }: { list: Loose[] }) {
   const s = useStore();
   const [busy, setBusy] = useState(false);
+  const [shown, setShown] = useState("");
   const run = async (f: () => Promise<unknown>, done?: string) => {
     setBusy(true);
     await s.attempt(f, done);
@@ -733,8 +772,9 @@ function Unmanaged({ list }: { list: Loose[] }) {
                 : t("Matches a release Palm knows.")
               : t("Changed or self-built: it matches no release Palm knows. Managing it keeps this version.")
             : t("Not managed yet. One click makes it your own mod, with a name, a note, a switch and backups.");
+          const open = shown === f.path;
           return (
-            <li key={f.path} className={`mod ${on ? "" : "dim"}`}>
+            <li key={f.path} className={`mod loose ${open ? "open" : ""} ${on ? "" : "dim"}`}>
               <div className="line">
                 <div className="who">
                   <b>{k ? t("{name}, installed by hand", { name: k.name }) : f.name.replace(/\.[^.]+$/, "")}</b>
@@ -744,7 +784,7 @@ function Unmanaged({ list }: { list: Loose[] }) {
                       .join(" · ")}
                   </small>
                 </div>
-                <Button kind={k ? "main" : "quiet"} disabled={stop} onClick={() => void run(() => api.adopt(g.map((x) => x.path)), t("Palm now manages it"))}>
+                <Button kind="fix" icon={<Wrench size={15} />} disabled={stop} title={t("Palm then manages it: with a name, a note, backups, undo and uninstall. No file is changed.")} onClick={() => void run(() => api.adopt(g.map((x) => x.path)), t("Palm now manages it"))}>
                   {k ? t("Manage") : t("Make it my own mod")}
                 </Button>
                 <Switch
@@ -755,7 +795,31 @@ function Unmanaged({ list }: { list: Loose[] }) {
                     for (const x of g.filter((x) => x.enabled !== v)) await api.toggleFile(x.path, v);
                   })}
                 />
+                <button type="button" className="icon" aria-expanded={open} aria-label={t("Details of {name}", { name: k?.name ?? f.name })} onClick={() => setShown(open ? "" : f.path)}>
+                  <ChevronDown size={18} />
+                </button>
               </div>
+              {open && (
+                <div className="more">
+                  <p className="soft">
+                    {f.slot === "native"
+                      ? t("Palm found this in a mods folder. The runner or ViceHook loads it when the game starts.")
+                      : t("Palm found this in a folder VISE loads when the game starts.")}{" "}
+                    {t("Palm did not install it, so it knows no version and no source.")}
+                  </p>
+                  <ul className="paths">
+                    {g.map((x) => (
+                      <li key={x.path}>{x.path}</li>
+                    ))}
+                  </ul>
+                  <div className="row">
+                    {k && <Button onClick={() => s.openMod(k.uid)}>{t("Details")}</Button>}
+                    <Button icon={<FolderOpen size={15} />} onClick={() => void s.attempt(() => api.reveal(dirOf(f.path)))}>
+                      {t("Open folder")}
+                    </Button>
+                  </div>
+                </div>
+              )}
             </li>
           );
         })}
@@ -785,6 +849,8 @@ export function InstalledPage() {
   useEffect(() => void api.modFiles().then((f) => setLoose(f.filter((x) => !x.owner)), () => setLoose([])), [s.tick]);
   useEffect(() => void api.foundations().then(setBases, () => setBases([])), [s.tick]);
   const shownBases = bases.filter((f) => f.present || f.neededBy.length > 0 || f.id === "vise");
+  // Loaders put there by hand that have an update: part of the Updates tab too.
+  const baseUpdates = bases.filter((f) => f.present && !f.record && s.updates?.updates[`foundation:${f.id}`]);
 
   const vise = s.boot.runner?.vise;
   const byName = (a: Installed, b: Installed) => a.record.info.name.localeCompare(b.record.info.name);
@@ -872,16 +938,16 @@ export function InstalledPage() {
         items={[
           ["all", t("All mods"), parts.all.length],
           ["attention", t("Needs a look"), parts.attention.length + spots.length + hand.length],
-          ["updates", t("Updates"), parts.updates.length],
+          ["updates", t("Updates"), parts.updates.length + baseUpdates.length],
           ["off", t("Turned off"), parts.off.length],
         ]}
       />
       {(view === "all" || view === "attention") && !words.length && <Places list={spots} />}
-      {view === "all" && !words.length && shownBases.length > 0 && (
+      {((view === "all" && shownBases.length > 0) || (view === "updates" && baseUpdates.length > 0)) && !words.length && (
         <section>
           <h2>{t("Foundations")}</h2>
           <ul className="mods">
-            {shownBases.map((f) => (
+            {(view === "all" ? shownBases : baseUpdates).map((f) => (
               <Base key={f.id} f={f} />
             ))}
           </ul>
@@ -926,7 +992,7 @@ export function InstalledPage() {
             <Button onClick={() => setQ("")}>{t("Clear search")}</Button>
           </Empty>
         ) : view !== "all" ? (
-          <Empty title={none[view][0]} text={none[view][1]} />
+          !(view === "updates" && baseUpdates.length) && <Empty title={none[view][0]} text={none[view][1]} />
         ) : (
           <Empty title={t("Nothing installed yet")} text={t("Mods you install appear here, where you can switch them off or remove them. You can also drop a mod file on this window.")}>
             <Button kind="main" onClick={() => s.go("discover")}>

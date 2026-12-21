@@ -313,6 +313,7 @@ export const api = {
   toggleVise: (on: boolean) => invoke<void>("toggle_vise", { on }),
   /** Manage files put there by hand, as one mod. */
   adopt: (paths: string[]) => invoke<Rec>("adopt", { paths }),
+  adoptBase: (id: string) => invoke<Rec>("adopt_base", { id }),
   backups: () => invoke<Backup[]>("backups"),
   restore: (id: string) => invoke<void>("restore_backup", { id }),
   purge: (days: number) => invoke<number>("purge_backups", { days }),

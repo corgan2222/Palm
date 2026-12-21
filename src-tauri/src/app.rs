@@ -21,10 +21,10 @@ use crate::{
     detect, downloads::{self, Downloads, Item},
     fsx,
     known,
-    library::{self, Install, Library, Preview, Record},
+    library::{self, Install, Library, Preview, RecFile, Record},
     net::Net,
     plan::{self, Place, Plan},
-    places, play, policy,
+    pe, places, play, policy,
     runner::{self, FoundMod, Runner},
     saves,
     sets::{self, Sets},
@@ -1294,7 +1294,12 @@ impl App {
         let table = known::load(&self.data);
         for f in all.iter_mut().filter(|f| f.version.is_none() && f.record.is_none()) {
             let on = f.files.iter().find(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("vicehook.dll")));
-            f.version = on.and_then(|p| known::recognise(p, "ViceHook.dll", &table)).filter(|h| h.exact && h.uid == f.uid).and_then(|h| h.version);
+            f.version = on
+                .and_then(|p| known::recognise(p, "ViceHook.dll", &table))
+                .filter(|h| h.exact && h.uid == f.uid)
+                .and_then(|h| h.version)
+                // The library names its own version, which also holds for a build Palm has no checksum of.
+                .or_else(|| on.and_then(|p| pe::version(p)));
         }
         all
     }
@@ -1396,6 +1401,30 @@ impl App {
                 self.library.adopt(&r, &found, info, None, false)?
             }
         };
+        say(&self.data, &format!("Now managing {} ({} files), version {}", rec.info.name, rec.files.len(), rec.version.as_deref().unwrap_or("unknown")));
+        Ok(rec)
+    }
+}
+
+/// Manage a VISE or ViceHook that was put there by hand, with all its files. Only ever on the user's click.
+#[tauri::command]
+async fn adopt_base(app: AppHandle, id: String) -> Res<Record> {
+    work(app, "Adding to your list", move |s| s.adopt_base_now(&id)).await
+}
+
+impl App {
+    pub(crate) fn adopt_base_now(&self, id: &str) -> Result<Record> {
+        let r = self.idle_runner()?;
+        let f = self.bases(&r, &self.library.load()?).into_iter().find(|f| f.id == id).context("Palm does not know this loader")?;
+        ensure!(f.present && f.record.is_none(), "{} is already in your installed list", f.name);
+        ensure!(f.enabled, "Turn {} on first", f.name);
+        let scan = runner::scan(&r);
+        let files = f
+            .files
+            .iter()
+            .map(|p| Ok(RecFile { path: p.clone(), sha256: fsx::sha256_file(p)?, slot: scan.iter().find(|x| x.path == *p).map(|x| x.slot), backup: None, game: false }))
+            .collect::<Result<Vec<_>>>()?;
+        let rec = self.library.adopt_files(&r, files, f.name.to_string(), self.find(f.uid)?, f.version.clone(), false, Some(f.id.to_string()), vec![])?;
         say(&self.data, &format!("Now managing {} ({} files), version {}", rec.info.name, rec.files.len(), rec.version.as_deref().unwrap_or("unknown")));
         Ok(rec)
     }
@@ -2281,7 +2310,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
-            uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, backups, restore_backup,
+            uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves,

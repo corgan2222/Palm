@@ -518,35 +518,43 @@ impl Library {
     /// Start tracking files that were already in the mod folders, as one mod. `version` is known when
     /// their checksums match a release; `keep` is set for a changed or self-built copy.
     pub fn adopt(&self, r: &Runner, found: &[FoundMod], info: ModInfo, version: Option<String>, keep: bool) -> Result<Record> {
-        let mut records = self.load()?;
         ensure!(!found.is_empty(), "Choose a file first");
-        for f in found {
-            ensure!(!records.iter().any(|x| x.owns(&f.path)), "Palm already tracks {}", f.name);
+        let files = found
+            .iter()
+            .map(|f| Ok(RecFile { path: runner::toggled_path(&f.path, f.slot, true)?, sha256: fsx::sha256_file(&f.path)?, slot: Some(f.slot), backup: None, game: false }))
+            .collect::<Result<Vec<_>>>()?;
+        let needs = if found.iter().all(|f| f.slot == Slot::Native) { vec![] } else { vec!["vise".into()] };
+        self.adopt_files(r, files, found[0].name.clone(), info, version, keep, None, needs)
+    }
+
+    /// Files that were already there become a record. `framework` marks VISE or ViceHook itself.
+    #[allow(clippy::too_many_arguments)]
+    pub fn adopt_files(&self, r: &Runner, files: Vec<RecFile>, asset: String, info: ModInfo, version: Option<String>, keep: bool, framework: Option<String>, needs: Vec<String>) -> Result<Record> {
+        let mut records = self.load()?;
+        ensure!(!files.is_empty(), "Choose a file first");
+        for f in &files {
+            ensure!(!records.iter().any(|x| x.owns(&f.path)), "Palm already tracks {}", f.path.display());
         }
         ensure!(
             !records.iter().any(|x| x.info.uid == info.uid && x.runner_dir == r.dir),
             "{} is already in your installed list",
             info.name
         );
-        let files = found
-            .iter()
-            .map(|f| Ok(RecFile { path: runner::toggled_path(&f.path, f.slot, true)?, sha256: fsx::sha256_file(&f.path)?, slot: Some(f.slot), backup: None, game: false }))
-            .collect::<Result<Vec<_>>>()?;
         let id = new_id();
         let rec = Record {
             change: id.clone(),
             id,
             info,
             version,
-            asset: found[0].name.clone(),
+            asset,
             runner_dir: r.dir.clone(),
             installed_at: now(),
             updated_at: now(),
             files,
             dirs: vec![],
-            framework: None,
+            framework,
             manifest_id: None,
-            needs: if found.iter().all(|f| f.slot == Slot::Native) { vec![] } else { vec!["vise".into()] },
+            needs,
             builds: None,
             seen_build: None,
             adopted: true,
@@ -925,6 +933,20 @@ mod tests {
         let rec = f.lib.adopt(&r, &found, info.clone(), None, true).unwrap();
         assert_eq!((rec.files.len(), rec.keep, rec.self_built, rec.needs.as_slice()), (2, true, true, ["vise".to_string()].as_slice()));
         assert!(f.lib.adopt(&r, &found, info, None, false).is_err(), "already managed");
+    }
+
+    #[test]
+    fn a_loader_put_there_by_hand_becomes_a_record_with_its_own_files() {
+        let f = Fx::new();
+        fs::write(f.p("mods/ViceHook.dll"), "MZ hook").unwrap();
+        let r = f.runner();
+        let path = f.p("mods/ViceHook.dll");
+        let files = vec![RecFile { sha256: fsx::sha256_file(&path).unwrap(), path, slot: Some(Slot::Native), backup: None, game: false }];
+        let info = ModInfo { uid: "github:0x000null/vicehook".into(), name: "ViceHook".into(), ..Default::default() };
+        let rec = f.lib.adopt_files(&r, files.clone(), "ViceHook".into(), info.clone(), Some("0.19.0".into()), false, Some("vicehook".into()), vec![]).unwrap();
+        assert_eq!((rec.framework.as_deref(), rec.version.as_deref(), rec.adopted, rec.keep), (Some("vicehook"), Some("0.19.0"), true, false));
+        assert_eq!(fs::read_to_string(f.p("mods/ViceHook.dll")).unwrap(), "MZ hook", "no file is changed");
+        assert!(f.lib.adopt_files(&r, files, "ViceHook".into(), info, None, false, None, vec![]).is_err(), "already managed");
     }
 
     #[test]

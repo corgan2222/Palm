@@ -240,7 +240,10 @@ export function App() {
   const live = useMemo(() => {
     if (!updates) return null;
     const bare = (v: string | null) => (v ?? "").replace(/^v/i, "");
-    const left = Object.entries(updates.updates).filter(([id, u]) => !installed.some((i) => i.record.id === id && bare(i.record.version) === bare(u.tag)));
+    const left = Object.entries(updates.updates)
+      // A loader that was there by hand has a record once Palm manages it: its update moves to that record.
+      .map(([id, u]) => [installed.find((i) => `foundation:${i.record.framework}` === id)?.record.id ?? id, u] as const)
+      .filter(([id, u]) => !installed.some((i) => i.record.id === id && bare(i.record.version) === bare(u.tag)));
     // A mod whose version the user keeps only shows its update as a hint, so nothing updates it in passing.
     const kept = (id: string) => installed.find((i) => i.record.id === id)?.record.keep;
     return { ...updates, updates: Object.fromEntries(left.filter(([id]) => !kept(id))), kept: Object.fromEntries(left.filter(([id]) => kept(id))) };
