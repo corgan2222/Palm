@@ -2453,7 +2453,7 @@ body {
   padding: 0;
   list-style: none;
 }
-.loaders li {
+.loaders > li {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -2461,11 +2461,11 @@ body {
   border: 1px solid var(--line);
   border-radius: 10px;
 }
-.loaders li > svg {
+.loaders > li > svg {
   flex: none;
   color: var(--soft);
 }
-.loaders li > svg.ok {
+.loaders > li > svg.ok {
   color: var(--green);
 }
 .loaders .who b small {
@@ -2489,4 +2489,59 @@ nav > .mine-btn i {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+}
+
+button.pill {
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+}
+button.pill:not(:disabled):hover {
+  filter: brightness(1.12);
+}
+.menus {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0 14px 12px;
+  list-style: none;
+}
+.loaders .menus {
+  padding: 10px 0 0 32px;
+}
+.menus li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  font-size: 14px;
+  color: var(--soft);
+}
+.menus li > span {
+  flex: 1;
+}
+.menus li b {
+  color: var(--text);
+}
+.menus li.dim b {
+  color: var(--soft);
+}
+.loaders > li {
+  display: block;
+}
+.loaders > li > .row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.loaders > li > .row > svg {
+  flex: none;
+  color: var(--soft);
+}
+.loaders > li > .row > svg.ok {
+  color: var(--green);
+}
+.warn-text {
+  color: var(--yellow);
 }

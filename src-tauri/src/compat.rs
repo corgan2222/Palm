@@ -240,7 +240,7 @@ pub fn before_download(info: &ModInfo, env: &Env) -> Report {
     }
     unreviewed(info, &mut out);
     vodka_finding(info, env.runner, &mut out);
-    rivals(info, env, &mut out);
+    rivals(info, env, false, &mut out);
     out.close()
 }
 
@@ -265,20 +265,37 @@ fn unreviewed(info: &ModInfo, out: &mut Report) {
 }
 
 /// Two trainers at once is the most common clash, and needs no file overlap.
-fn rivals(info: &ModInfo, env: &Env, out: &mut Report) {
+/// `installing`: asked before an install. An update then changes nothing, so it is not asked again.
+fn rivals(info: &ModInfo, env: &Env, installing: bool, out: &mut Report) {
     if info.category != "menus" {
         return;
     }
-    let others: Vec<String> = env
+    // An update changes nothing about which menus share the game: both were there before.
+    if installing && env.records.iter().any(|r| r.info.uid == info.uid && env.runner.is_none_or(|x| crate::runner::same_path(&x.dir, &r.runner_dir))) {
+        return;
+    }
+    // A loader is no menu. The menu it brings is named below, by its own file.
+    let mut others: Vec<String> = env
         .active(&info.uid)
-        .filter(|r| r.info.category == "menus")
+        .filter(|r| r.info.category == "menus" && r.framework.is_none())
         .map(|r| r.info.name.clone())
         .collect();
+    let own = crate::foundation::info(&info.uid).map(|m| m.name);
+    let menus: Vec<crate::foundation::Menu> = env
+        .runner
+        .map(crate::foundation::active_menus)
+        .unwrap_or_default()
+        .into_iter()
+        // Not the menu of the loader that is being installed.
+        .filter(|m| !(own.as_deref() == Some("ViceHook") && m.name == "ViceMenu") && !(own.as_deref() == Some("VISE") && m.name == "VISE Menu"))
+        .collect();
+    others.extend(menus.iter().map(|m| format!("{} ({})", m.name, m.key)));
     if !others.is_empty() {
         let f = out.add(Level::Warn, Basis::Checked, "You already have a mod menu", "Mod menus often share hotkeys and change the same game values.");
+        f.files = menus.iter().filter_map(|m| m.file.as_ref()).map(|p| p.display().to_string()).collect();
         f.mods = others;
         f.risk("Keys may open both menus, and one can undo the other's settings.")
-            .advice("Switch the other menu off first, or give them different keys.");
+            .advice("Keep both, or switch the other menu off below. You can switch it back on in Your mods.");
     }
 }
 
@@ -372,7 +389,7 @@ pub fn full(c: &Candidate, env: &Env) -> Report {
     builds(plan, env, &mut out);
     declared(plan, env, &mut out);
     vodka_finding(c.info, Some(r), &mut out);
-    rivals(c.info, env, &mut out);
+    rivals(c.info, env, true, &mut out);
     // An update keeps the settings already there, so those are the ones that count.
     let settings: Vec<PathBuf> = plan
         .files
@@ -766,7 +783,7 @@ pub fn health(rec: &Record, env: &Env) -> Report {
         f.advice("Switch the copy you do not want off on the Installed page.");
     }
     if rec.state() != State::Off {
-        rivals(&rec.info, env, &mut out);
+        rivals(&rec.info, env, false, &mut out);
         hotkeys(env.keys().get(&rec.id).map_or(&[], Vec::as_slice), &rec.info, env, &mut out);
     }
     game_moved(rec, env, &mut out);

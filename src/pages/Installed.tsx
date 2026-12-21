@@ -3,6 +3,7 @@ import { ArrowUpCircle, Check, ChevronDown, Copy, Download, ExternalLink, Folder
 import { api, CATEGORIES, day, pickMod, size, VISE, type Foundation, type Installed, type Loose, type ModSets, type Preview, type Rec, type Release, type Spot } from "../api";
 import { Art, Button, Category, Empty, Findings, gameMoved, Get, Head, Modal, Switch, Tabs, useStore, verdictText, VodkaTag } from "../ui";
 import { Text } from "./Details";
+import { KeyClash, Menus } from "./Loaders";
 import { Share } from "./Share";
 import { Transfer } from "./Transfer";
 import { en, t, tn, tr } from "../i18n";
@@ -460,9 +461,9 @@ function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
           <b>
             {r.info.name}
             {fresh && (
-              <span className="pill">
+              <button type="button" className="pill" disabled={running || !!s.jobs[r.info.uid]} title={t("Update {name}", { name: r.info.name })} onClick={() => s.install({ key: r.info.uid, name: r.info.name })}>
                 <ArrowUpCircle size={13} aria-hidden /> {t("Update: {version}", { version: fresh.tag })}
-              </span>
+              </button>
             )}
           </b>
           <small>
@@ -610,9 +611,9 @@ function Base({ f }: { f: Foundation }) {
           <b>
             {f.name}
             {update && f.present && (
-              <span className="pill">
+              <button type="button" className="pill" disabled={running || !!s.jobs[f.uid]} title={t("Update {name}", { name: f.name })} onClick={() => s.install({ key: f.uid, name: f.name })}>
                 <ArrowUpCircle size={13} aria-hidden /> {t("Update: {version}", { version: update.tag })}
-              </span>
+              </button>
             )}
           </b>
           <small>{state}</small>
@@ -649,6 +650,7 @@ function Base({ f }: { f: Foundation }) {
           </button>
         )}
       </div>
+      <Menus f={f} />
       {open && (
         <div className="more">
           <p className="soft">{f.id === "vise" ? t("VISE loads the plugins in plugins and the scripts in scripts. It is not a mod but the ground mods stand on.") : t("ViceHook loads the .asi files beside it in mods. It is not a mod but the ground mods stand on.")}</p>
@@ -956,6 +958,7 @@ export function InstalledPage() {
               <Base key={f.id} f={f} />
             ))}
           </ul>
+          <KeyClash list={bases} />
         </section>
       )}
       {(view === "all" || view === "off") && <Sets />}
