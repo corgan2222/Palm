@@ -24,7 +24,7 @@ use crate::{
     library::{self, Install, Library, Preview, RecFile, Record},
     net::Net,
     plan::{self, Place, Plan},
-    pe, places, play, policy, runnerkeys,
+    pe, places, play, policy, relocate, runnerkeys,
     runner::{self, FoundMod, Runner},
     saves,
     sets::{self, Sets},
@@ -77,6 +77,8 @@ pub struct Settings {
     pub targets: Vec<Target>,
     /// Runners the user called a test build (true) or a stable one (false), by lower-case exe path.
     pub test_runners: BTreeMap<String, bool>,
+    /// The runner's new place the user said "later" to, so the offer to take the mods along is not repeated.
+    pub move_skipped: Option<PathBuf>,
     /// The Palm version whose release notes were last shown.
     pub seen_notes: String,
     /// Show the notice about game files each time Palm starts.
@@ -156,6 +158,7 @@ impl Default for Settings {
             seen_crash: 0,
             targets: vec![],
             test_runners: BTreeMap::new(),
+            move_skipped: None,
             seen_notes: String::new(),
             startup_notice: true,
             language: "auto".into(),
@@ -475,6 +478,46 @@ pub struct Boot {
     show_notes: bool,
     /// The Windows account name, for the welcome on Home. Shown only inside the app.
     user_name: Option<String>,
+    /// The runner is somewhere else now and its mods are still in the old folder.
+    moved: Option<relocate::Offer>,
+    /// The last move of the mods into a runner's new folder, while it can be undone.
+    move_done: Option<MoveDone>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MoveDone {
+    from_dir: PathBuf,
+    to_dir: PathBuf,
+    name: String,
+    version: Option<String>,
+    mods: usize,
+    copied: usize,
+    /// The old folder is still there, with what was copied from it.
+    old_there: bool,
+}
+
+/// Where the runner went, when its mods are still tracked in the old folder.
+fn move_offer(s: &App) -> Option<relocate::Offer> {
+    let set = s.settings();
+    let exe = set.runner_exe.as_deref()?;
+    let records = s.library.load().ok()?;
+    if s.data.join(MOVED).is_file() || !relocate::maybe(Some(exe), &records) {
+        return None;
+    }
+    // Only what the launchers say: no drive is searched for this.
+    let found = detect::run(&local(), &std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default(), &[]);
+    let known: Vec<PathBuf> = set.targets.iter().map(|t| t.exe.clone()).collect();
+    relocate::offer(exe, &records, &found.runners, &known, set.move_skipped.as_deref())
+}
+
+/// What the last move changed, kept until it is undone or dismissed.
+const MOVED: &str = "moved.json";
+
+fn move_done(s: &App) -> Option<MoveDone> {
+    let file = s.data.join(MOVED);
+    let d: relocate::Done = file.is_file().then(|| fsx::read_json(&file).ok()).flatten()?;
+    Some(MoveDone { old_there: d.from_dir.is_dir(), from_dir: d.from_dir, to_dir: d.to_dir, name: d.name, version: d.version, mods: d.mods, copied: d.copied })
 }
 
 /// The Windows account name with a capital first letter, so "josiah" greets as "Josiah".
@@ -506,6 +549,8 @@ fn boot_now(s: &App) -> Boot {
         targets: s.targets(),
         show_notes: settings.onboarded && settings.seen_notes != env!("CARGO_PKG_VERSION"),
         user_name: user_name(),
+        moved: move_offer(s),
+        move_done: move_done(s),
         settings,
     }
 }
@@ -1695,6 +1740,117 @@ impl App {
     }
 }
 
+impl App {
+    /// The old folder, the runner there while it still exists, the runner at the new place, and every record.
+    fn moving(&self, from: &Path, to: &Path) -> Result<(PathBuf, Option<Runner>, Runner, Vec<Record>)> {
+        let new = self.runner_at(to)?;
+        let old = self.runner_at(from).ok();
+        let old_dir = old.as_ref().map_or_else(|| from.parent().unwrap_or(from).to_path_buf(), |r| r.dir.clone());
+        ensure!(!runner::same_path(&old_dir, &new.dir), "The runner is still in the same folder");
+        Ok((old_dir, old, new, self.library.load()?))
+    }
+}
+
+/// What taking the mods along from the runner's old folder would copy.
+#[tauri::command(async)]
+fn move_preview(s: Tauri<App>, from: PathBuf, to: PathBuf) -> Res<relocate::Preview> {
+    (|| {
+        let (old_dir, old, new, records) = s.moving(&from, &to)?;
+        let controls = old.as_ref().and_then(runnerkeys::controls_file);
+        let (items, missing) = relocate::plan(&old_dir, &new.dir, old.as_ref(), &records, controls.as_deref());
+        Ok(relocate::preview(&items, missing, &records, &old_dir))
+    })()
+    .map_err(text)
+}
+
+/// Take the mods along: copy the chosen parts into the runner's new folder and track them there.
+/// The old folder is left as it is.
+#[tauri::command]
+async fn move_runner(app: AppHandle, from: PathBuf, to: PathBuf, parts: Vec<relocate::Part>) -> Res<Boot> {
+    let tell = progress(&app);
+    let handle = app.clone();
+    work(app, "Moving the mods", move |s| {
+        let (old_dir, old, new, records) = s.moving(&from, &to)?;
+        ensure!(!new.running && !old.as_ref().is_some_and(|o| o.running), "{} is running. Close the game first.", new.name);
+        ensure!(!s.data.join(MOVED).is_file(), "Undo or dismiss the last move first");
+        s.keep_saves(&new, "Before moving the mods");
+        let controls = old.as_ref().and_then(runnerkeys::controls_file);
+        let (items, _) = relocate::plan(&old_dir, &new.dir, old.as_ref(), &records, controls.as_deref());
+        let created = relocate::copy(&items, &parts, &new.dir, &tell)?;
+        // A mod whose files were left behind stays tracked where they are.
+        let part = |r: &Record| if relocate::is_loader(r) { relocate::Part::Loaders } else { relocate::Part::Mods };
+        let before: Vec<Record> = records.iter().filter(|r| runner::same_path(&r.runner_dir, &old_dir) && parts.contains(&part(r))).cloned().collect();
+        let after: Vec<Record> = before.iter().map(|r| relocate::rehomed(r, &old_dir, &new.dir)).collect();
+        if let Err(e) = s.library.put(&after) {
+            relocate::remove(&created, &new.dir);
+            return Err(e);
+        }
+        let was = s.settings();
+        let mut set = was.clone();
+        if set.runner_exe.as_deref().is_some_and(|e| runner::same_path(e, &from)) {
+            set.runner_exe = Some(to.clone());
+            set.mods_dir = set.mods_dir.take().map(|m| relocate::under(&m, &old_dir).map_or(m, |rel| new.dir.join(rel)));
+        }
+        set.targets.retain(|t| !runner::same_path(&t.exe, &to));
+        set.move_skipped = None;
+        s.save_settings(set)?;
+        say(&s.data, &format!("Moved {} mods from {} to {} ({} files copied)", before.len(), old_dir.display(), new.dir.display(), created.len()));
+        let done = relocate::Done {
+            from,
+            to,
+            from_dir: old_dir,
+            to_dir: new.dir.clone(),
+            name: new.name.clone(),
+            version: new.version.clone(),
+            mods: before.len(),
+            copied: created.len(),
+            created,
+            before,
+            runner_exe: was.runner_exe,
+            mods_dir: was.mods_dir,
+        };
+        fsx::write_json(&s.data.join(MOVED), &done)
+    })
+    .await?;
+    Ok(boot_now(&handle.state::<App>()))
+}
+
+/// Take the move back: the mods are tracked in the old folder again and what was copied is removed.
+#[tauri::command]
+async fn move_undo(app: AppHandle) -> Res<Boot> {
+    let handle = app.clone();
+    work(app, "Undoing the move", |s| {
+        let file = s.data.join(MOVED);
+        ensure!(file.is_file(), "There is no move to undo");
+        let done: relocate::Done = fsx::read_json(&file)?;
+        if let Ok(r) = s.runner_at(&done.to) {
+            ensure!(!r.running, "{} is running. Close the game first.", r.name);
+        }
+        s.library.put(&done.before)?;
+        relocate::remove(&done.created, &done.to_dir);
+        let mut set = s.settings();
+        if set.runner_exe.as_deref().is_some_and(|e| runner::same_path(e, &done.to)) && done.runner_exe.as_deref().is_some_and(|e| !runner::same_path(e, &done.to)) {
+            set.runner_exe = done.runner_exe.clone();
+            set.mods_dir = done.mods_dir.clone();
+        }
+        // The user just said no to it, so it is not offered again right away.
+        set.move_skipped = Some(done.to.clone());
+        s.save_settings(set)?;
+        fs::remove_file(&file)?;
+        say(&s.data, &format!("Undid the move to {}", done.to_dir.display()));
+        Ok(())
+    })
+    .await?;
+    Ok(boot_now(&handle.state::<App>()))
+}
+
+/// Keep the move: it can no longer be undone and its notice goes.
+#[tauri::command(async)]
+fn move_keep(s: Tauri<App>) -> Boot {
+    let _ = fs::remove_file(s.data.join(MOVED));
+    boot_now(&s)
+}
+
 /// What copying every mod tracked in `from` into `to` would change.
 #[tauri::command(async)]
 fn copy_preview(s: Tauri<App>, from: PathBuf, to: PathBuf) -> Res<Vec<transfer::Item>> {
@@ -2520,7 +2676,7 @@ pub fn run() {
             uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, own_matches, link_mod, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, open_protection_history, restart_app, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
-            options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, set_runner_test, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves,
+            options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, set_runner_test, forget_target, copy_preview, copy_mods, copy_undo, move_preview, move_runner, move_undo, move_keep, runner_saves, saves_missing_mods, import_saves,
             github_state, github_sign_in, github_sign_out, github_device_start, github_device_wait, github_device_cancel, ai_context
         ])
         .run(context)

@@ -602,6 +602,17 @@ impl Library {
         Ok(out)
     }
 
+    /// Replace records by their id: after a runner moved, and to take that back.
+    pub fn put(&self, new: &[Record]) -> Result<()> {
+        let mut all = self.load()?;
+        for n in new {
+            if let Some(r) = all.iter_mut().find(|r| r.id == n.id) {
+                *r = n.clone();
+            }
+        }
+        self.save(&all)
+    }
+
     /// "Keep this version". Turning it off also forgets that Palm found the files changed.
     pub fn set_keep(&self, id: &str, keep: bool) -> Result<Record> {
         self.edit(id, |r| {

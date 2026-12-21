@@ -16,6 +16,7 @@ pub mod places;
 pub mod plan;
 pub mod play;
 pub mod policy;
+pub mod relocate;
 pub mod runner;
 pub mod runnerkeys;
 pub mod saves;
