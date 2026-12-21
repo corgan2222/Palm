@@ -228,7 +228,7 @@ export function Options({ id, name, paths, onClose }: { id: string; name: string
           </Button>
         </div>
       )}
-      {was !== null && (form ? <IniForm text={now} onChange={setNow} /> : <textarea className="edit" spellCheck={false} aria-label={base(path)} value={now} onChange={(e) => setNow(e.target.value)} />)}
+      {was !== null && (form ? <IniForm key={path} text={now} onChange={setNow} /> : <textarea className="edit" spellCheck={false} aria-label={base(path)} value={now} onChange={(e) => setNow(e.target.value)} />)}
       <p className="soft">{t("Most mods read this when the game starts. What each line does is up to the mod's author.")}</p>
     </Modal>
   );

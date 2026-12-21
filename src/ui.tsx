@@ -73,7 +73,7 @@ export function Restart() {
   const busy = Object.keys(s.jobs).length > 0;
   return (
     <div className="restart">
-      <Button icon={<RotateCw size={15} />} disabled={busy} title={busy ? t("Wait until the running install is done") : undefined} onClick={() => void api.restart()}>
+      <Button icon={<RotateCw size={15} />} disabled={busy} title={busy ? t("Wait until the running install is done") : undefined} onClick={() => void s.attempt(() => api.restart())}>
         {t("Restart Palm")}
       </Button>
     </div>

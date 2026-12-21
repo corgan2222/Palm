@@ -112,7 +112,8 @@ fn from_readme(text: &str) -> Vec<(String, String)> {
         .captures_iter(&part)
         .map(|c| {
             let said = c[2].trim().trim_end_matches('.');
-            (c[1].to_string(), said[..1].to_ascii_uppercase() + &said[1..])
+            let mut rest = said.chars();
+            (c[1].to_string(), rest.next().map(|f| f.to_uppercase().to_string()).unwrap_or_default() + rest.as_str())
         })
         .collect()
 }

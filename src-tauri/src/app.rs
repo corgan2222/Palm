@@ -1873,11 +1873,12 @@ async fn move_undo(app: AppHandle) -> Res<Boot> {
         let file = s.data.join(MOVED);
         ensure!(file.is_file(), "There is no move to undo");
         let done: relocate::Done = fsx::read_json(&file)?;
+        ensure!(done.from_dir.is_dir(), "The old folder is gone, so the move cannot be undone.");
         if let Ok(r) = s.runner_at(&done.to) {
             ensure!(!r.running, "{} is running. Close the game first.", r.name);
         }
         s.library.put(&done.before)?;
-        relocate::remove(&done.created, &done.to_dir);
+        relocate::take_back(&done);
         let mut set = s.settings();
         if set.runner_exe.as_deref().is_some_and(|e| runner::same_path(e, &done.to)) && done.runner_exe.as_deref().is_some_and(|e| !runner::same_path(e, &done.to)) {
             set.runner_exe = done.runner_exe.clone();
@@ -2549,10 +2550,13 @@ async fn app_update_install(app: AppHandle) -> Res<()> {
 }
 
 /// Close Palm and start it again, for example after a change that only a fresh start picks up.
+/// Refused while files are being changed.
 #[tauri::command]
-fn restart_app(app: AppHandle) {
-    say(&app.state::<App>().data, "Restarting on request");
-    app.restart();
+fn restart_app(app: AppHandle) -> Res<()> {
+    let s = app.state::<App>();
+    let _held = s.claim(false).map_err(text)?;
+    say(&s.data, "Restarting on request");
+    app.restart()
 }
 
 #[tauri::command(async)]

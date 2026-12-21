@@ -1265,6 +1265,8 @@ export const de: Record<string, string> = {
   "It is stable": "Ist stabil",
   "It is a test build": "Ist eine Testversion",
   "Vodka test": "Vodka Test",
+  "The old folder is gone, so the move cannot be undone.": "Der alte Ordner ist weg, der Umzug lässt sich also nicht rückgängig machen.",
+  "This file has several options of this name. Open Mod settings to change the right one.": "In dieser Datei haben mehrere Einstellungen diesen Namen. Öffne die Mod-Einstellungen, um die richtige zu ändern.",
 };
 
 /** Texts with variable parts that come from the app's core: the English pattern, then the German with $1, $2. */

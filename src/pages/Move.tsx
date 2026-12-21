@@ -136,7 +136,7 @@ export function MoveNote() {
             {d.oldThere && t("The old folder is still there.")}
           </p>
           <div className="row">
-            <Button onClick={() => void s.attempt(async () => s.setBoot(await api.moveUndo()), t("The move is undone")).then(s.reload)}>{t("Undo")}</Button>
+            {d.oldThere && <Button onClick={() => void s.attempt(async () => s.setBoot(await api.moveUndo()), t("The move is undone")).then(s.reload)}>{t("Undo")}</Button>}
             {d.oldThere && <Button onClick={() => void s.attempt(() => api.reveal(d.fromDir))}>{t("Open the old folder")}</Button>}
             <Button kind="quiet" onClick={() => void s.attempt(async () => s.setBoot(await api.moveKeep()))}>
               {t("Keep it")}

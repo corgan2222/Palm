@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{Result, ensure};
+use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -102,7 +102,8 @@ pub struct Done {
 pub fn under(path: &Path, base: &Path) -> Option<PathBuf> {
     let (p, b) = (path.to_string_lossy().replace('/', "\\"), base.to_string_lossy().replace('/', "\\"));
     let b = b.trim_end_matches('\\');
-    (p.len() > b.len() && p[..b.len()].eq_ignore_ascii_case(b) && p.as_bytes()[b.len()] == b'\\').then(|| PathBuf::from(&p[b.len() + 1..]))
+    // `get`: the cut may fall inside a letter such as é when the two paths have nothing in common.
+    (p.get(..b.len())?.eq_ignore_ascii_case(b) && p.as_bytes().get(b.len()) == Some(&b'\\') && p.len() > b.len() + 1).then(|| PathBuf::from(&p[b.len() + 1..]))
 }
 
 /// A build the launcher made from source. From launcher 3.5.4 on it installs a release instead.
@@ -116,7 +117,8 @@ fn tracked(records: &[Record], dir: &Path) -> usize {
 
 /// Worth looking for a moved runner at all? Cheap, so every start can ask.
 pub fn maybe(current: Option<&Path>, records: &[Record]) -> bool {
-    let Some(exe) = current else { return false };
+    // A custom folder has no exe that could move.
+    let Some(exe) = current.filter(|e| !e.is_dir()) else { return false };
     let dir = exe.parent().unwrap_or(exe);
     let mine = tracked(records, dir);
     (mine > 0 && (!exe.is_file() || is_build(exe))) || (mine == 0 && records.iter().any(|r| !has_runner(&r.runner_dir)))
@@ -156,7 +158,9 @@ pub fn offer(current: &Path, records: &[Record], found: &[detect::Candidate], kn
             .and_then(|c| make(current, dir, &c.path, mine, gone));
     }
     // The user pointed Palm at the runner's new place; its mods are still tracked in a folder without a runner.
-    let orphan = records.iter().map(|r| r.runner_dir.clone()).find(|d| !runner::same_path(d, dir) && !has_runner(d))?;
+    // A custom folder, or another kind of runner in the list, holds its mods on purpose.
+    let other = |d: &Path| known.iter().any(|k| (k.is_dir() && runner::same_path(k, d)) || (runner::kind(k) != runner::kind(current) && k.parent().is_some_and(|p| runner::same_path(p, d))));
+    let orphan = records.iter().map(|r| r.runner_dir.clone()).find(|d| !runner::same_path(d, dir) && !has_runner(d) && !other(d))?;
     make(&orphan.join(current.file_name()?), &orphan, current, tracked(records, &orphan), true)
 }
 
@@ -265,7 +269,10 @@ pub fn copy(items: &[Item], parts: &[Part], new_dir: &Path, progress: &dyn Fn(us
     let mut created = vec![];
     for (n, i) in todo.iter().enumerate() {
         progress(n, todo.len(), &i.to.file_name().unwrap_or_default().to_string_lossy());
-        ensure!(!i.to.exists(), "{} appeared in the new folder meanwhile", i.to.display());
+        if i.to.exists() {
+            remove(&created, new_dir);
+            bail!("{} appeared in the new folder meanwhile", i.to.display());
+        }
         if let Err(e) = fsx::copy_verified(&i.from, &i.to) {
             let _ = fs::remove_file(&i.to);
             remove(&created, new_dir);
@@ -284,6 +291,17 @@ pub fn remove(created: &[PathBuf], new_dir: &Path) {
             fsx::prune_empty(d, new_dir);
         }
     }
+}
+
+/// Undo: remove what the move copied, but only where the old folder still has the very same file.
+/// A file changed since, or one that is the only copy left, stays.
+pub fn take_back(done: &Done) {
+    let same = |p: &PathBuf| {
+        let old = under(p, &done.to_dir).map(|rel| done.from_dir.join(rel));
+        old.is_some_and(|o| o.is_file() && fsx::sha256_file(&o).ok() == fsx::sha256_file(p).ok())
+    };
+    let gone: Vec<PathBuf> = done.created.iter().filter(|p| same(p)).cloned().collect();
+    remove(&gone, &done.to_dir);
 }
 
 /// The record as it reads in the new folder.
@@ -374,6 +392,37 @@ mod tests {
         assert_eq!(r.files[0].path, new.join("mods").join("Map.asi"));
         assert_eq!(r.dirs[0], new.join("mods").join("Data"));
         assert!(r.files[0].locate().is_some());
+    }
+
+    #[test]
+    fn undo_keeps_changed_files_and_the_only_copy() {
+        let (_t, old, new) = two();
+        fs::create_dir_all(old.join("mods")).unwrap();
+        fs::create_dir_all(new.join("mods")).unwrap();
+        let put = |d: &Path, f: &str, text: &str| fs::write(d.join("mods").join(f), text).unwrap();
+        for (f, was, now) in [("same.asi", "a", "a"), ("edited.ini", "k=1", "k=2")] {
+            put(&old, f, was);
+            put(&new, f, now);
+        }
+        put(&new, "only.asi", "x");
+        let created = ["same.asi", "edited.ini", "only.asi"].map(|f| new.join("mods").join(f)).to_vec();
+        take_back(&Done { from_dir: old.clone(), to_dir: new.clone(), created, ..Default::default() });
+        assert!(!new.join("mods/same.asi").exists());
+        assert!(new.join("mods/edited.ini").is_file() && new.join("mods/only.asi").is_file());
+    }
+
+    #[test]
+    fn a_custom_folder_or_another_runner_is_no_moved_runner() {
+        let (t, _old, new) = two();
+        let custom = t.path().join("my mods");
+        let recs = [rec("map", "github:a/map", &custom, &["Map.asi"])];
+        let exe = new.join("vodka.exe");
+        assert!(!maybe(Some(&custom), &recs), "a custom folder does not move");
+        assert!(offer(&exe, &recs, &[], &[custom.clone()], None).is_none(), "its mods are there on purpose");
+        let shadder = t.path().join("engine");
+        let recs = [rec("map", "github:a/map", &shadder, &["mods/Map.asi"])];
+        assert!(offer(&exe, &recs, &[], &[shadder.join("shadder-v11-engine.exe")], None).is_none());
+        assert_eq!(under(Path::new("C:\\Gamés\\x"), Path::new("C:\\Game1")), None, "a cut inside a letter is no crash");
     }
 
     #[test]

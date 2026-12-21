@@ -28,7 +28,9 @@ function KeyEdit({ mod, use, onClose }: { mod: ModKeys; use: KeyUse; onClose: ()
     );
   }, [mod.record, use.path, use.action]);
   const unix = was?.replace(/\r\n/g, "\n") ?? "";
-  const field = fields(unix).find((f) => f.name === use.action);
+  // Two sections may each have an option of this name; Palm cannot tell which one is meant, so it changes neither.
+  const named = fields(unix).filter((f) => f.name === use.action);
+  const field = named.length === 1 ? named[0] : undefined;
   const save = async () => {
     setBusy(true);
     try {
@@ -63,7 +65,11 @@ function KeyEdit({ mod, use, onClose }: { mod: ModKeys; use: KeyUse; onClose: ()
           {tr(error)}
         </p>
       )}
-      {was !== null && !field && <p className="bad-text">{t("Palm no longer finds this option in the file. Open Mod settings instead.")}</p>}
+      {was !== null && !field && (
+        <p className="bad-text">
+          {named.length ? t("This file has several options of this name. Open Mod settings to change the right one.") : t("Palm no longer finds this option in the file. Open Mod settings instead.")}
+        </p>
+      )}
       {field && (
         <>
           <label className="field">
