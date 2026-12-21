@@ -121,6 +121,20 @@ When an install runs into a problem, "Ask an AI" prepares a request with what yo
 - GitHub allows 60 anonymous requests an hour. After that, Palm shows stored data and says when it can ask again. Signing in to GitHub raises the limit to 5,000.
 - Palm asks Microsoft Defender to check every download before opening it, and refuses what Defender flags. A clean result is no proof of safety. Mods run as programs with your account's access, so install only from authors you trust.
 
+## Thanks
+
+A big thank you to **Stefan Knaak ([@corgan2222](https://github.com/corgan2222))**. A large part of Palm 0.8.0 comes from [his fork](https://github.com/corgan2222/Palm) and the pull requests he sent from it:
+
+- VISE and ViceHook as foundations at the top of your mods, with their versions, updates, menus and keys, and installing them from the first setup or from Settings
+- Recognising mods installed by hand, own mods, and the standing check that every file lies in the one place that loads it
+- Keep this version, and choosing where a mod's updates come from
+- Your own lists of mods, and the source picker and counts in Discover
+- The German interface, and GTA6-Mods.fr as a source
+- The optional GitHub sign-in, Ask an AI, and the questions and answers in Settings
+- Many fixes, above all to how VISE and ViceHook are installed, updated and repaired
+
+More of his work is already merged for the next update: changing a mod's settings and keys in Palm, new views in Discover, and taking your mods along when a runner's folder moves.
+
 ## For developers
 
 Rust and Tauri 2 do all file work. React and TypeScript draw the interface.
