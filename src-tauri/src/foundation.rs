@@ -70,7 +70,34 @@ fn key_name(vk: u64) -> String {
 fn key_text(v: &str) -> String {
     let v = v.trim();
     let n = v.strip_prefix("0x").or_else(|| v.strip_prefix("0X")).map(|h| u64::from_str_radix(h, 16)).unwrap_or_else(|| v.parse());
-    n.map(key_name).unwrap_or_else(|_| v.to_string())
+    n.map(key_name).unwrap_or_else(|_| match v.to_ascii_uppercase().as_str() {
+        "INSERT" => "Insert".into(),
+        "DELETE" => "Delete".into(),
+        "HOME" => "Home".into(),
+        "END" => "End".into(),
+        "PRIOR" | "PAGEUP" => "Page Up".into(),
+        "NEXT" | "PAGEDOWN" => "Page Down".into(),
+        u if u.starts_with("NUMPAD") => format!("Num {}", &u[6..]),
+        u if u.len() <= 3 => u.to_string(), // F4, A, 7
+        _ => v.to_string(),
+    })
+}
+
+/// The value of `name` in the section `[section]` of an ini text. A comment is a whole line.
+fn ini_value(text: &str, section: &str, name: &str) -> Option<String> {
+    let mut here = false;
+    for line in text.lines().map(str::trim) {
+        if let Some(s) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            here = s.trim().eq_ignore_ascii_case(section);
+        } else if here && !line.starts_with([';', '#']) {
+            if let Some((k, v)) = line.split_once('=') {
+                if k.trim().eq_ignore_ascii_case(name) && !v.trim().is_empty() {
+                    return Some(v.trim().to_string());
+                }
+            }
+        }
+    }
+    None
 }
 
 /// VISE Menu: `plugins/vise-menu.asi`, Insert unless its settings name another key.
@@ -90,7 +117,9 @@ fn vicehook_menus(r: &Runner) -> Vec<Menu> {
     for d in &r.native_dirs {
         if let Some(file) = forms(d, "ViceMenu.asi").into_iter().next() {
             let enabled = r.vicehook_native && file.extension().is_some_and(|e| e.eq_ignore_ascii_case("asi")) && file.parent().is_some_and(|p| runner::same_path(p, d));
-            out.push(Menu { name: "ViceMenu", file: Some(file), enabled, key: "F4".into(), chosen: false });
+            // ViceMenu writes its keys to ViceMenu.ini beside it: `[keys] open=F4`.
+            let open = std::fs::read_to_string(d.join("ViceMenu.ini")).ok().and_then(|t| ini_value(&t, "keys", "open")).map(|v| key_text(&v));
+            out.push(Menu { name: "ViceMenu", file: Some(file), enabled, chosen: open.is_some(), key: open.unwrap_or_else(|| "F4".into()) });
         }
         if d.join("ViceHook.dll").is_file() {
             let ini = std::fs::read_to_string(d.join("ViceHook.ini")).unwrap_or_default();
@@ -240,6 +269,12 @@ mod tests {
         assert_eq!(keys(&all[0]), ["VISE Menu F4 true true"]);
         assert_eq!(keys(&all[1]), ["ViceMenu F4 true false", "Plugin reload Scroll Lock true true"]);
         assert_eq!(active_menus(&r).iter().map(|m| m.name).collect::<Vec<_>>(), ["VISE Menu", "ViceMenu"]);
+        // The key the user set on ViceMenu's Keys page; `open` in another section is not it.
+        fs::write(dir.join("mods/ViceMenu.ini"), "[menu]\nopen=F9\n; open=F1\n[keys]\nup=NUMPAD8\nopen=HOME\n[hotkeys]\nPRIOR=God mode\n").unwrap();
+        assert_eq!(keys(&list(&r, &[])[1])[0], "ViceMenu Home true true");
+        fs::write(dir.join("mods/ViceMenu.ini"), "[keys]\nopen=0x77\n").unwrap();
+        assert_eq!(keys(&list(&r, &[])[1])[0], "ViceMenu F8 true true");
+        fs::remove_file(dir.join("mods/ViceMenu.ini")).unwrap();
         fs::rename(dir.join("plugins/vise-menu.asi"), dir.join("plugins/.disabled/vise-menu.asi")).unwrap();
         fs::remove_file(dir.join("plugins/vise-menu-settings.json")).unwrap();
         let v = &list(&r, &[])[0].menus[0];
