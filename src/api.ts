@@ -150,6 +150,9 @@ export type MovePreview = { parts: { part: MovePart; files: number; names: strin
 /** The last move, while it can be undone. */
 export type MoveDone = { fromDir: string; toDir: string; name: string; version: string | null; mods: number; copied: number; oldThere: boolean };
 
+/** A mod in the game's own folder. `kind`: it took the place of a library there, is a loader, or an .asi. `id` opens its settings. */
+export type GameMod = { id: string; name: string; kind: "stand-in" | "loader" | "plugin"; lib: string; original: string | null; version: string | null; settings: string[]; files: string[]; folder: string; listed: ModInfo | null };
+
 export type Boot = {
   moved: MoveOffer | null;
   moveDone: MoveDone | null;
@@ -294,6 +297,7 @@ export const api = {
   setRunnerTest: (exe: string, test: boolean) => invoke<Boot>("set_runner_test", { exe, test }),
   palmNotes: (fresh = false) => invoke<Release[]>("palm_notes", { fresh }),
   notesSeen: () => invoke<void>("notes_seen"),
+  gameMods: () => invoke<GameMod[]>("game_mods"),
   movePreview: (from: string, to: string) => invoke<MovePreview>("move_preview", { from, to }),
   moveRunner: (from: string, to: string, parts: MovePart[]) => invoke<Boot>("move_runner", { from, to, parts }),
   moveUndo: () => invoke<Boot>("move_undo"),

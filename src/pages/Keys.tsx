@@ -6,7 +6,7 @@ import { fields, setValue } from "../ini";
 import { keyText } from "../keyname";
 import { Options } from "./Installed";
 import { keyLabel } from "./Loaders";
-import { t, tr } from "../i18n";
+import { t, tn, tr } from "../i18n";
 
 const from = (k: KeyUse) =>
   k.origin === "settings" ? t("from {file}", { file: k.file ?? "" }) : k.origin === "loader" ? t("menu of the loader") : k.origin === "runner" ? t("built into the runner") : t("from the description");
@@ -93,6 +93,9 @@ function KeyEdit({ mod, use, onClose }: { mod: ModKeys; use: KeyUse; onClose: ()
   );
 }
 
+/** How many keys of one mod show before the rest is asked for. */
+const MOST = 12;
+
 /** The keys two switched-on mods both state. A loader's menu that is off does not count. */
 export function clashes(all: ModKeys[]): { key: string; names: string[] }[] {
   const uses = all.filter((m) => m.on).flatMap((m) => [...new Set(m.keys.filter((k) => !k.off).map((k) => k.key))].map((key) => ({ key, name: m.name })));
@@ -105,6 +108,8 @@ export function Keys() {
   const [all, setAll] = useState<ModKeys[] | null>(null);
   const [edit, setEdit] = useState<{ mod: ModKeys; use: KeyUse } | null>(null);
   const [file, setFile] = useState<{ mod: ModKeys; path: string } | null>(null);
+  // A mod that is the game's controls names a hundred keys; the first ones show until the rest is asked for.
+  const [whole, setWhole] = useState<string[]>([]);
   // A mod's description comes from the catalogue, which Discover loads; here it is asked for when it is not there yet.
   useEffect(() => {
     if (!s.catalogue && !s.loading) void s.refreshCatalogue(false);
@@ -133,7 +138,7 @@ export function Keys() {
           {all.map((m) => (
             <li key={m.uid} className={m.on ? "" : "dim"}>
               <div className="who">
-                <button type="button" onClick={() => (m.uid === "runner" ? s.go("runners") : s.openMod(m.uid))}>
+                <button type="button" onClick={() => (m.uid === "runner" ? s.go("runners") : m.uid.startsWith("game:") ? s.go("installed", "all") : s.openMod(m.uid))}>
                   {m.name}
                 </button>
                 {!m.on && <small> {t("off")}</small>}
@@ -147,7 +152,7 @@ export function Keys() {
                 )}
               </div>
               <ul className="uses">
-                {m.keys.map((k) => (
+                {(whole.includes(m.uid) ? m.keys : m.keys.slice(0, MOST)).map((k) => (
                   <li key={k.key + k.action} className={`${m.on && !k.off && twice.includes(k.key) ? "clash" : ""} ${k.off ? "dim" : ""}`}>
                     <kbd>{keyLabel(k.key)}</kbd>
                     <span>
@@ -177,6 +182,13 @@ export function Keys() {
                     </button>
                   </li>
                 ))}
+                {m.keys.length > MOST && (
+                  <li>
+                    <button type="button" className="src-link" aria-expanded={whole.includes(m.uid)} onClick={() => setWhole(whole.includes(m.uid) ? whole.filter((u) => u !== m.uid) : [...whole, m.uid])}>
+                      {whole.includes(m.uid) ? t("Show fewer keys") : tn(m.keys.length - MOST, "Show 1 more key", "Show {n} more keys")}
+                    </button>
+                  </li>
+                )}
               </ul>
             </li>
           ))}

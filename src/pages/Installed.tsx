@@ -3,6 +3,7 @@ import { ArrowUpCircle, Check, ChevronDown, Copy, Download, ExternalLink, Folder
 import { api, CATEGORIES, day, pickMod, size, SOURCES, VISE, type ModInfo, type Foundation, type Installed, type Loose, type ModSets, type Preview, type Rec, type Release, type Spot } from "../api";
 import { Art, Button, Category, Empty, Findings, gameMoved, Get, Head, Modal, Switch, Tabs, useStore, verdictText, VodkaTag } from "../ui";
 import { Text } from "./Details";
+import { GameMods } from "./GameMods";
 import { fields, IniForm } from "./IniForm";
 import { clashes, Keys } from "./Keys";
 import { KeyClash, Menus } from "./Loaders";
@@ -1036,6 +1037,7 @@ export function InstalledPage() {
           <KeyClash list={bases} />
         </section>
       )}
+      {view === "all" && !words.length && <GameMods />}
       {(view === "all" || view === "off") && <Sets />}
       {view !== "keys" && (s.installed.length > 0 || loose.length > 0) && (
         <div className="tools slim">

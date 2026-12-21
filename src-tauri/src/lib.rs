@@ -7,6 +7,7 @@ pub mod detect;
 pub mod downloads;
 pub mod foundation;
 pub mod fsx;
+pub mod gamemods;
 pub mod keys;
 pub mod known;
 pub mod library;
