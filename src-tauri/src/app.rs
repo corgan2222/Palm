@@ -863,6 +863,7 @@ impl App {
                 (path, info, version, Integrity::Local, None)
             }
         };
+        let (what, was) = (info.clone(), version.clone());
         let got = (|| {
         if let Some(threat) = defender::scan(&path) {
             say(&s.data, &format!("{} flagged by Windows Security: {threat}", info.name));
@@ -898,8 +899,17 @@ impl App {
         }
         Ok(r)
         })();
+        match &got {
+            Ok(r) if r.report.verdict != compat::Verdict::Green => s.note_problem(&r.info, r.version.clone(), None, &r.report),
+            Err(e) => s.note_problem(&what, was, Some(text_of(e)), &Report::default()),
+            Ok(_) => {}
+        }
         got
     }
+}
+
+fn text_of(e: &anyhow::Error) -> String {
+    format!("{e:#}")
 }
 
 /// A file picked from disk says little; its mod.json or first heading may say more. The
@@ -965,6 +975,7 @@ impl App {
     pub(crate) fn install_now(&self, token: &str, accepted: bool, tell: &dyn Fn(usize, usize, &str)) -> Result<Record> {
         let s = self;
         let (review, r) = s.review(token)?;
+        let (what, was, report) = (review.info.clone(), review.version.clone(), review.report.clone());
         let got = (|| {
         ensure!(!r.running, "Vodka is running. Close the game first.");
         // A missing mod it needs may have been added by hand under another name, so the user may go on.
@@ -1017,6 +1028,9 @@ impl App {
         }
         Ok(rec)
         })();
+        if let Err(e) = &got {
+            s.note_problem(&what, was, Some(text_of(e)), &report);
+        }
         got
     }
 }
@@ -2015,6 +2029,66 @@ fn github_device_cancel(s: Tauri<App>) {
     *lock(&s.device) = None;
 }
 
+/// An install that failed, or whose check found something worth asking about.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Problem {
+    pub at: String,
+    pub uid: String,
+    pub name: String,
+    pub version: Option<String>,
+    pub source: String,
+    pub page: String,
+    pub error: Option<String>,
+    /// Warnings and conflicts only.
+    pub findings: Vec<compat::Finding>,
+}
+
+/// Kept in a file, not in memory: the window and an agent's `palm --mcp` are two processes.
+const PROBLEMS_KEPT: usize = 5;
+
+impl App {
+    fn note_problem(&self, info: &ModInfo, version: Option<String>, error: Option<String>, report: &Report) {
+        let path = self.data.join("problems.json");
+        let mut all: Vec<Problem> = fsx::read_json(&path).unwrap_or_default();
+        all.push(Problem {
+            at: chrono::Utc::now().to_rfc3339(),
+            uid: info.uid.clone(),
+            name: info.name.clone(),
+            version,
+            source: info.source.clone(),
+            page: info.page.clone(),
+            error: error.map(|e| scrub(&e)),
+            findings: report.findings.iter().filter(|f| f.level >= Level::Warn).cloned().collect(),
+        });
+        let extra = all.len().saturating_sub(PROBLEMS_KEPT);
+        all.drain(..extra);
+        let _ = fsx::write_json(&path, &all);
+    }
+
+    /// The last install problems, newest first.
+    pub(crate) fn problems(&self) -> Vec<Problem> {
+        let mut all: Vec<Problem> = fsx::read_json(&self.data.join("problems.json")).unwrap_or_default();
+        all.reverse();
+        all
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiContext {
+    diagnostics: String,
+    log: Vec<String>,
+    problems: Vec<Problem>,
+}
+
+/// What "Ask an AI" puts in its request: the diagnostics text, the last log lines and install
+/// problems, all with the user's folder name left out. Nothing here is sent anywhere.
+#[tauri::command(async)]
+fn ai_context(s: Tauri<App>) -> AiContext {
+    AiContext { diagnostics: diagnostics_now(&s), log: s.log_tail(40).iter().map(|l| scrub(l)).collect(), problems: s.problems() }
+}
+
 #[tauri::command(async)]
 fn clear_cache(s: Tauri<App>) -> Res<()> {
     s.net.clear().map_err(text)
@@ -2165,6 +2239,7 @@ impl App {
         *lock(&app.notice) = (!notes.is_empty()).then(|| notes.join("\n"));
         Ok(app)
     }
+
 }
 
 /// The data folder: PALM_DATA keeps a second, separate set of data, for testing or a portable copy.
@@ -2224,7 +2299,7 @@ pub fn run() {
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, open_protection_history, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves,
-            github_state, github_sign_in, github_sign_out, github_device_start, github_device_wait, github_device_cancel
+            github_state, github_sign_in, github_sign_out, github_device_start, github_device_wait, github_device_cancel, ai_context
         ])
         .run(context)
         .expect("Palm could not start");

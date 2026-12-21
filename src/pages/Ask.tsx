@@ -167,6 +167,16 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
       foot={
         <>
           <Button onClick={stop}>{game ? t("Cancel") : t("Cancel installation")}</Button>
+          {serious.length > 0 && (
+            <Button
+              kind="quiet"
+              onClick={() =>
+                s.askAi({ tried: t("I tried to install {name} with Palm.", { name: ask.name }), mod: { ...r.info, version: r.version }, findings: serious })
+              }
+            >
+              {t("Ask an AI")}
+            </Button>
+          )}
           {!vise && !hook && !needs && !game && !pick &&
             rivals.map((m) => (
               <Button key={m.record.id} disabled={s.boot.runner?.running} onClick={() => turnOff(m.record.id, m.record.info.name)}>

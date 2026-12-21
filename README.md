@@ -103,6 +103,10 @@ Optional. GitHub answers 60 anonymous requests an hour; signed in, 5,000. In Set
 
 The token is kept in the Windows Credential Manager, never in Palm's settings, log or diagnostics, and is sent to `api.github.com` only. If GitHub stops accepting it, Palm signs out by itself and says so.
 
+## Ask an AI
+
+When an install runs into a problem, "Ask an AI" prepares a request with what you tried, the mod, the check's findings, your runner, game version, installed mods and the last log lines, for you to copy into any assistant. Palm sends it nowhere.
+
 ## Limits
 
 - Runners and launchers are not listed, because they are not mods. VIper mods are not supported: they are only released through VIper's own launcher.

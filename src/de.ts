@@ -1106,8 +1106,25 @@ export const de: Record<string, string> = {
   "Sign in with a token instead.": "Melde dich stattdessen mit einem Token an.",
 
   "Palm is busy changing mods. Try again in a moment.": "Palm ändert gerade Mods. Versuch es gleich noch einmal.",
+
+  // Ask an AI
+  "Ask an AI": "KI fragen",
+  "Ask an AI for help": "Eine KI um Hilfe bitten",
+  "I tried to install {name} with Palm.": "Ich wollte {name} mit Palm installieren.",
+  "I looked at {name} in Palm before installing it.": "Ich habe mir {name} vor der Installation in Palm angesehen.",
+  "I use Palm, a mod manager for GTA VI on PC runners such as Vodka. Something went wrong. Please help me understand why and what I can do.": "Ich nutze Palm, einen Mod-Manager für GTA VI auf PC-Runnern wie Vodka. Etwas ist schiefgegangen. Bitte hilf mir zu verstehen, warum, und was ich tun kann.",
+  "What I tried": "Was ich versucht habe",
+  "The mod": "Die Mod",
   "Source": "Quelle",
+  "The error": "Der Fehler",
+  "What Palm's check found": "Was Palms Prüfung gefunden hat",
+  "My setup": "Mein System",
   "Game version": "Spielversion",
+  "Palm's diagnostics, with my installed mods:": "Palms Diagnose, mit meinen installierten Mods:",
+  "Palm's last log lines:": "Palms letzte Protokollzeilen:",
+  "Copy this request and paste it into an AI assistant. It says what went wrong, describes your setup and adds Palm's last log lines.": "Kopier diese Anfrage und füg sie bei einem KI-Assistenten ein. Sie sagt, was schiefging, beschreibt dein System und enthält Palms letzte Protokollzeilen.",
+  "Palm sends nothing anywhere: the text leaves your PC only if you paste it somewhere.": "Palm verschickt nichts: Der Text verlässt deinen PC nur, wenn du ihn irgendwo einfügst.",
+  "Request for an AI assistant": "Anfrage für einen KI-Assistenten",
   // Palm 0.8 layout and other upstream texts
   "Choose vodka.exe, or Shadder's engine\\shadder-v11-engine.exe": "Wähl vodka.exe oder Shadders engine\\shadder-v11-engine.exe",
   "Mods are installed here. Choose vodka.exe, or Shadder's engine\\shadder-v11-engine.exe. You can add the other one later in Settings.": "Hierhin kommen die Mods. Wähl vodka.exe oder Shadders engine\\shadder-v11-engine.exe. Den anderen kannst du später in den Einstellungen hinzufügen.",
