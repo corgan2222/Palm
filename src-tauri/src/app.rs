@@ -27,6 +27,7 @@ use crate::{
     runner::{self, FoundMod, Runner},
     saves,
     sets::{self, Sets},
+    signin,
     transfer,
     sources::{self, ModInfo, SourceInfo, facts::{self, Facts, IMAGE_HOSTS}, forge, gta6mods, gta6modsfr},
     txn::BackupSet,
@@ -171,6 +172,8 @@ pub struct App {
     /// Held while files are being changed, so changes never overlap.
     busy: Mutex<()>,
     notice: Mutex<Option<String>>,
+    /// The GitHub sign-in waiting for the user to enter its code.
+    device: Mutex<Option<signin::Device>>,
 }
 
 type Res<T> = std::result::Result<T, String>;
@@ -1612,6 +1615,76 @@ fn diagnostics(s: Tauri<App>) -> String {
     if home.is_empty() { o } else { o.replace(&home, "%USERPROFILE%") }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubState {
+    login: Option<String>,
+    /// "Sign in with GitHub" works: the OAuth app's client id is set.
+    device: bool,
+    /// GitHub turned the saved sign-in down and Palm signed out by itself.
+    dropped: bool,
+}
+
+fn github_now(s: &App) -> GitHubState {
+    GitHubState { login: s.net.login(), device: !signin::GITHUB_CLIENT_ID.is_empty(), dropped: s.net.dropped.load(std::sync::atomic::Ordering::SeqCst) }
+}
+
+#[tauri::command(async)]
+fn github_state(s: Tauri<App>) -> GitHubState {
+    github_now(&s)
+}
+
+#[tauri::command]
+async fn github_sign_in(s: Tauri<'_, App>, token: String) -> Res<GitHubState> {
+    let login = s.net.sign_in(&token).await.map_err(text)?;
+    say(&s.data, &format!("Signed in to GitHub as {login}"));
+    Ok(github_now(&s))
+}
+
+#[tauri::command(async)]
+fn github_sign_out(s: Tauri<App>) -> Res<GitHubState> {
+    *lock(&s.device) = None;
+    s.net.sign_out().map_err(text)?;
+    s.net.dropped.store(false, std::sync::atomic::Ordering::SeqCst);
+    say(&s.data, "Signed out of GitHub");
+    Ok(github_now(&s))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceCode {
+    user_code: String,
+    uri: String,
+}
+
+/// Start "Sign in with GitHub": the interface shows the code and opens GitHub's page.
+#[tauri::command]
+async fn github_device_start(s: Tauri<'_, App>) -> Res<DeviceCode> {
+    let d = s.net.device_start().await.map_err(text)?;
+    let code = DeviceCode { user_code: d.user_code.clone(), uri: d.verification_uri.clone() };
+    *lock(&s.device) = Some(d);
+    Ok(code)
+}
+
+/// Wait until the code was entered on GitHub, or the sign-in was cancelled or expired.
+#[tauri::command]
+async fn github_device_wait(s: Tauri<'_, App>) -> Res<GitHubState> {
+    let d = lock(&s.device).clone().ok_or("Start the sign-in again.")?;
+    let same = || lock(&s.device).as_ref().is_some_and(|x| x.device_code == d.device_code);
+    let got = s.net.device_wait(&d, || !same()).await;
+    if same() {
+        *lock(&s.device) = None;
+    }
+    let login = got.map_err(text)?;
+    say(&s.data, &format!("Signed in to GitHub as {login}"));
+    Ok(github_now(&s))
+}
+
+#[tauri::command(async)]
+fn github_device_cancel(s: Tauri<App>) {
+    *lock(&s.device) = None;
+}
+
 #[tauri::command(async)]
 fn clear_cache(s: Tauri<App>) -> Res<()> {
     s.net.clear().map_err(text)
@@ -1723,7 +1796,7 @@ fn setup(app: &AppHandle) -> Result<()> {
     for n in &notes {
         say(&data, n);
     }
-    let net = Arc::new(Net::new(data.join("cache"))?);
+    let net = Arc::new(Net::new(data.join("cache"), Some(signin::Vault::new(&data)))?);
     let out = app.clone();
     let notify = Box::new(move |items: &[Item]| {
         let _ = out.emit("downloads", items);
@@ -1749,6 +1822,7 @@ fn setup(app: &AppHandle) -> Result<()> {
         staged: Mutex::default(),
         busy: Mutex::default(),
         notice: Mutex::new((!notes.is_empty()).then(|| notes.join("\n"))),
+        device: Mutex::default(),
         data,
     });
     Ok(())
@@ -1791,7 +1865,8 @@ pub fn run() {
             uninstall, set_enabled, check_updates, mod_files, toggle_file, toggle_vise, adopt, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
-            options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves
+            options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, forget_target, copy_preview, copy_mods, copy_undo, runner_saves, saves_missing_mods, import_saves,
+            github_state, github_sign_in, github_sign_out, github_device_start, github_device_wait, github_device_cancel
         ])
         .run(tauri::generate_context!())
         .expect("Palm could not start");

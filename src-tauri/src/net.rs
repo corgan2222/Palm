@@ -4,7 +4,10 @@
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -13,7 +16,10 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::fsx;
+use crate::{
+    fsx,
+    signin::{self, Auth, Device, Step, Vault},
+};
 
 /// Identifies the program and nothing about the person using it.
 const AGENT: &str = concat!("PalmModManager/", env!("CARGO_PKG_VERSION"));
@@ -23,7 +29,17 @@ pub struct Net {
     dir: PathBuf,
     /// Host -> unix time before which it must not be asked again.
     wait: Mutex<HashMap<String, u64>>,
+    /// GitHub's API and its sign-in pages. Only a test or a debug build points them elsewhere.
+    api: String,
+    login_page: String,
+    auth: Mutex<Option<Auth>>,
+    vault: Option<Vault>,
+    /// GitHub turned the saved sign-in down and Palm signed out by itself.
+    pub dropped: AtomicBool,
 }
+
+/// Said when GitHub answers 401 to a signed-in request.
+pub const DROPPED: &str = "GitHub no longer accepts your sign-in, so Palm signed you out. Sign in again in Settings, Mod sources.";
 
 #[derive(Serialize, Deserialize, Default)]
 struct Meta {
@@ -44,21 +60,130 @@ pub fn unix() -> u64 {
 }
 
 impl Net {
-    pub fn new(dir: PathBuf) -> Result<Self> {
+    /// `vault` holds a GitHub sign-in, if the user made one.
+    pub fn new(dir: PathBuf, vault: Option<Vault>) -> Result<Self> {
+        // PALM_GITHUB_API points a debug build at a local stand-in, for testing the sign-in.
+        let stand_in = std::env::var("PALM_GITHUB_API").ok().filter(|_| cfg!(debug_assertions));
         let client = reqwest::Client::builder()
             .user_agent(AGENT)
-            .https_only(true)
+            .https_only(stand_in.is_none() && !cfg!(test))
             .connect_timeout(Duration::from_secs(15))
-            .read_timeout(Duration::from_secs(30))
-            .build()?;
-        Ok(Self { client, dir, wait: Mutex::default() })
+            .read_timeout(Duration::from_secs(30));
+        // Tests talk to local stand-ins, which a system proxy must not intercept.
+        let client = if cfg!(test) { client.no_proxy() } else { client }.build()?;
+        let auth = Mutex::new(vault.as_ref().and_then(Vault::read));
+        let (api, login_page) = match stand_in {
+            Some(a) => (a.clone(), a),
+            None => ("https://api.github.com".into(), "https://github.com".into()),
+        };
+        Ok(Self { client, dir, wait: Mutex::default(), api, login_page, auth, vault, dropped: AtomicBool::new(false) })
     }
 
     /// Error text when `host` asked us to wait.
     pub fn waiting(&self, host: &str) -> Option<String> {
         let until = *self.wait.lock().unwrap().get(host)?;
         let left = until.checked_sub(unix()).filter(|s| *s > 0)?;
-        Some(format!("{host} limits how often it can be asked. Try again in {} min.", left.div_ceil(60)))
+        let hint = if self.is_api(host) && self.login().is_none() { " Signing in to GitHub in Settings raises the limit." } else { "" };
+        Some(format!("{host} limits how often it can be asked. Try again in {} min.{hint}", left.div_ceil(60)))
+    }
+
+    fn is_api(&self, host: &str) -> bool {
+        reqwest::Url::parse(&self.api).is_ok_and(|u| u.host_str() == Some(host))
+    }
+
+    /// The GitHub account Palm is signed in with.
+    pub fn login(&self) -> Option<String> {
+        self.auth.lock().unwrap().as_ref().map(|a| a.login.clone())
+    }
+
+    /// The token goes to GitHub's API and nowhere else: only an exact host match gets it.
+    /// reqwest drops the header itself when a redirect leads to another host.
+    fn token_for(&self, url: &reqwest::Url) -> Option<String> {
+        let a = self.auth.lock().unwrap().as_ref()?.token.clone();
+        (url.scheme() == "https" || cfg!(debug_assertions)).then_some(())?;
+        let api = reqwest::Url::parse(&self.api).ok()?;
+        (url.host_str() == api.host_str() && url.port_or_known_default() == api.port_or_known_default()).then_some(a)
+    }
+
+    /// Check a token with GitHub, then keep it. Returns the account's login.
+    pub async fn sign_in(&self, token: &str) -> Result<String> {
+        let token = token.trim();
+        ensure!(!token.is_empty() && token.chars().all(|c| c.is_ascii_graphic()), "That does not look like a GitHub token.");
+        let resp = self
+            .client
+            .get(format!("{}/user", self.api))
+            .bearer_auth(token)
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .await
+            .map_err(|e| friendly("GitHub", &e))?;
+        match resp.status().as_u16() {
+            401 => bail!("GitHub did not accept this token. Check that it was copied whole and has not expired."),
+            s if s >= 400 => bail!("GitHub answered with error {s}"),
+            _ => {}
+        }
+        let me: serde_json::Value = resp.json().await.context("Unexpected answer from GitHub")?;
+        let login = me["login"].as_str().filter(|l| !l.is_empty()).context("Unexpected answer from GitHub")?.to_string();
+        let auth = Auth { login: login.clone(), token: token.into() };
+        if let Some(v) = &self.vault {
+            v.write(&auth)?;
+        }
+        *self.auth.lock().unwrap() = Some(auth);
+        self.dropped.store(false, Ordering::SeqCst);
+        // A wait from the anonymous limit does not apply to the new one.
+        if let Some(h) = reqwest::Url::parse(&self.api).ok().and_then(|u| u.host_str().map(str::to_owned)) {
+            self.wait.lock().unwrap().remove(&h);
+        }
+        Ok(login)
+    }
+
+    pub fn sign_out(&self) -> Result<()> {
+        *self.auth.lock().unwrap() = None;
+        self.vault.as_ref().map_or(Ok(()), Vault::delete)
+    }
+
+    /// Start GitHub's device flow: the user types the returned code on GitHub's page.
+    pub async fn device_start(&self) -> Result<Device> {
+        ensure!(!signin::GITHUB_CLIENT_ID.is_empty(), "Sign in with a token instead.");
+        let resp = self
+            .client
+            .post(format!("{}/login/device/code", self.login_page))
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body(signin::device_request(signin::GITHUB_CLIENT_ID))
+            .send()
+            .await
+            .map_err(|e| friendly("GitHub", &e))?;
+        ensure!(resp.status().is_success(), "GitHub answered with error {}", resp.status().as_u16());
+        resp.json().await.context("Unexpected answer from GitHub")
+    }
+
+    /// Ask for the token at GitHub's pace until the user has entered the code, then sign in with it.
+    pub async fn device_wait(&self, d: &Device, cancelled: impl Fn() -> bool) -> Result<String> {
+        let deadline = unix() + d.expires_in;
+        let mut every = d.interval.max(1);
+        loop {
+            tokio::time::sleep(Duration::from_secs(every)).await;
+            ensure!(!cancelled(), "The sign-in was cancelled.");
+            ensure!(unix() < deadline, "The code expired before it was entered. Start the sign-in again.");
+            let answer: serde_json::Value = self
+                .client
+                .post(format!("{}/login/oauth/access_token", self.login_page))
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .body(signin::token_request(signin::GITHUB_CLIENT_ID, &d.device_code))
+                .send()
+                .await
+                .map_err(|e| friendly("GitHub", &e))?
+                .json()
+                .await
+                .context("Unexpected answer from GitHub")?;
+            match signin::step(&answer, &mut every) {
+                Step::Done(token) => return self.sign_in(&token).await,
+                Step::Wait(_) => {}
+                Step::Fail(why) => bail!(why),
+            }
+        }
     }
 
     /// Note a rate-limit answer. Returns true when the response was one.
@@ -75,6 +200,10 @@ impl Net {
     }
 
     /// Fetch at most `max` bytes, at most once per `ttl` seconds.
+    ///
+    /// Answers are cached by address alone, signed in or not. Sharing them between accounts is
+    /// harmless: the sign-in Palm asks for carries no permission, so GitHub answers with the same
+    /// public data it gives everyone.
     pub async fn get(&self, url: &str, ttl: u64, max: usize, fresh: bool) -> Result<Body> {
         let key = hex::encode(Sha256::digest(url.as_bytes()));
         let (body, meta_path) = (self.dir.join(&key), self.dir.join(format!("{key}.json")));
@@ -116,7 +245,17 @@ impl Net {
         if let Some(t) = etag {
             req = req.header("If-None-Match", t);
         }
+        let token = self.token_for(&reqwest::Url::parse(url)?);
+        if let Some(t) = &token {
+            req = req.bearer_auth(t);
+        }
         let resp = req.send().await.map_err(|e| friendly(&host, &e))?;
+        if resp.status().as_u16() == 401 && token.is_some() {
+            // The token was revoked or expired. Asking again anonymously is left to the next request.
+            let _ = self.sign_out();
+            self.dropped.store(true, Ordering::SeqCst);
+            bail!(DROPPED);
+        }
         if self.limited(&resp) {
             bail!(self.waiting(&host).unwrap_or_else(|| format!("{host} limits how often it can be asked.")));
         }
@@ -157,5 +296,91 @@ pub fn friendly(host: &str, e: &reqwest::Error) -> anyhow::Error {
         anyhow!("Could not reach {host}. Check your internet connection.")
     } else {
         anyhow!("Connection to {host} failed: {}", e.to_string().split(" for url").next().unwrap_or_default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        sync::mpsc,
+    };
+
+    use super::*;
+
+    /// A local stand-in that answers each connection with the next reply and passes on what it was sent.
+    fn stand_in(replies: Vec<String>) -> (String, mpsc::Receiver<String>) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = format!("127.0.0.1:{}", l.local_addr().unwrap().port());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            for reply in replies {
+                let (mut c, _) = l.accept().unwrap();
+                let mut got = vec![];
+                let mut buf = [0; 4096];
+                while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = c.read(&mut buf).unwrap();
+                    got.extend_from_slice(&buf[..n]);
+                }
+                tx.send(String::from_utf8_lossy(&got).to_lowercase()).unwrap();
+                let _ = c.write_all(reply.as_bytes());
+            }
+        });
+        (addr, rx)
+    }
+
+    fn ok(body: &str) -> String {
+        format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+    }
+
+    fn signed_in(api: &str, dir: &std::path::Path) -> Net {
+        let mut n = Net::new(dir.join("cache"), None).unwrap();
+        n.api = format!("http://{api}");
+        *n.auth.lock().unwrap() = Some(Auth { login: "octo".into(), token: "test-token".into() });
+        n
+    }
+
+    #[tokio::test]
+    async fn the_token_goes_to_githubs_api_only() {
+        let t = tempfile::tempdir().unwrap();
+        let (other, seen_other) = stand_in(vec![ok("{}"), ok("{}")]);
+        let moved = format!("HTTP/1.1 302 Found\r\nLocation: http://{}/elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", other.replace("127.0.0.1", "localhost"));
+        let (api, seen_api) = stand_in(vec![ok("{}"), moved]);
+        let net = signed_in(&api, t.path());
+        net.get(&format!("http://{api}/repos/a/b"), 0, 1000, false).await.unwrap();
+        assert!(seen_api.recv().unwrap().contains("authorization: bearer test-token"));
+        // Another host, and a redirect from the API to another host, never see it.
+        net.get(&format!("http://{other}/x"), 0, 1000, false).await.unwrap();
+        assert!(!seen_other.recv().unwrap().contains("authorization"));
+        net.get(&format!("http://{api}/redirects"), 0, 1000, false).await.unwrap();
+        assert!(seen_api.recv().unwrap().contains("authorization"));
+        assert!(!seen_other.recv().unwrap().contains("authorization"));
+    }
+
+    #[tokio::test]
+    async fn a_refused_token_signs_out_by_itself() {
+        let t = tempfile::tempdir().unwrap();
+        let (api, _seen) = stand_in(vec!["HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()]);
+        let net = signed_in(&api, t.path());
+        let e = net.get(&format!("http://{api}/search"), 0, 1000, false).await.err().unwrap();
+        assert_eq!(e.to_string(), DROPPED);
+        assert!(net.login().is_none() && net.dropped.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn signing_in_checks_the_token_with_github() {
+        let t = tempfile::tempdir().unwrap();
+        let (api, seen) = stand_in(vec![ok(r#"{"login":"octo","id":1}"#), "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()]);
+        let mut net = Net::new(t.path().join("cache"), None).unwrap();
+        net.api = format!("http://{api}");
+        assert_eq!(net.sign_in(" good-token \n").await.unwrap(), "octo");
+        let req = seen.recv().unwrap();
+        assert!(req.starts_with("get /user ") && req.contains("authorization: bearer good-token\r\n"));
+        assert_eq!(net.login().as_deref(), Some("octo"));
+        assert!(net.sign_in("bad-token").await.unwrap_err().to_string().contains("did not accept"));
+        net.sign_out().unwrap();
+        assert!(net.login().is_none());
+        assert!(net.sign_in("").await.is_err());
     }
 }
