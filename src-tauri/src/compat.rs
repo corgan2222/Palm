@@ -394,7 +394,8 @@ pub fn full(c: &Candidate, env: &Env) -> Report {
         out.add(Level::Warn, Basis::Checked, "Vodka setup needs a look", w.clone());
     }
     let helpers = plan.programs.clone();
-    if !helpers.is_empty() && !plan.files.is_empty() {
+    // A loader's own release may pack tools for mod authors. The loader works without them.
+    if !helpers.is_empty() && !plan.files.is_empty() && plan.framework.is_none() {
         let f = out.add(Level::Warn, Basis::Checked, format!("Needs {}, which Palm does not install", helpers.join(", ")), "Palm installs only the game-side files. This mod also has its own program that has to run for it to work.");
         f.files = helpers;
         f.fix = Some("program".into());
@@ -604,10 +605,9 @@ fn frameworks(c: &Candidate, r: &Runner, out: &mut Report) {
         }
     }
     if !brings.is_empty() && r.vise.as_ref().is_some_and(|v| v.enabled && v.has_vicehook) {
-        let f = out.add(Level::Warn, Basis::Checked, "VISE already provides ViceHook", "This download brings its own copy, so two script hooks would be active at once.");
+        // VISE checks for a ViceHook that is already loaded and then skips its own bridge, so both can stay.
+        let f = out.add(Level::Pass, Basis::Checked, "Runs side by side with VISE", "This download brings ViceHook. VISE notices it and leaves its own ViceHook bridge out.");
         f.files = brings;
-        f.risk("Mods could attach to the wrong one, or the game could crash.")
-            .advice("If the game misbehaves, turn VISE off on the Installed page or uninstall this mod.");
     }
     if n.scripthook {
         if r.vise.is_some() {

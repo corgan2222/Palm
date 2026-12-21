@@ -323,7 +323,12 @@ impl App {
             return Ok(r.source());
         }
         if let Some(m) = lock(&self.catalogue).iter().find(|m| m.uid == uid) {
-            return Ok(m.clone());
+            let mut m = m.clone();
+            // A listing names a loader after its repository; Palm calls it VISE or ViceHook everywhere.
+            if let Some(base) = foundation::info(uid) {
+                m.name = base.name;
+            }
+            return Ok(m);
         }
         if let Some(m) = self.settings().links.into_iter().find(|m| m.uid == uid) {
             return Ok(m);
