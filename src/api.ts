@@ -291,7 +291,7 @@ export type Installed = { record: Rec; state: "on" | "off" | "partly" | "fixed" 
 export type Preview = { remove: string[]; restore: string[]; changed: string[]; missing: string[]; kept: string[]; dependents: string[] };
 /** The mod a file nobody manages was recognised as. `exact`: its checksum matches a release. */
 export type Hit = { uid: string; name: string; version: string | null; exact: boolean };
-export type Loose = { name: string; path: string; slot: Slot; enabled: boolean; size: number; shadowed: boolean; owner: string | null; known: Hit | null };
+export type Loose = { name: string; path: string; slot: Slot; enabled: boolean; size: number; shadowed: boolean; owner: string | null; known: Hit | null; /** The version the file itself states. */ stated: string | null };
 export type Backup = { id: string; label: string; at: string; files: { target: string; copy: string }[]; record: unknown };
 export type Update = { tag: string; at: string | null; kept: boolean };
 /** `updates` waits for "Update all"; `kept` are hints for mods whose version the user keeps. */

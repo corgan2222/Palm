@@ -73,7 +73,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "files_by_hand",
-        about: "Loadable files in the runner's folders that Palm does not manage, each with the mod Palm recognised it as by file name and checksum: exact means it matches a release, otherwise it was changed or self-built.",
+        about: "Loadable files in the runner's folders that Palm does not manage, each with the mod Palm recognised it as by file name and checksum: exact means it matches a release, otherwise it was changed or self-built. stated is the version the file itself names.",
         args: NONE,
         change: false,
         run: |s, _| Box::pin(async move { Ok(json!(app::mod_files_now(s)?.into_iter().filter(|l| l.owner.is_none()).collect::<Vec<_>>())) }),
