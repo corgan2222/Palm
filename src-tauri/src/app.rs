@@ -975,9 +975,11 @@ impl App {
             if let Some(id) = &download {
                 let _ = fs::remove_file(&path);
                 s.downloads.cancel(id);
-                s.take_off_list(&info.uid, version.clone())?;
             }
-            bail!("Windows Security flagged this download as {threat}, so Palm did not install it.");
+            bail!(
+                "Windows Security flagged this download as {threat}, so Palm did not install it. Open Protection history to see what it found. \
+                 Only if you trust the mod's author, choose Actions, Allow on device there, then install it again. Allowed files run inside your game with full access to your PC."
+            );
         }
         let token = format!("{}", chrono::Utc::now().timestamp_micros());
         let dir = s.data.join("staging").join(&token);
@@ -2555,6 +2557,19 @@ pub struct Problem {
     pub findings: Vec<compat::Finding>,
 }
 
+/// Palm up to 0.9.2 took a mod that Windows Security flagged off Discover. The user decides about
+/// such a mod in Windows Security, so it comes back.
+fn relist(facts: &mut Facts, problems: &[Problem]) -> bool {
+    let mut any = false;
+    for p in problems.iter().filter(|p| p.version.is_some() && p.error.as_ref().is_some_and(|e| e.starts_with("Windows Security flagged"))) {
+        if let Some(f) = facts.get_mut(&p.uid).filter(|f| f.bad == p.version) {
+            (f.files, f.bad) = (Some(true), None);
+            any = true;
+        }
+    }
+    any
+}
+
 /// Kept in a file, not in memory: the window and an agent's `palm --mcp` are two processes.
 const PROBLEMS_KEPT: usize = 5;
 
@@ -2720,13 +2735,17 @@ impl App {
             let _ = fs::rename(&list, list.with_extension("damaged.json"));
             Downloads::new(list, net.clone(), notify())
         })?;
+        let mut facts = facts::load(&data.join("facts.json"));
+        if relist(&mut facts, &fsx::read_json::<Vec<Problem>>(&data.join("problems.json")).unwrap_or_default()) {
+            let _ = fsx::write_json(&data.join("facts.json"), &facts);
+        }
         let app = App {
             net,
             downloads,
             library: Library::new(&data),
             settings: Mutex::new(settings),
             catalogue: Mutex::default(),
-            facts: Mutex::new(facts::load(&data.join("facts.json"))),
+            facts: Mutex::new(facts),
             learning: tokio::sync::Mutex::default(),
             staged: Mutex::default(),
             busy: Mutex::default(),
@@ -2829,6 +2848,18 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mod_windows_security_flagged_returns_to_discover() {
+        let gone = |v: &str| facts::Fact { files: Some(false), bad: Some(v.into()), ..Default::default() };
+        let mut all = Facts::from([("flagged".to_string(), gone("v2")), ("empty".to_string(), gone("v1"))]);
+        let p = |uid: &str, v: &str, e: &str| Problem { uid: uid.into(), version: Some(v.into()), error: Some(e.into()), ..Default::default() };
+        let seen = [p("flagged", "v2", "Windows Security flagged this download as X, so Palm did not install it."), p("empty", "v1", "Nothing to install")];
+        assert!(relist(&mut all, &seen));
+        assert_eq!((all["flagged"].files, &all["flagged"].bad), (Some(true), &None));
+        assert_eq!(all["empty"], gone("v1"), "a release without files stays off the list");
+        assert!(!relist(&mut all, &seen), "nothing left to do");
+    }
 
     #[test]
     fn a_gone_runner_is_dropped_only_when_a_working_one_of_its_kind_is_set_up() {

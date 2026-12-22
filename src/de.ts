@@ -1302,7 +1302,7 @@ export const patterns: [RegExp, string][] = [
   [/^It was here with game version (.+), and yours is now (.+)\. (.+) names (.+)\.$/, "Sie lief hier mit Spielversion $1, deine ist jetzt $2. $3 nennt $4."],
   [/^Installed in (.+), which is not the folder chosen in Settings\.$/, "Installiert in $1, das ist nicht der Ordner aus den Einstellungen."],
   [/^(.+) is running\. Close the game first\.$/, "$1 läuft. Schließ zuerst das Spiel."],
-  [/^Windows Security flagged this download as (.+), so Palm did not install it\.$/, "Windows-Sicherheit hat diesen Download als $1 erkannt, deshalb hat Palm ihn nicht installiert."],
+  [/^Windows Security flagged this download as (.+?), so Palm did not install it\.[\s\S]*$/, "Windows-Sicherheit hat diesen Download als $1 erkannt, deshalb hat Palm ihn nicht installiert. Öffne den Schutzverlauf, um zu sehen, was gefunden wurde. Nur wenn du dem Autor der Mod vertraust, wähle dort Aktionen, Auf Gerät zulassen und installiere sie dann erneut. Zugelassene Dateien laufen in deinem Spiel mit vollem Zugriff auf deinen PC."],
   [/^(.+) already has a newer version \(([^)]+)\)\. Copying would undo that update\.$/, "$1 hat schon eine neuere Version ($2). Kopieren würde dieses Update rückgängig machen."],
   [/^(.+) already has a newer version \(([^)]+)\)$/, "$1 hat schon eine neuere Version ($2)"],
   [/^(.+) belongs to (.+) there\. Uninstall that first\.$/, "$1 gehört dort zu $2. Deinstallier diese zuerst."],

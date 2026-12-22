@@ -98,7 +98,9 @@ export function App() {
   };
   const toast = useCallback((text: string, bad?: boolean, action?: Action) => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t.slice(-2), { id, text, bad, action }]);
+    // The user decides in Windows Security itself; Palm never changes it.
+    if (bad && /Windows[ -]S(ecurity|icherheit)/.test(text)) action = { label: t("Open Protection history"), run: () => void api.openProtectionHistory().catch(() => {}) };
+    setToasts((all) => [...all.slice(-2), { id, text, bad, action }]);
     if (!action) setTimeout(() => dismiss(id), bad ? 9000 : 4000);
   }, []);
 
