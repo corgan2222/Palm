@@ -296,6 +296,9 @@ mod tests {
         assert_eq!(m[2].1, "Insert · reload");
         assert_eq!(m[3].1, "F9: photo mode");
         assert!(mentions("Version 2 of the FSR mod, 60 fps, a new home.").is_empty());
+        // A mod page's own words: the menu key is named twice, once in a list
+        let page = "Mod that add real keyboard and mouse native controls with a custom UI on F2 that let you live rebind anything.\n\n- **F2** opens the menu: rebind while playing  \n- Fix for smooth aim through scopes, with the ability to hold shift to reduce sensitivity.";
+        assert_eq!(mentions(page).iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["F2"]);
     }
 
     #[test]

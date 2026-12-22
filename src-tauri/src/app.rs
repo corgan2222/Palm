@@ -1644,8 +1644,13 @@ pub(crate) fn keybindings_now(s: &App) -> Result<Vec<ModKeys>> {
     let listed: Vec<ModInfo> = lock(&s.catalogue).clone();
     // The README as an earlier look at the mod's page left it in the cache. Nothing is fetched here.
     let told = |m: &ModInfo| -> Vec<(String, String)> {
-        let url = forge::raw_base(m).filter(|_| !m.repo.is_empty()).map(|b| format!("{b}/README.md"));
-        let readme = url.and_then(|u| s.net.peek(&u)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        // A mod without a repository has its description on its page, not in a README.
+        let readme = if m.source == gta6modsfr::ID {
+            gta6modsfr::about_seen(&s.net, m).unwrap_or_default()
+        } else {
+            let url = forge::raw_base(m).filter(|_| !m.repo.is_empty()).map(|b| format!("{b}/README.md"));
+            url.and_then(|u| s.net.peek(&u)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
+        };
         crate::keys::mentions(&format!("{}\n{readme}", m.summary))
     };
     let runner = s.runner()?;
