@@ -272,6 +272,11 @@ pub fn before_download(info: &ModInfo, env: &Env) -> Report {
     out.close()
 }
 
+/// Where native mods are allowed again, in the runner's own launcher.
+fn mods_on(r: &Runner) -> &'static str {
+    if r.name == crate::runner::LMB { "Allow mods again in LMB's launcher." } else { "Turn Native mods on in Vodka." }
+}
+
 fn runner_ready(env: &Env, out: &mut Report) {
     let Some(r) = env.runner else {
         out.add(Level::Block, Basis::Checked, "No Vodka folder set", "Palm does not know where to install mods yet.")
@@ -279,7 +284,7 @@ fn runner_ready(env: &Env, out: &mut Report) {
         return;
     };
     if r.running {
-        out.add(Level::Block, Basis::Checked, "Vodka is running", "Mods cannot be changed safely while the game is open.")
+        out.add(Level::Block, Basis::Checked, format!("{} is running", r.name), "Mods cannot be changed safely while the game is open.")
             .risk("Files in use could be left half replaced.")
             .advice("Close the game, then check again.");
     }
@@ -446,10 +451,10 @@ pub fn full(c: &Candidate, env: &Env) -> Report {
     {
         out.add(Level::Warn, Basis::Checked, "Native mods are switched off", why.clone())
             .risk("The mod would be installed but never load.")
-            .advice("Turn Native mods on in Vodka.");
+            .advice(mods_on(r));
     }
     for w in &r.warnings {
-        out.add(Level::Warn, Basis::Checked, "Vodka setup needs a look", w.clone());
+        out.add(Level::Warn, Basis::Checked, "Runner setup needs a look", w.clone());
     }
     let helpers = plan.programs.clone();
     // A loader's own release may pack tools for mod authors. The loader works without them.
@@ -537,9 +542,9 @@ fn files_overlap(c: &Candidate, r: &Runner, env: &Env, out: &mut Report) {
             .advice("Uninstall the other mod first, or keep the one you have.");
     }
     if !vital.is_empty() {
-        let f = out.add(Level::Block, Basis::Checked, "Would replace part of Vodka", "These files belong to the runner itself.");
+        let f = out.add(Level::Block, Basis::Checked, "Would replace part of the runner", "These files belong to the runner itself.");
         f.files = vital;
-        f.risk("Vodka might stop starting.").advice("Look for a version of this mod made for Vodka.");
+        f.risk("The runner might stop starting.").advice("Look for a version of this mod made for Vodka.");
     }
     if !older.is_empty() {
         let f = out.add(Level::Pass, Basis::Checked, "Replaces the older version", "These files belong to the version that is already there. Palm backs them up first and puts them back when you uninstall.");
@@ -572,7 +577,7 @@ fn files_overlap(c: &Candidate, r: &Runner, env: &Env, out: &mut Report) {
             .advice("Switch the other copy off on the Installed page first.");
     }
     if !hidden.is_empty() {
-        let f = out.add(Level::Warn, Basis::Checked, "Another copy has the same name", "Vodka loads only the first file with a given name and skips the rest.");
+        let f = out.add(Level::Warn, Basis::Checked, "Another copy has the same name", "The runner loads only the first file with a given name and skips the rest.");
         f.files = hidden;
         f.risk("You may keep running the other version.").advice("Remove or switch off the copy you do not want.");
     }
@@ -809,7 +814,7 @@ pub fn health(rec: &Record, env: &Env) -> Report {
     if rec.files.iter().any(|f| f.slot == Some(Slot::Native))
         && let Some(why) = &r.native_disabled
     {
-        out.add(Level::Warn, Basis::Checked, "Native mods are switched off", why.clone()).advice("Turn Native mods on in Vodka.");
+        out.add(Level::Warn, Basis::Checked, "Native mods are switched off", why.clone()).advice(mods_on(r));
     }
     let clash: Vec<String> = env
         .found

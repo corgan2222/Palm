@@ -8,7 +8,7 @@ const FAQ: [question: string, answer: string][] = [
   ],
   [
     en("Which folder is loaded by whom?"),
-    en("mods\\*.dll is loaded by the runner, Vodka or Shadder. mods\\*.asi is loaded by ViceHook when ViceHook.dll sits in mods, and otherwise by the runner. plugins\\*.asi is loaded by VISE. scripts\\*.luau is run by VISE, through its vise-luau.asi."),
+    en("mods\\*.dll is loaded by the runner: Vodka, Shadder or LMB, which reads the mods folder beside its launcher as well as the one in bin. mods\\*.asi is loaded by ViceHook when ViceHook.dll sits in mods, and otherwise by the runner. plugins\\*.asi is loaded by VISE. scripts\\*.luau is run by VISE, through its vise-luau.asi."),
   ],
   [
     en("Why does the same file in two folders load twice?"),

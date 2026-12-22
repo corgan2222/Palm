@@ -5,7 +5,7 @@ import type { Ask } from "../install";
 import { Button, Findings, Modal, useStore } from "../ui";
 import { t, tn, tr } from "../i18n";
 
-const OVERLAP = ["Another mod uses the same files", "Replaces files already there", "Would replace part of Vodka"];
+const OVERLAP = ["Another mod uses the same files", "Replaces files already there", "Would replace part of the runner"];
 const CHOOSE = "Choose a version";
 const GAME = "Replaces game files";
 const MENU = "You already have a mod menu";

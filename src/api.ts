@@ -386,8 +386,11 @@ export const api = {
 };
 
 export const pickFolder = (title: string) => open({ directory: true, title }) as Promise<string | null>;
-export const pickRunner = () =>
-  open({ title: t("Choose vodka.exe, or Shadder's engine\\shadder-v11-engine.exe"), filters: [{ name: "Runner", extensions: ["exe"] }] }) as Promise<string | null>;
+export const pickRunner = async () => {
+  const exe = (await open({ title: t("Choose vodka.exe, Shadder's engine\\shadder-v11-engine.exe, or larp-launcher.exe"), filters: [{ name: "Runner", extensions: ["exe"] }] })) as string | null;
+  // LMB's mods belong to the engine its launcher starts, in the bin folder beside it.
+  return exe && exe.replace(/larp-launcher\.exe$/i, "bin\\larp.exe");
+};
 export const pickLauncher = () =>
   open({ title: t("Choose the launcher you start the game with"), filters: [{ name: t("Programs"), extensions: ["exe"] }] }) as Promise<string | null>;
 export const MOD_FILES = ["zip", "rar", "7z", "asi", "dll", "luau", "rpf"];

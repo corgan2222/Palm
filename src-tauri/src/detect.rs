@@ -46,6 +46,16 @@ impl Found {
         if !self.runners.iter().any(|c| runner::same_path(&c.path, &exe))
             && let Ok(r) = runner::inspect(&exe, None, None)
         {
+            if r.name == runner::LMB {
+                // One LMB, whichever of its engines for different processors was found first.
+                let main = r.dir.join("larp.exe");
+                if !runner::same_path(&main, &exe) && main.is_file() {
+                    return self.runner(main, by);
+                }
+                if let Some(game) = r.dir.parent().and_then(|home| runner::lmb_config(home).game) {
+                    self.game(game, "LMB's launcher");
+                }
+            }
             self.runners.push(Candidate { path: exe, found_by: by.into(), version: r.version, test: r.test });
         }
     }
@@ -69,6 +79,8 @@ fn sweep(dir: &Path, depth: u8, found: &mut Found) {
                 found.game(dir.to_path_buf(), "Found on this PC");
             } else if runner::is_runner_name(&name) {
                 found.runner(entry.path(), "Found on this PC");
+            } else if name.eq_ignore_ascii_case(runner::LMB_LAUNCHER) {
+                found.runner(dir.join("bin").join("larp.exe"), "Found on this PC"); // its bin may lie below the depth
             }
         } else if kind.is_dir() && depth > 0 && !skip(&name) {
             sweep(&entry.path(), depth - 1, found);
@@ -120,6 +132,21 @@ pub fn drives() -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lists_lmb_once_and_takes_the_game_its_launcher_knows() {
+        let (t, exe) = runner::tests::lmb_fixture();
+        let home = exe.parent().unwrap().parent().unwrap();
+        let game = t.path().join("$hidden").join("game"); // the sweep skips this
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), "MZ").unwrap();
+        fs::write(home.join("lmb.toml"), format!("[meta]\ngame_dir = '{}'\n", game.display())).unwrap();
+        for root in [t.path(), home] {
+            let f = run(&t.path().join("local"), &t.path().join("roaming"), &[root.to_path_buf()]);
+            assert_eq!(f.runners.iter().map(|r| (r.path.clone(), r.version.as_deref())).collect::<Vec<_>>(), [(exe.clone(), Some("0.8.1"))]);
+            assert_eq!(f.games.iter().map(|g| g.path.clone()).collect::<Vec<_>>(), [game.clone()]);
+        }
+    }
 
     #[test]
     fn lists_every_install_once_and_reads_the_build() {

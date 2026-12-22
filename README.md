@@ -1,15 +1,15 @@
 # Palm
 
-**The best mod manager for GTA VI right now**, with the most thorough compatibility checker, fast one-click updates, and full support for both **Vodka** and **Shadder**.
+**The best mod manager for GTA VI right now**, with the most thorough compatibility checker, fast one-click updates, and full support for **Vodka**, **Shadder** and **larp-more-better (LMB)**.
 
 - **Best compatibility checker:** before anything is installed, Palm checks the mod against your setup: files another mod already uses, the same mod loading twice, missing VISE or ViceHook, the game and loader versions the author names, shared hotkeys, mods that rival each other, and old helper programs left behind. Every point says how Palm knows it, and "nothing found" never turns into "works" without tester reports.
 - **Fast updating:** Palm checks your mods for updates when it starts. One click updates one mod or all of them, keeps your edited settings and on/off state, and can be undone. Palm updates itself too, and shows what changed.
-- **Vodka and Shadder:** set up both, switch with one click, and see "Managing Vodka" or "Managing Shadder" at the top. Each runner keeps its own mods, and "Copy to Shadder" (or back) moves your whole setup across with a preview, backups and undo.
+- **Vodka, Shadder and LMB:** set up all of them, switch with one click, and see which one Palm is managing at the top. Each runner keeps its own mods, and "Copy mods to" another runner takes your whole setup across with a preview, backups and undo.
 - **Safe by design:** every change is backed up and journaled, so a crash or power cut never leaves a half-installed mod. Microsoft Defender checks every download first.
 
 **Palm doesn't include or download GTA VI. Supply your own game files, then set your folders so Palm knows where to install mods.**
 
-- **Runner:** `vodka.exe`, or Shadder's `engine\shadder-v11-engine.exe`. Mods are installed beside it. You can set up both and switch between them at the bottom left; each has its own list of mods.
+- **Runner:** `vodka.exe`, Shadder's `engine\shadder-v11-engine.exe`, or `larp-launcher.exe` of [larp-more-better](https://github.com/larp-more-better/larp-more-better) (LMB). Mods are installed beside the runner. You can set up several and switch between them at the bottom left; each has its own list of mods.
 - **Game folder:** tells Palm your game version. Palm changes it only when you agree to let a mod replace the game's own files.
 
 "Find my folders" on the first screen looks for both. You can also pick them yourself and change them in Settings.
@@ -32,12 +32,12 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 | Discover | Browse by type and source, search, filter and sort GTA VI mods, save favourites, keep your own lists, and install one with a click. Each tile shows its source and, where the source gives them, stars, likes and downloads |
 | Your mods (bottom left, `Ctrl I`) | Switch mods on or off one by one or all at once, save mod sets, update one or all, edit a mod's settings file, add your own notes, share your mod list, uninstall, install from a file, take over files put there by hand with one click |
 | Downloads | Progress, pause, resume, cancel, retry, one by one or all at once |
-| Runners | Switch between the official runners, Vodka and Shadder, set either one up, open its program, mods and saves folders, copy mods across. **Custom Runner** installs into any folder you choose; Palm only copies, backs up and removes files there, and cannot start the game, read saves or say whether mods work |
+| Runners | Switch between the supported runners, Vodka, Shadder and LMB, set each one up, open its program, mods and saves folders, copy mods across. **Custom Runner** installs into any folder you choose; Palm only copies, backs up and removes files there, and cannot start the game, read saves or say whether mods work |
 | Settings | Folders, sources, launcher, colours, sounds, game save copies, backups and undo, log, and questions and answers about foundations, folders, keeping versions and own mods |
 
 **Install** downloads the best file for Vodka, verifies it, checks it against your setup and puts the files in place. Palm asks you something only when there is a conflict, a missing dependency such as VISE, several versions to choose from, or a mod its author shares in a way that must be done by hand.
 
-**Play** starts the game when Palm can ask Vodka's own launcher to do so. With any other launcher, Palm only opens it and you press play there.
+**Play** starts the game when Palm can ask Vodka's or LMB's own launcher to do so. With any other launcher, Palm only opens it and you press play there.
 
 **Mod sets** remember which mods are on, so you can switch between groups. "Turn all mods off" is the quick way to see whether a mod causes a problem. It switches VISE off too. Files that have no on/off switch stay as they are.
 
@@ -61,7 +61,9 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 
 **After a crash**, Home names the installed mods that appear in Vodka's crash report. That is a hint, not proof.
 
-**Copy to Shadder** (or to Vodka) on the Installed page installs the mods Palm tracks in one runner into the other. It first lists, per mod, which files are new, which are already the same, which differ and will be replaced after a backup, and which settings files stay as they are in the other runner. You pick the mods. Files already there that Palm did not put there are taken over when they are identical and replaced, with a backup, when they differ. Parts that are off stay off. "Undo the copy" puts everything back. Saves, logs and runner-only folders such as `shader-replace` and Shadder's `mods-optional` are never copied.
+**LMB** (larp-more-better) keeps its engine in `bin` and a second `mods` folder beside its launcher. Palm installs into `bin`, and shows, switches and updates mods in every folder LMB reads. A mod switched off in Palm is off in LMB's launcher too, and the other way round. Palm reads `lmb.toml` for your game folder, saves, keys and Clean Session, and never writes to it. When a mod has its own build for LMB or larp, Palm takes that one.
+
+**Copy to Shadder** (or to another runner) on the Installed page installs the mods Palm tracks in one runner into the other. It first lists, per mod, which files are new, which are already the same, which differ and will be replaced after a backup, and which settings files stay as they are in the other runner. You pick the mods. Files already there that Palm did not put there are taken over when they are identical and replaced, with a backup, when they differ. Parts that are off stay off. "Undo the copy" puts everything back. Saves, logs and runner-only folders such as `shader-replace` and Shadder's `mods-optional` are never copied.
 
 ### What the colours mean
 
@@ -79,7 +81,7 @@ Each point shows how Palm knows: checked on your PC, stated by the author, repor
 - Every file that will be replaced or removed is copied first. A journal is written before any change, so an install cut off by a crash is undone at the next start.
 - Uninstall removes only files Palm installed and you have not changed. Settings > Backups can undo any change.
 - Your game saves are copied before mods change. Palm keeps the last 20 of these copies, and every copy you make yourself. Restore one in Settings > Game saves.
-- Palm does not install or remove mods while Vodka is running.
+- Palm does not install or remove mods while the runner is running.
 
 ## Where mods come from
 
@@ -114,7 +116,8 @@ When an install runs into a problem, "Ask an AI" prepares a request with what yo
 - A mod that replaces the game's own `.rpf` archives is installed only after you agree. Palm copies the originals first and puts them back on uninstall. It replaces only archives your game already has, and needs free space for the copies. If a game update changed an archive meanwhile, Palm leaves the newer file alone.
 - Many mods don't state a game or loader version. Palm says so instead of guessing.
 - Palm does not install programs (`.exe` files) that come with a mod. When an older copy of such a program from an earlier version is still in place, the install check says so, and you replace it yourself.
-- Shadder has no published test results of its own, so Palm shows Vodka's and says they come from Vodka. Shadder's crash reports are not read yet.
+- Shadder and LMB have no published test results of their own, so Palm shows Vodka's and says they come from Vodka. Shadder's crash reports are not read yet.
+- Keys set in LMB's launcher are shown but can only be changed there.
 - Palm compares hotkeys only when mods name them in a settings file. Keys fixed inside a mod's code, and two mods changing the same thing while the game runs, cannot be seen beforehand.
 - After your game changes version, Palm marks mods last used with the old one until you update them or confirm they still work.
 - Warnings read from a mod's description can be wrong, so wording alone never blocks an install.
@@ -143,8 +146,8 @@ Rust and Tauri 2 do all file work. React and TypeScript draw the interface.
 src-tauri/src/
   app.rs         commands, settings, start-up, log
   signin.rs      optional GitHub sign-in, token in the Credential Manager
-  detect.rs      finds Vodka, Shadder and the game
-  runner.rs      reads a Vodka or Shadder folder; on/off switches
+  detect.rs      finds Vodka, Shadder, LMB and the game
+  runner.rs      reads a Vodka, Shadder or LMB folder; on/off switches
   transfer.rs    copies tracked mods from one runner to the other
   sources/       one file per source; forge.rs reads releases
                  and facts.rs decides which listings are proven

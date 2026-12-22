@@ -9,7 +9,7 @@ use std::{
 
 use regex::Regex;
 
-use crate::{keys, runner::Runner};
+use crate::{keys, runner::{self, Runner}};
 
 /// Vodka's built-in keys, as its README names them ("Other shortcuts", the overlay and the
 /// settings menu). `true`: read only while keyboard and mouse controls are on.
@@ -55,11 +55,25 @@ pub struct Found {
     pub file: Option<PathBuf>,
     /// The file says keyboard and mouse controls are off, so its keys do nothing.
     pub idle: bool,
+    /// Its launcher writes this file, together with every other setting: Palm only shows its keys.
+    pub locked: bool,
 }
 
-/// The file a runner keeps its keyboard and mouse controls in, if it has one.
+/// LMB from 0.7 on keeps its controls in `lmb.toml`, and then reads no other controls file.
+fn lmb_toml(r: &Runner) -> Option<PathBuf> {
+    r.dir.parent().filter(|_| r.name == runner::LMB).map(|h| h.join("lmb.toml")).filter(|p| p.is_file())
+}
+
+/// The file a runner keeps its keyboard and mouse controls in, if it has one Palm may change.
 pub fn controls_file(r: &Runner) -> Option<PathBuf> {
+    if lmb_toml(r).is_some() {
+        return None;
+    }
     let up = r.dir.parent().map(Path::to_path_buf);
+    if let Some(home) = up.as_ref().filter(|_| r.name == runner::LMB) {
+        // What F10 saves in the game wins over the keys LMB came with.
+        return ["controls.ini", "bindings.ini"].map(|f| home.join(f)).into_iter().find(|p| p.is_file());
+    }
     [Some(r.dir.join("bindings.ini")), Some(r.dir.join("controls.ini")), up.map(|d| d.join("controls.ini"))].into_iter().flatten().find(|p| p.is_file())
 }
 
@@ -120,8 +134,17 @@ fn from_readme(text: &str) -> Vec<(String, String)> {
 
 /// The keys this runner takes.
 pub fn list(r: &Runner) -> Found {
-    let file = controls_file(r);
-    let (on, bound) = file.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).as_deref().map(controls).unwrap_or((true, vec![]));
+    let toml = lmb_toml(r);
+    let locked = toml.is_some();
+    let file = toml.or_else(|| controls_file(r));
+    let read = |text: &str| {
+        if !locked {
+            return controls(text);
+        }
+        let lines = |section: &str| runner::toml_section(text, section).into_iter().map(|(k, v)| format!("{k} = {v}\n")).collect::<String>();
+        (!lines("controls").contains("kbm_enabled = false"), controls(&lines("controls.bindings")).1)
+    };
+    let (on, bound) = file.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).as_deref().map(read).unwrap_or((true, vec![]));
     let mut keys = vec![];
     if r.is_vodka {
         keys.extend(VODKA.iter().map(|(key, action, needs)| RunnerKey { key: (*key).into(), action: (*action).into(), built_in: true, off: *needs && !on }));
@@ -141,7 +164,7 @@ pub fn list(r: &Runner) -> Found {
             keys.extend(bound.into_iter().map(|key| RunnerKey { key, action: action.clone(), built_in: false, off: false }));
         }
     }
-    Found { keys, idle: file.is_some() && !on, file }
+    Found { keys, idle: file.is_some() && !on, file, locked }
 }
 
 #[cfg(test)]
@@ -162,6 +185,24 @@ mod tests {
         let (on, bound) = controls(text);
         assert!(on, "without an Enabled line the controls are on");
         assert_eq!(pairs(&bound), ["move_up=W", "sprint=Space", "cover=Q+Mouse3", "dpad_up=Up+T", "menu=Esc"]);
+    }
+
+    #[test]
+    fn lmb_keys_come_from_its_launchers_settings_and_are_only_shown() {
+        let (_t, exe) = runner::tests::lmb_fixture();
+        let home = exe.parent().unwrap().parent().unwrap().to_path_buf();
+        let own = |f: &Found| f.keys.iter().filter(|k| !k.built_in).map(|k| format!("{}={}", k.action, k.key)).collect::<Vec<_>>();
+        let look = || runner::inspect(&exe, None, None).unwrap();
+        std::fs::write(home.join("bindings.ini"), "Sensitivity = 1.000\nHorn = N\n").unwrap();
+        let f = list(&look());
+        assert_eq!((own(&f), f.locked, controls_file(&look())), (vec!["Horn=N".to_string()], false, Some(home.join("bindings.ini"))));
+        assert!(f.keys.iter().any(|k| k.built_in && k.key == "F10"));
+        std::fs::write(home.join("lmb.toml"), "[controls]\nkbm_enabled = true\n[controls.bindings]\njump = \"Space\"\ncover = 'Q, Mouse3'\n").unwrap();
+        let f = list(&look());
+        assert_eq!((own(&f), f.locked), (vec!["jump=Space".to_string(), "cover=Q".into(), "cover=Mouse3".into()], true));
+        assert_eq!(controls_file(&look()), None, "Palm never writes lmb.toml");
+        std::fs::write(home.join("lmb.toml"), "[controls]\nkbm_enabled = false\n[controls.bindings]\njump = \"Space\"\n").unwrap();
+        assert!(list(&look()).idle);
     }
 
     #[test]

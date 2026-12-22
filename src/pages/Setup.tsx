@@ -105,7 +105,7 @@ export function Setup() {
       <div className="steps">
         <Pick
           title={t("Runner")}
-          text={t("Mods are installed here. Choose vodka.exe, or Shadder's engine\\shadder-v11-engine.exe. You can add the other one later in Settings.")}
+          text={t("Mods are installed here. Choose vodka.exe, Shadder's engine\\shadder-v11-engine.exe, or larp-launcher.exe of larp-more-better (LMB). You can add others later in Settings.")}
           value={runner}
           searched={!!found}
           found={found?.runners ?? []}
@@ -122,7 +122,7 @@ export function Setup() {
           onBrowse={() => void pickFolder(t("Choose your GTA VI folder")).then((p) => p && setGame(p))}
         />
         <div className="row end">
-          {!runner && <span className="soft">{t("You can browse mods without a Vodka folder, but not install them.")}</span>}
+          {!runner && <span className="soft">{t("You can browse mods without a runner, but not install them.")}</span>}
           <Button kind="main" onClick={finish}>
             {runner ? t("Next: foundations") : t("Skip for now")}
           </Button>

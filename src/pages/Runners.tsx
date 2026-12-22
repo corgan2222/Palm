@@ -11,6 +11,7 @@ const KINDS: [name: string, file: RegExp, hint: string, test?: boolean][] = [
   ["Vodka", /[\\/]vodka[^\\/]*\.exe$/i, en("Choose vodka.exe itself, not its launcher."), false],
   ["Vodka", /[\\/]vodka[^\\/]*\.exe$/i, en("For Vodka's test builds, such as release candidates. Choose vodka.exe in the test build's folder. Its mods stay apart from the stable Vodka's."), true],
   ["Shadder", /[\\/]shadder[^\\/]*engine[^\\/]*\.exe$/i, en("Choose the engine exe inside Shadder's engine folder, not Shadder.exe.")],
+  ["LMB", /[\\/]bin[\\/]larp[^\\/]*\.exe$/i, en("larp-more-better. Choose larp-launcher.exe, or larp.exe in the bin folder beside it.")],
 ];
 const base = (name: string) => name.replace(/ test$/, "");
 /** The name the app gives a custom mod folder. */
@@ -287,7 +288,7 @@ function Saves() {
   };
   const running = s.boot.targets.some((x) => x.running);
   if (!list) return <section className="panel"><p className="soft">{t("Looking for saves…")}</p></section>;
-  if (list.length < 2) return <section className="panel"><p className="soft">{t("Set up both Vodka and Shadder to move saves between them.")}</p></section>;
+  if (list.length < 2) return <section className="panel"><p className="soft">{t("Set up two runners to move saves between them.")}</p></section>;
   return (
     <>
       <section className="panel">

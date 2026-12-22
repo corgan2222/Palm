@@ -106,6 +106,12 @@ pub fn under(path: &Path, base: &Path) -> Option<PathBuf> {
     (p.get(..b.len())?.eq_ignore_ascii_case(b) && p.as_bytes().get(b.len()) == Some(&b'\\') && p.len() > b.len() + 1).then(|| PathBuf::from(&p[b.len() + 1..]))
 }
 
+/// Where a file of the runner in `from` belongs for the one in `to`. LMB also keeps mods and
+/// settings in the folder above its `bin`, so between two LMBs those go along.
+fn shift(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
+    under(path, from).map(|rel| to.join(rel)).or_else(|| Some(runner::lmb_home(to)?.join(under(path, &runner::lmb_home(from)?)?)))
+}
+
 /// A build the launcher made from source. From launcher 3.5.4 on it installs a release instead.
 fn is_build(exe: &Path) -> bool {
     exe.to_string_lossy().replace('/', "\\").to_lowercase().contains("\\americaslauncher\\sources\\")
@@ -189,14 +195,14 @@ pub fn plan(old_dir: &Path, new_dir: &Path, old: Option<&Runner>, records: &[Rec
     // What the tracked mods own, wherever it is parked.
     for r in &mine {
         let part = if is_loader(r) { Part::Loaders } else { Part::Mods };
-        for f in r.files.iter().filter(|f| !f.game && under(&f.path, old_dir).is_some()) {
+        for f in r.files.iter().filter(|f| !f.game && shift(&f.path, old_dir, new_dir).is_some()) {
             match f.locate() {
                 Some((at, _)) => drop(files.insert(key(&at), (at, part))),
-                None if under(&f.path, old_dir).is_some_and(|rel| !new_dir.join(rel).exists()) => missing += 1,
+                None if shift(&f.path, old_dir, new_dir).is_some_and(|to| !to.exists()) => missing += 1,
                 None => {}
             }
         }
-        for p in library::option_files(r).into_iter().filter(|p| under(p, old_dir).is_some()) {
+        for p in library::option_files(r).into_iter().filter(|p| shift(p, old_dir, new_dir).is_some()) {
             files.entry(key(&p)).or_insert((p, Part::Settings));
         }
     }
@@ -207,12 +213,13 @@ pub fn plan(old_dir: &Path, new_dir: &Path, old: Option<&Runner>, records: &[Rec
         dirs.extend(r.native_dirs.iter().cloned());
         dirs.extend(r.vise.iter().flat_map(|v| [r.dir.join(&v.plugins), r.dir.join(&v.scripts)]));
     }
-    for d in dirs.iter().filter(|d| under(d, old_dir).is_some() && d.is_dir()) {
+    for d in dirs.iter().filter(|d| shift(d, old_dir, new_dir).is_some() && d.is_dir()) {
         let loaders = d.file_name().is_some_and(|n| n.eq_ignore_ascii_case("profiles") || n.eq_ignore_ascii_case("tools"));
         for rel in fsx::walk(d).unwrap_or_default() {
             let p = d.join(rel.replace('/', "\\"));
             let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            if leftover(&name) {
+            // LMB's launcher keeps rollback copies of its own in its mods folder.
+            if leftover(&name) || rel.starts_with(".clean-session-stash") || rel.starts_with(".versions") {
                 continue;
             }
             let part = if loaders { Part::Loaders } else if library::is_settings(&p) { Part::Settings } else { Part::Other };
@@ -227,13 +234,13 @@ pub fn plan(old_dir: &Path, new_dir: &Path, old: Option<&Runner>, records: &[Rec
             files.entry(key(&p)).or_insert((p, part));
         }
     }
-    if let Some(c) = controls.filter(|c| c.is_file() && under(c, old_dir).is_some()) {
+    if let Some(c) = controls.filter(|c| c.is_file() && shift(c, old_dir, new_dir).is_some()) {
         files.entry(key(c)).or_insert((c.to_path_buf(), Part::Settings));
     }
     let items = files
         .into_values()
         .filter_map(|(from, part)| {
-            let to = new_dir.join(under(&from, old_dir)?);
+            let to = shift(&from, old_dir, new_dir)?;
             let size = fs::metadata(&from).map_or(0, |m| m.len());
             let same = to.is_file() && fs::metadata(&to).is_ok_and(|m| m.len() == size) && fsx::sha256_file(&from).ok() == fsx::sha256_file(&to).ok();
             Some(Item { there: same, differs: to.exists() && !same, from, to, part, size })
@@ -253,7 +260,7 @@ pub fn preview(items: &[Item], missing: usize, records: &[Record], old_dir: &Pat
                     .filter(|r| runner::same_path(&r.runner_dir, old_dir) && is_loader(r) == (part == Part::Loaders))
                     .map(|r| foundation::info(&r.info.uid).map_or(r.info.name.clone(), |m| m.name))
                     .collect(),
-                _ => of.iter().filter_map(|i| under(&i.from, old_dir)).map(|p| p.to_string_lossy().into_owned()).take(40).collect(),
+                _ => of.iter().filter_map(|i| under(&i.from, old_dir).or_else(|| under(&i.from, &runner::lmb_home(old_dir)?))).map(|p| p.to_string_lossy().into_owned()).take(40).collect(),
             };
             PartInfo { part, files: of.len(), names }
         })
@@ -288,7 +295,7 @@ pub fn remove(created: &[PathBuf], new_dir: &Path) {
     for p in created.iter().rev() {
         let _ = fs::remove_file(p);
         if let Some(d) = p.parent() {
-            fsx::prune_empty(d, new_dir);
+            fsx::prune_empty(d, runner::lmb_home(new_dir).as_deref().unwrap_or(new_dir));
         }
     }
 }
@@ -297,7 +304,7 @@ pub fn remove(created: &[PathBuf], new_dir: &Path) {
 /// A file changed since, or one that is the only copy left, stays.
 pub fn take_back(done: &Done) {
     let same = |p: &PathBuf| {
-        let old = under(p, &done.to_dir).map(|rel| done.from_dir.join(rel));
+        let old = shift(p, &done.to_dir, &done.from_dir);
         old.is_some_and(|o| o.is_file() && fsx::sha256_file(&o).ok() == fsx::sha256_file(p).ok())
     };
     let gone: Vec<PathBuf> = done.created.iter().filter(|p| same(p)).cloned().collect();
@@ -306,7 +313,7 @@ pub fn take_back(done: &Done) {
 
 /// The record as it reads in the new folder.
 pub fn rehomed(rec: &Record, old_dir: &Path, new_dir: &Path) -> Record {
-    let to = |p: &Path| under(p, old_dir).map_or_else(|| p.to_path_buf(), |rel| new_dir.join(rel));
+    let to = |p: &Path| shift(p, old_dir, new_dir).unwrap_or_else(|| p.to_path_buf());
     let mut r = rec.clone();
     r.runner_dir = new_dir.to_path_buf();
     r.files.iter_mut().for_each(|f| f.path = to(&f.path));
@@ -317,6 +324,30 @@ pub fn rehomed(rec: &Record, old_dir: &Path, new_dir: &Path) -> Record {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn between_two_lmbs_the_mods_beside_the_launcher_go_along() {
+        let ((_a, exe), (_b, exe2)) = (runner::tests::lmb_fixture(), runner::tests::lmb_fixture());
+        let (old, new) = (exe.parent().unwrap(), exe2.parent().unwrap());
+        let (home, home2) = (old.parent().unwrap(), new.parent().unwrap());
+        for f in ["mods/Hand.asi", "mods/.versions/vise/previous/x.dll", "mods/Tracked.asi", "bin/mods/In.asi", "bindings.ini"] {
+            fs::create_dir_all(home.join(f).parent().unwrap()).unwrap();
+            fs::write(home.join(f), f).unwrap();
+        }
+        let mut r = rec("1", "t", old, &[]);
+        r.files = vec![RecFile { path: home.join("mods").join("Tracked.asi"), sha256: String::new(), slot: Some(Slot::Native), backup: None, game: false }];
+        let from = runner::inspect(&exe, None, None).unwrap();
+        let (items, missing) = plan(old, new, Some(&from), std::slice::from_ref(&r), Some(&home.join("bindings.ini")));
+        assert_eq!(missing, 0);
+        let created = copy(&items, &[Part::Mods, Part::Settings, Part::Other], new, &|_, _, _| {}).unwrap();
+        for f in ["mods/Hand.asi", "mods/Tracked.asi", "bin/mods/In.asi", "bindings.ini"] {
+            assert!(home2.join(f).is_file(), "{f}");
+        }
+        assert!(!home2.join("mods/.versions").exists());
+        assert_eq!(rehomed(&r, old, new).files[0].path, home2.join("mods").join("Tracked.asi"));
+        take_back(&Done { from_dir: old.into(), to_dir: new.into(), created, ..Default::default() });
+        assert!(!home2.join("mods/Hand.asi").exists() && !home2.join("bindings.ini").exists() && exe2.is_file());
+    }
     use crate::library::RecFile;
     use crate::runner::Slot;
     use crate::sources::ModInfo;

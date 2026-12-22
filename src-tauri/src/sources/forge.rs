@@ -8,9 +8,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::{ModInfo, github};
-use crate::net::Net;
+use crate::{net::Net, runner::names_lmb};
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Default, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Release {
     pub tag: String,
@@ -140,6 +140,19 @@ fn read_release(r: &Value, gitlab: bool) -> Release {
     }
 }
 
+/// For LMB, a mod's own build for it (or for larp, which it is built on) comes before the one for Vodka.
+pub fn prefer_lmb(all: &mut [Release]) {
+    for r in all {
+        for a in r.assets.iter_mut().filter(|a| a.unusable.is_none() && names_lmb(&a.name)) {
+            a.score += 30;
+        }
+        r.assets.sort_by_key(|a| -a.score);
+        for (i, a) in r.assets.iter_mut().enumerate() {
+            a.recommended = i == 0 && a.unusable.is_none();
+        }
+    }
+}
+
 /// The file a plain "Install" should fetch: from the newest full release that has one,
 /// otherwise from the newest test version.
 pub fn best(all: &[Release]) -> Option<(&Release, &Asset)> {
@@ -190,6 +203,19 @@ mod tests {
             .map(|n| Asset { name: (*n).into(), url: "https://x".into(), size: 0, sha256: None, unusable: None, recommended: false, score: 0 })
             .collect();
         finish(a).into_iter().find(|a| a.recommended).map(|a| a.name)
+    }
+
+    #[test]
+    fn lmb_gets_its_own_build_before_vodkas() {
+        let asset = |n: &str| Asset { name: n.into(), url: "https://x".into(), size: 0, sha256: None, unusable: None, recommended: false, score: 0 };
+        let top = |names: &[&str]| {
+            let mut all = [Release { assets: finish(names.iter().map(|n| asset(n)).collect()), ..Default::default() }];
+            prefer_lmb(&mut all);
+            super::best(&all).map(|(_, a)| a.name.clone())
+        };
+        assert_eq!(top(&["Mod-vodka.zip", "Mod-larp.zip"]).as_deref(), Some("Mod-larp.zip"));
+        assert_eq!(top(&["Mod-vodka.zip", "Mod-LarpCity.zip"]).as_deref(), Some("Mod-vodka.zip"));
+        assert_eq!(top(&["larp-setup.exe"]), None);
     }
 
     // Real release file lists.

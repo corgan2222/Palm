@@ -180,7 +180,7 @@ export function Keys() {
                       type="button"
                       className="icon"
                       disabled={!k.editable || running}
-                      title={k.editable ? t("Change this key") : k.origin === "loader" ? t("Change this key in the menu itself") : k.origin === "runner" ? t("This key is built into the runner and cannot be changed") : t("Palm found this key in the description, not in a settings file, so it cannot change it")}
+                      title={k.editable ? t("Change this key") : k.origin === "loader" ? t("Change this key in the menu itself") : k.origin === "runner" ? t("This key is built into the runner and cannot be changed") : m.uid === "runner" ? t("Change this key in the runner's own launcher") : t("Palm found this key in the description, not in a settings file, so it cannot change it")}
                       aria-label={t("Change the key for {option}", { option: k.action })}
                       onClick={() => setEdit({ mod: m, use: k })}
                     >

@@ -25,9 +25,9 @@ pub struct Runner {
     pub dir: PathBuf,
     /// True for `vodka*.exe`. Other larp-family runners share the loader but are not Vodka.
     pub is_vodka: bool,
-    /// What to call it: Vodka, Shadder or the exe's own name.
+    /// What to call it: Vodka, Shadder, LMB or the exe's own name.
     pub name: String,
-    /// Shadder's `DataDir`, where its saves live.
+    /// Shadder's or LMB's own data folder, where its saves live.
     pub data_dir: Option<PathBuf>,
     pub version: Option<String>,
     /// A test build, such as a release candidate, going by its version or folder name.
@@ -111,16 +111,101 @@ pub fn is_runner_name(name: &str) -> bool {
         && !["launcher", "setup", "update", "install", "crash"].iter().any(|w| n.contains(w))
 }
 
-/// "Vodka" or "Shadder" from the exe's own name, even when the file is gone.
+/// "Vodka", "Shadder" or "LMB" from the exe's own name and place, even when the file is gone.
 pub fn kind(exe: &Path) -> Option<&'static str> {
     let n = exe.file_name()?.to_str()?.to_ascii_lowercase();
     if n.starts_with("vodka") {
         Some("Vodka")
     } else if is_shadder(&n) {
         Some("Shadder")
+    } else if n.starts_with("larp") && is_runner_name(&n) && lmb_home(exe.parent()?).is_some() {
+        Some(LMB)
     } else {
         None
     }
+}
+
+/// larp-more-better, by the short name its own launcher uses.
+pub const LMB: &str = "LMB";
+pub const LMB_LAUNCHER: &str = "larp-launcher.exe";
+
+/// LMB keeps its engine in `bin`, and its launcher, settings, saves and a second `mods` one
+/// folder up: that folder, for LMB's `bin`. A `bin` that is gone is judged by its name alone.
+pub fn lmb_home(dir: &Path) -> Option<PathBuf> {
+    let home = dir.parent().filter(|_| dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("bin")))?;
+    let there = [LMB_LAUNCHER, "lmb.toml", r"bin\version.json"].iter().any(|f| home.join(f).is_file());
+    (there || !dir.is_dir()).then(|| home.to_path_buf())
+}
+
+/// Whether a file or folder name says it is the build for LMB, which is a larp runner.
+pub fn names_lmb(name: &str) -> bool {
+    name.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).any(|w| ["lmb", "larp", "larpmorebetter"].contains(&w))
+}
+
+/// The `key = value` lines under `[section]` of LMB's `lmb.toml`, texts without their quotes.
+/// shortcut: one value per line, as LMB writes it; use a TOML parser if it starts to write more.
+pub fn toml_section(text: &str, section: &str) -> Vec<(String, String)> {
+    let mut here = false;
+    let mut out = vec![];
+    for line in text.lines().map(str::trim) {
+        if let Some(head) = line.strip_prefix('[') {
+            here = head.split(']').next().is_some_and(|s| s.trim() == section);
+        } else if let Some((k, v)) = line.split_once('=').filter(|_| here && !line.starts_with('#')) {
+            let v = v.trim();
+            let value = match v.chars().next() {
+                Some('\'') => v[1..].split('\'').next().unwrap_or_default().to_string(),
+                // A basic string escapes like JSON does.
+                Some('"') => serde_json::Deserializer::from_str(v).into_iter::<String>().next().and_then(Result::ok).unwrap_or_default(),
+                _ => v.split('#').next().unwrap_or_default().trim().to_string(),
+            };
+            out.push((k.trim().trim_matches(['"', '\'']).to_string(), value));
+        }
+    }
+    out
+}
+
+fn toml_value(text: &str, section: &str, key: &str) -> Option<String> {
+    toml_section(text, section).into_iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v)
+}
+
+/// What Palm reads from `lmb.toml`. Palm never writes this file.
+#[derive(Debug, Default)]
+pub struct LmbConfig {
+    pub game: Option<PathBuf>,
+    /// The launcher's first setup is finished, so it can start the game by itself.
+    pub ready: bool,
+    /// Why LMB starts without native mods.
+    no_mods: Option<&'static str>,
+    /// Where the saves are. None: the folder all larp builds share.
+    data: Option<PathBuf>,
+}
+
+pub fn lmb_config(home: &Path) -> LmbConfig {
+    let text = fs::read_to_string(home.join("lmb.toml")).unwrap_or_default();
+    let game = toml_value(&text, "meta", "game_dir").filter(|v| !v.trim().is_empty()).map(|v| PathBuf::from(v.trim()));
+    LmbConfig {
+        // The setting may name the game's exe instead of its folder.
+        game: game.map(|g| if g.is_file() { g.parent().unwrap_or(&g).to_path_buf() } else { g }),
+        ready: toml_value(&text, "meta", "setup_done").as_deref() == Some("true"),
+        no_mods: if toml_value(&text, "mods", "clean_launch").as_deref() == Some("true") {
+            Some("Clean Session is on in LMB's launcher, so the game starts without mods.")
+        } else if toml_value(&text, "overrides", "LARP_NO_MODS").as_deref() == Some("1") {
+            Some("LARP_NO_MODS=1 is set in LMB's launcher, so it loads no native mods.")
+        } else {
+            None
+        },
+        // LMB drops the variable when the override is empty, and the engine then uses the shared folder.
+        data: match toml_value(&text, "overrides", "LARP_DATA_DIR") {
+            Some(v) if v.is_empty() => None,
+            Some(v) if Path::new(&v).is_absolute() => Some(v.into()),
+            _ => Some(home.join("data")),
+        },
+    }
+}
+
+fn lmb_version(dir: &Path) -> Option<String> {
+    let json: Value = fsx::read_json(&dir.join("version.json")).ok()?;
+    json["version"].as_str().map(|v| v.trim_start_matches('v').to_string()).filter(|v| !v.is_empty())
 }
 
 /// Shadder's engine (`engine\shadder-v11-engine.exe`) is a Vodka-based runner with the same mod folders.
@@ -147,6 +232,7 @@ pub fn validate_exe(exe: &Path) -> Result<PathBuf> {
         !name.to_ascii_lowercase().starts_with("shadder") || is_runner_name(name),
         "That is Shadder's launcher. Choose engine\\shadder-v11-engine.exe in the same folder instead."
     );
+    ensure!(!name.eq_ignore_ascii_case(LMB_LAUNCHER), "That is LMB's launcher. Choose larp.exe in the bin folder beside it instead.");
     ensure!(
         is_runner_name(name),
         "{name} is not a supported runner. Choose vodka.exe itself, not its launcher or the game's own program."
@@ -243,7 +329,9 @@ fn vise(dir: &Path, warnings: &mut Vec<String>) -> Option<Vise> {
     })
 }
 
-fn is_running(exe: &Path) -> bool {
+/// `any`: every runner exe in that folder counts. LMB's launcher starts the build made for the
+/// PC's processor, such as larp-znver5.exe.
+fn is_running(exe: &Path, any: bool) -> bool {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     // If Windows will not list processes, a running game still holds its files open, which
     // stops the change and rolls it back.
@@ -253,10 +341,9 @@ fn is_running(exe: &Path) -> bool {
         true,
         ProcessRefreshKind::nothing().with_exe(UpdateKind::Always),
     );
-    let want = exe.to_string_lossy().to_ascii_lowercase();
-    sys.processes()
-        .values()
-        .any(|p| p.exe().is_some_and(|e| e.to_string_lossy().to_ascii_lowercase() == want))
+    let low = |p: &Path| p.to_string_lossy().to_ascii_lowercase();
+    let sibling = |e: &Path| any && e.parent().map(low) == exe.parent().map(low) && e.file_name().is_some_and(|n| is_runner_name(&n.to_string_lossy()));
+    sys.processes().values().any(|p| p.exe().is_some_and(|e| low(e) == low(exe) || sibling(e)))
 }
 
 pub fn same_path(a: &Path, b: &Path) -> bool {
@@ -311,22 +398,33 @@ pub fn inspect(exe: &Path, extra: Option<&Path>, launcher: Option<&LauncherConfi
     let dir = validate_exe(exe)?;
     let mut warnings = Vec::new();
     let default = dir.join("mods");
+    let home = kind(exe).filter(|k| *k == LMB).and_then(|_| lmb_home(&dir));
+    let lmb = home.as_deref().map(lmb_config);
     // Vodka's launcher config only applies when that launcher starts this very exe.
     let launcher = launcher.filter(|l| l.runner.as_deref().is_some_and(|r| same_path(r, exe)));
     let from_vodka = launcher
         .and_then(|l| l.mods_dir.clone())
-        .or_else(|| env::var_os("LARP_MODS_DIR").filter(|v| !v.is_empty()).map(PathBuf::from));
+        .or_else(|| env::var_os("LARP_MODS_DIR").filter(|v| home.is_none() && !v.is_empty()).map(PathBuf::from))
+        .or_else(|| home.as_ref().map(|h| h.join("mods")));
     let mut native_dirs: Vec<PathBuf> = from_vodka.iter().cloned().collect();
     if !native_dirs.iter().any(|d| same_path(d, &default)) {
         native_dirs.push(default.clone());
     }
+    if home.is_some() {
+        // The last place LMB looks, shared with other larp builds.
+        native_dirs.extend(env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("larp").join("mods")).filter(|d| d.is_dir()));
+    }
     let native_dir = match extra {
         Some(chosen) => {
             if !native_dirs.iter().any(|d| same_path(d, chosen)) {
-                warnings.push(format!(
-                    "Vodka does not read {} yet. Set it as the extra mods folder in Vodka's launcher, or clear the separate mod folder in Palm's Settings.",
-                    chosen.display()
-                ));
+                warnings.push(if home.is_some() {
+                    format!("LMB does not read {}. Clear the separate mod folder in Palm's Settings.", chosen.display())
+                } else {
+                    format!(
+                        "Vodka does not read {} yet. Set it as the extra mods folder in Vodka's launcher, or clear the separate mod folder in Palm's Settings.",
+                        chosen.display()
+                    )
+                });
             }
             chosen.to_path_buf()
         }
@@ -334,27 +432,30 @@ pub fn inspect(exe: &Path, extra: Option<&Path>, launcher: Option<&LauncherConfi
     };
     let native_disabled = if launcher.is_some_and(|l| l.native_disabled) {
         Some("Native mods are switched off in Vodka's launcher.".to_string())
+    } else if let Some(why) = lmb.as_ref().and_then(|l| l.no_mods) {
+        Some(why.to_string())
     } else if env::var("LARP_NO_MODS").is_ok_and(|v| v.trim() == "1") {
-        Some("LARP_NO_MODS=1 is set, so Vodka loads no native mods.".to_string())
+        Some("LARP_NO_MODS=1 is set, so the runner loads no native mods.".to_string())
     } else {
         None
     };
     let name = exe.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
     let vise = vise(&dir, &mut warnings);
     let shadder = is_shadder(&name);
+    let version = lmb.as_ref().and_then(|_| lmb_version(&dir)).or_else(|| version(&dir));
     Ok(Runner {
         is_vodka: name.starts_with("vodka"),
-        name: if name.starts_with("vodka") { "Vodka".into() } else if shadder { "Shadder".into() } else { name.trim_end_matches(".exe").into() },
-        data_dir: if shadder { shadder_data(&dir) } else { None },
-        test: is_test_build(exe, version(&dir).as_deref()),
-        version: version(&dir),
+        name: kind(exe).map_or_else(|| name.trim_end_matches(".exe").into(), Into::into),
+        data_dir: if shadder { shadder_data(&dir) } else { lmb.and_then(|l| l.data) },
+        test: is_test_build(exe, version.as_deref()),
+        version,
         vicehook_native: native_dirs.iter().any(|d| d.join("ViceHook.dll").is_file()),
         native_dir,
         native_dirs,
         native_disabled,
         launcher_config: launcher.map(|l| l.path.clone()),
         vise,
-        running: is_running(exe),
+        running: is_running(exe, home.is_some()),
         exe: exe.to_path_buf(),
         dir,
         warnings,
@@ -405,22 +506,27 @@ pub fn scan(r: &Runner) -> Vec<FoundMod> {
             let dir = r.dir.join(rel);
             read(&dir, slot, false, &[ext]);
             read(&dir.join(".disabled"), slot, true, &[ext]);
+            if slot == Slot::Script && r.name == LMB {
+                read(&dir.join("disabled"), slot, true, &[ext]);
+            }
         }
     }
     found
 }
 
-/// The path a loadable file moves to when switched on or off.
+/// The path a loadable file moves to when switched on or off. LMB's launcher parks scripts in
+/// `scripts\disabled`; everything else that has a folder for it uses `.disabled`.
 pub fn toggled_path(path: &Path, slot: Slot, enable: bool) -> Result<PathBuf> {
     let file = path.file_name().and_then(|n| n.to_str()).context("Unreadable file name")?;
     let (name, _) = active_name(file);
     let parent = path.parent().context("No parent folder")?;
-    let in_parked = parent.file_name().is_some_and(|n| n.eq_ignore_ascii_case(".disabled"));
+    let lmb = |scripts: Option<&Path>| slot == Slot::Script && scripts.and_then(Path::parent).is_some_and(|bin| lmb_home(bin).is_some());
+    let in_parked = parent.file_name().is_some_and(|n| n.eq_ignore_ascii_case(".disabled") || (n.eq_ignore_ascii_case("disabled") && lmb(parent.parent())));
     let home = if in_parked { parent.parent().context("No parent folder")? } else { parent };
     Ok(match (enable, slot) {
         (true, _) => home.join(name),
         (false, Slot::Native) => home.join(format!("{name}.disabled")),
-        (false, _) => home.join(".disabled").join(name),
+        (false, _) => home.join(if lmb(Some(home)) { "disabled" } else { ".disabled" }).join(name),
     })
 }
 
@@ -591,6 +697,71 @@ pub mod tests {
         assert_eq!((r.name.as_str(), r.is_vodka), ("Shadder", false));
         assert_eq!(r.data_dir, Some(data));
         assert_eq!(r.native_dir, eng.join("mods"));
+    }
+
+    /// An LMB folder as its release unpacks it, with VISE in `bin`. Returns the engine's exe.
+    pub fn lmb_fixture() -> (tempfile::TempDir, PathBuf) {
+        let (t, old) = fixture();
+        let home = t.path().join("LarpMoreBetter-0.8.1");
+        fs::create_dir_all(home.join("mods")).unwrap();
+        fs::rename(old.parent().unwrap(), home.join("bin")).unwrap();
+        fs::rename(home.join("bin/vodka.exe"), home.join("bin/larp.exe")).unwrap();
+        fs::write(home.join("bin/larp-znver5.exe"), "MZ").unwrap();
+        fs::write(home.join("bin/version.json"), r#"{"version":"v0.8.1"}"#).unwrap();
+        fs::write(home.join(LMB_LAUNCHER), "MZ").unwrap();
+        (t, home.join("bin").join("larp.exe"))
+    }
+
+    #[test]
+    fn lmb_is_read_from_bin_and_the_folder_above() {
+        let (t, exe) = lmb_fixture();
+        let bin = exe.parent().unwrap();
+        let home = bin.parent().unwrap();
+        let r = inspect(&exe, None, None).unwrap();
+        assert_eq!((r.name.as_str(), r.is_vodka, r.version.as_deref(), r.test), (LMB, false, Some("0.8.1"), false));
+        assert_eq!(r.native_dirs[..2], [home.join("mods"), bin.join("mods")], "LMB's own order");
+        assert_eq!((&r.native_dir, r.data_dir.clone()), (&bin.join("mods"), Some(home.join("data"))));
+        assert!(r.native_disabled.is_none() && r.vise.is_some());
+        assert!(validate_exe(&home.join(LMB_LAUNCHER)).unwrap_err().to_string().contains("bin folder"));
+
+        // The launcher's settings, written as TOML in either kind of quotes
+        let game = t.path().join("GTA VI");
+        fs::write(home.join("lmb.toml"), format!("[meta]\ngame_dir = '{}' # mine\nsetup_done = true\n[mods]\nclean_launch = true\n[overrides]\nLARP_DATA_DIR = \"E:\\\\Saves\\\\larp\"\n", game.display())).unwrap();
+        let c = lmb_config(home);
+        assert_eq!((c.game, c.ready), (Some(game), true));
+        let r = inspect(&exe, None, None).unwrap();
+        assert_eq!(r.data_dir, Some(PathBuf::from(r"E:\Saves\larp")));
+        assert!(r.native_disabled.unwrap().contains("Clean Session"));
+
+        // Known by its place once the folder is gone; a plain larp build elsewhere is not LMB
+        assert_eq!(kind(Path::new(r"C:\gone\LMB\bin\larp.exe")), Some(LMB));
+        assert_eq!(kind(Path::new(r"C:\gone\larp\larp.exe")), None);
+        let other = t.path().join("other").join("bin");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("larp.exe"), "MZ").unwrap();
+        assert_eq!(inspect(&other.join("larp.exe"), None, None).unwrap().name, "larp");
+    }
+
+    #[test]
+    fn lmb_parks_scripts_where_its_launcher_does() {
+        let (_t, exe) = lmb_fixture();
+        let bin = exe.parent().unwrap();
+        for (rel, slot, off) in [
+            ("scripts/s.luau", Slot::Script, "scripts/disabled/s.luau"),
+            ("plugins/p.asi", Slot::Plugin, "plugins/.disabled/p.asi"),
+            ("../mods/a.asi", Slot::Native, "../mods/a.asi.disabled"),
+        ] {
+            let on = bin.join(rel);
+            fs::write(&on, "x").unwrap();
+            let parked = toggle(&on, slot, false).unwrap();
+            assert_eq!(parked, bin.join(off));
+            let name = on.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(scan(&inspect(&exe, None, None).unwrap()).iter().any(|m| m.name == name && !m.enabled), "{rel}");
+            assert_eq!(toggle(&parked, slot, true).unwrap(), on);
+        }
+        assert!(!bin.join("scripts/disabled").exists());
+        // Parked by Palm before it knew LMB
+        assert_eq!(toggled_path(&bin.join("scripts/.disabled/s.luau"), Slot::Script, true).unwrap(), bin.join("scripts/s.luau"));
     }
 
     #[test]

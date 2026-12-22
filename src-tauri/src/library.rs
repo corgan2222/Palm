@@ -105,6 +105,10 @@ impl RecFile {
         let mut out = Vec::new();
         if let Some(slot) = self.slot {
             out.extend(runner::toggled_path(&self.path, slot, false));
+            // Where Palm parked a script in LMB before it used LMB's own folder.
+            if slot == Slot::Script {
+                out.extend(self.path.parent().zip(self.path.file_name()).map(|(d, n)| d.join(".disabled").join(n)));
+            }
         }
         if self.slot.is_some() || self.path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("xinput1_4.dll")) {
             for s in ["off", "disabled"] {

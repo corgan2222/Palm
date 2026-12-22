@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use crate::{
     fsx, pe,
-    runner::{Runner, Slot},
+    runner::{self, Runner, Slot},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,7 +184,7 @@ pub fn build(stage: &Path, r: &Runner, variant: Option<&str>, place: Place) -> R
         if main.is_empty() {
             std::mem::swap(&mut packed, &mut main);
         }
-        if let Some(root) = choose(main, variant, &mut plan) {
+        if let Some(root) = choose(main, Some(r), variant, &mut plan) {
             for root in std::iter::once(&root).chain(&packed) {
                 for f in &files {
                     laid_out(stage, f, root, r, &mut plan);
@@ -246,7 +246,7 @@ pub fn game_archives(plan: &mut Plan, stage: &Path, game: Option<&Path>, wanted:
     let twice = |g: &String| hits.iter().filter(|(_, o)| o == g).count() > 1;
     if hits.iter().any(|(_, g)| twice(g)) {
         let dirs: BTreeSet<String> = hits.iter().filter(|(_, g)| twice(g)).map(|(f, _)| parent(f).to_string()).collect();
-        let Some(dir) = choose(dirs.iter().cloned().collect(), wanted, plan) else { return Ok(()) };
+        let Some(dir) = choose(dirs.iter().cloned().collect(), None, wanted, plan) else { return Ok(()) };
         hits.retain(|(f, _)| parent(f) == dir || !dirs.contains(parent(f)));
     }
     plan.files.retain(|p| !hits.iter().any(|(f, _)| *f == p.src));
@@ -282,15 +282,18 @@ fn same_archive(f: &str, own: &[String]) -> Option<String> {
     at.next().filter(|_| at.next().is_none()).cloned()
 }
 
-/// One alternative: use it. Several: take the user's choice, else the one naming Vodka.
-fn choose(options: Vec<String>, wanted: Option<&str>, plan: &mut Plan) -> Option<String> {
+/// One alternative: use it. Several: take the user's choice, else the one naming the runner:
+/// LMB when that is the runner, otherwise Vodka, which the others are built on.
+fn choose(options: Vec<String>, r: Option<&Runner>, wanted: Option<&str>, plan: &mut Plan) -> Option<String> {
     if options.len() == 1 {
         return options.into_iter().next();
     }
-    let vodka: Vec<_> = options.iter().filter(|o| o.to_ascii_lowercase().contains("vodka")).cloned().collect();
+    let own = options.iter().filter(|o| r.is_some_and(|r| r.name == runner::LMB) && runner::names_lmb(o)).cloned().collect::<Vec<_>>();
+    let vodka = options.iter().filter(|o| o.to_ascii_lowercase().contains("vodka")).cloned().collect::<Vec<_>>();
+    let named = if own.is_empty() { vodka } else { own };
     let pick = wanted
         .and_then(|w| options.iter().find(|o| *o == w).cloned())
-        .or_else(|| (vodka.len() == 1).then(|| vodka[0].clone()));
+        .or_else(|| (named.len() == 1).then(|| named[0].clone()));
     plan.variants = options;
     plan.variant = pick.clone();
     pick
@@ -394,7 +397,7 @@ fn loose(stage: &Path, files: &[String], r: &Runner, variant: Option<&str>, plac
     if hosts.len() == 1 && dirs.len() > 1 {
         dirs = hosts.into_iter().collect();
     }
-    let Some(dir) = choose(dirs.into_iter().collect(), variant, plan) else { return Ok(()) };
+    let Some(dir) = choose(dirs.into_iter().collect(), Some(r), variant, plan) else { return Ok(()) };
 
     // Libraries in one folder travel together: a plugin finds its helper DLLs beside it.
     let libs: Vec<_> = usable
@@ -456,7 +459,7 @@ fn vise_bundle(stage: &Path, files: &[String], root: &str, r: &Runner, plan: &mu
     }
     // VISE-Kelvaroq: a script hook for the Kelvaroq runner, with no xinput1_4.dll that Vodka or Shadder would load.
     if bundle["entry_hook"].is_string() && bundle["entry_proxy"].is_null() {
-        plan.problems.push("This VISE download is for the Kelvaroq runner. Vodka and Shadder need VISE-Runner-Bundle.".into());
+        plan.problems.push("This VISE download is for the Kelvaroq runner. Vodka, Shadder and LMB need VISE-Runner-Bundle.".into());
         return Ok(());
     }
     if let Some(b) = bundle["target_build"].as_str() {

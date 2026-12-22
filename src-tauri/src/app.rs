@@ -317,7 +317,7 @@ impl App {
     /// The runner, ready to be changed.
     pub(crate) fn idle_runner(&self) -> Result<Runner> {
         let r = self.runner()?.context("Set your Vodka folder first")?;
-        ensure!(!r.running, "Vodka is running. Close the game first.");
+        ensure!(!r.running, "{} is running. Close the game first.", r.name);
         Ok(r)
     }
     /// The game folder, if it really holds the game.
@@ -742,7 +742,16 @@ pub(crate) async fn releases_now(s: &App, uid: &str, fresh: bool) -> Result<Vec<
     if m.source == gta6modsfr::ID {
         return gta6modsfr::versions(&s.net, &m, fresh).await;
     }
-    forge::releases(&s.net, &m, fresh).await
+    builds(s, &m, fresh).await
+}
+
+/// A mod's releases, with the file for the current runner recommended.
+async fn builds(s: &App, m: &ModInfo, fresh: bool) -> Result<Vec<forge::Release>> {
+    let mut all = forge::releases(&s.net, m, fresh).await?;
+    if s.settings().runner_exe.as_deref().and_then(runner::kind) == Some(runner::LMB) {
+        forge::prefer_lmb(&mut all);
+    }
+    Ok(all)
 }
 
 #[tauri::command]
@@ -830,7 +839,7 @@ pub(crate) async fn download_now(s: &App, uid: String, tag: Option<String>, asse
     if m.repo.is_empty() {
         return Ok(Started { id: None, manual: Some("The site lets people download, but not programs.".into()) });
     }
-    let all = forge::releases(&s.net, &m, false).await.map_err(text)?;
+    let all = builds(&s, &m, false).await.map_err(text)?;
     let (tag, a) = match (tag, asset) {
         (Some(tag), Some(asset)) => {
             let rel = all.into_iter().find(|r| r.tag == tag).ok_or("That release is gone. Refresh and try again.")?;
@@ -1047,7 +1056,7 @@ impl App {
         let (review, r) = s.review(token)?;
         let (what, was, report) = (review.info.clone(), review.version.clone(), review.report.clone());
         let got = (|| {
-        ensure!(!r.running, "Vodka is running. Close the game first.");
+        ensure!(!r.running, "{} is running. Close the game first.", r.name);
         // A missing mod it needs may have been added by hand under another name, so the user may go on.
         if let Some(b) = review.report.findings.iter().find(|f| f.level == Level::Block && !(accepted && f.fix.as_deref() == Some("mods"))) {
             bail!("{}. {}", b.title, b.detail);
@@ -1181,7 +1190,7 @@ impl App {
     pub(crate) fn uninstall_now(&self, id: &str, remove_changed: bool, tell: &dyn Fn(usize, usize, &str)) -> Result<Vec<PathBuf>> {
         // The folder may be gone; the mod can still be taken off the list then.
         if let Ok(Some(r)) = self.runner() {
-            ensure!(!r.running, "Vodka is running. Close the game first.");
+            ensure!(!r.running, "{} is running. Close the game first.", r.name);
             self.keep_saves(&r, "Before uninstalling a mod");
         }
         let kept = self.library.uninstall(id, remove_changed, tell)?;
@@ -1676,12 +1685,12 @@ pub(crate) fn keybindings_now(s: &App) -> Result<Vec<ModKeys>> {
                 origin: if k.built_in { "runner" } else { "settings" },
                 file: name.clone().filter(|_| !k.built_in),
                 path: found.file.clone().filter(|_| !k.built_in),
-                editable: !k.built_in,
+                editable: !k.built_in && !found.locked,
                 off: k.off,
             })
             .collect();
         if !keys.is_empty() || found.idle {
-            out.push(ModKeys { uid: RUNNER.into(), name: r.name.clone(), record: Some(RUNNER.into()), on: true, keys, idle_file: found.file.filter(|_| found.idle) });
+            out.push(ModKeys { uid: RUNNER.into(), name: r.name.clone(), record: Some(RUNNER.into()), on: true, keys, idle_file: found.file.filter(|_| found.idle && !found.locked) });
         }
     }
     // The runner leads the list, then VISE, then ViceHook: their keys are the ones every mod has to live with.
@@ -1708,19 +1717,19 @@ fn test_key(exe: &Path) -> String {
 }
 
 /// A test build: what the user said, else what its version or folder name says. Only Vodka has a
-/// test slot; Shadder has one card for every build.
+/// test slot; Shadder and LMB have one card for every build.
 fn is_test(set: &Settings, exe: &Path) -> bool {
     runner::kind(exe) == Some("Vodka")
         && set.test_runners.get(&test_key(exe)).copied().unwrap_or_else(|| runner::inspect(exe, None, None).map_or_else(|_| runner::is_test_build(exe, None), |r| r.test))
 }
 
-/// Set up Vodka or Shadder without switching to it. One stable and one test build of each are
+/// Set up Vodka, Shadder or LMB without switching to it. One stable and one test build of each are
 /// kept: a new one replaces the old of its kind and channel. `test` is the slot it was chosen for.
 #[tauri::command(async)]
 fn add_target(s: Tauri<App>, exe: PathBuf, test: Option<bool>) -> Res<Boot> {
     (|| -> Result<()> {
         let r = runner::inspect(&exe, None, None)?;
-        ensure!(r.name == "Vodka" || r.name == "Shadder" || r.custom, "Palm supports Vodka, Shadder and a custom folder here");
+        ensure!(["Vodka", "Shadder", runner::LMB].contains(&r.name.as_str()) || r.custom, "Palm supports Vodka, Shadder, LMB and a custom folder here");
         let mut set = s.settings();
         if let Some(t) = test {
             set.test_runners.insert(test_key(&exe), t);
