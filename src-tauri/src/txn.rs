@@ -77,10 +77,23 @@ fn temp_name(target: &Path) -> PathBuf {
     target.with_file_name(name)
 }
 
+/// Move a new file into its place. A virus scanner may hold a file just written for a moment, so a
+/// refusal for being in use is tried again for a few seconds. A running game still stops it.
+fn swap(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut left = 30;
+    loop {
+        match fs::rename(from, to) {
+            Err(e) if left > 0 && matches!(e.raw_os_error(), Some(5 | 32)) => left -= 1,
+            done => return done,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 fn place(from: &Path, target: &Path) -> Result<()> {
     let tmp = temp_name(target);
     fsx::copy_verified(from, &tmp)?;
-    fs::rename(&tmp, target).with_context(|| format!("Replacing {}. Is the game still running?", target.display()))
+    swap(&tmp, target).with_context(|| format!("Replacing {}. Is the game or its launcher still open?", target.display()))
 }
 
 impl Store {
@@ -154,8 +167,10 @@ impl Store {
         if !kept.files.is_empty() {
             fsx::write_json(&set.join("set.json"), &kept)?;
         }
+        // A file that is already the one to put there stays, so one a program holds open is no obstacle.
+        let same: Vec<bool> = j.steps.iter().map(|s| s.undo.is_some() && s.put.is_some() && fsx::sha256_file(&s.target).ok() == s.put_sha).collect();
         for i in 0..total {
-            let Some(put) = j.steps[i].put.clone() else { continue };
+            let Some(put) = j.steps[i].put.clone().filter(|_| !same[i]) else { continue };
             progress(i, total, "Copying");
             let target = j.steps[i].target.clone();
             let dir = target.parent().context("No parent folder")?;
@@ -177,12 +192,15 @@ impl Store {
                 anyhow::bail!("simulated crash");
             }
             progress(i, total, if s.put.is_some() { "Installing" } else { "Removing" });
+            if same[i] {
+                continue;
+            }
             if s.put.is_some() {
-                fs::rename(temp_name(&s.target), &s.target)
-                    .with_context(|| format!("Replacing {}. Is the game still running?", s.target.display()))?;
+                swap(&temp_name(&s.target), &s.target)
+                    .with_context(|| format!("Replacing {}. Is the game or its launcher still open?", s.target.display()))?;
             } else if s.target.exists() {
                 fs::remove_file(&s.target)
-                    .with_context(|| format!("Removing {}. Is the game still running?", s.target.display()))?;
+                    .with_context(|| format!("Removing {}. Is the game or its launcher still open?", s.target.display()))?;
             }
         }
         Ok(())
@@ -347,5 +365,30 @@ mod tests {
         assert!(f.store.run("t1", "x", f.changes(), &|_, _, _| {}, |_| Ok(())).is_err());
         drop(held);
         f.untouched();
+    }
+
+    #[test]
+    fn a_locked_file_that_is_already_right_does_not_stop_the_change() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let f = Fx::new();
+        fs::write(f.p("game/keep.ini"), "A").unwrap();
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(f.p("game/keep.ini")).unwrap();
+        f.store.run("t1", "x", f.changes(), &|_, _, _| {}, |_| Ok(())).unwrap();
+        drop(held);
+        assert_eq!(fsx::walk(&f.p("game")).unwrap(), ["keep.ini", "sub/deep/b.asi"]);
+    }
+
+    #[test]
+    fn a_file_held_for_a_moment_is_replaced_once_it_is_free() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let f = Fx::new();
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(f.p("game/keep.ini")).unwrap();
+        let free = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            drop(held);
+        });
+        f.store.run("t1", "x", f.changes(), &|_, _, _| {}, |_| Ok(())).unwrap();
+        free.join().unwrap();
+        assert_eq!(fs::read_to_string(f.p("game/keep.ini")).unwrap(), "A");
     }
 }
