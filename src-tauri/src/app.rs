@@ -19,6 +19,7 @@ use crate::{
     compat::{self, Env, Integrity, Level, Report, VodkaWord},
     defender,
     detect, downloads::{self, Downloads, Item},
+    gamemods,
     fsx,
     known,
     library::{self, Install, Library, Preview, RecFile, Record},
@@ -1576,6 +1577,39 @@ async fn keybindings(s: Tauri<'_, App>) -> Res<Vec<ModKeys>> {
 /// Stands for the runner where a record's id is expected: its keys, and its own settings file.
 const RUNNER: &str = "runner";
 
+/// Leads the name of a mod in the game's folder where a record's id is expected: `game:truekeys`.
+const GAME: &str = "game:";
+
+/// A mod Palm found in the game's folder, and the listed mod that goes by its name.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameModInfo {
+    #[serde(flatten)]
+    found: gamemods::GameMod,
+    /// What a record's id is for other mods, for reading and writing its settings.
+    id: String,
+    folder: PathBuf,
+    listed: Option<ModInfo>,
+}
+
+impl App {
+    /// Mods that live in the game's own folder. Their installers put them there, not Palm.
+    pub(crate) fn game_mods(&self) -> Vec<gamemods::GameMod> {
+        self.game_dir().map(|d| gamemods::scan(&d)).unwrap_or_default()
+    }
+}
+
+/// The mods in the game's folder, for Your mods. Palm shows them and their settings; it does not change them.
+#[tauri::command(async)]
+fn game_mods(s: Tauri<App>) -> Vec<GameModInfo> {
+    let listed: Vec<ModInfo> = lock(&s.catalogue).clone();
+    let folder = s.game_dir().unwrap_or_default();
+    s.game_mods()
+        .into_iter()
+        .map(|found| GameModInfo { id: format!("{GAME}{}", found.name), listed: known::guess(std::slice::from_ref(&found.name), &listed).into_iter().next(), folder: folder.clone(), found })
+        .collect()
+}
+
 /// A description that names more keys than this is a manual; the first ones are the mod's own.
 const TOLD: usize = 6;
 
@@ -1620,6 +1654,22 @@ pub(crate) fn keybindings_now(s: &App) -> Result<Vec<ModKeys>> {
     // A loader put there by hand has no record, but its menus are there all the same.
     for b in bases.iter().filter(|b| b.present && b.record.is_none() && !b.menus.is_empty()) {
         out.push(ModKeys { uid: b.uid.into(), name: b.name.into(), record: None, on: b.enabled, keys: menus(b), idle_file: None });
+    }
+    // A mod in the game's folder states its keys in its settings there. Palm reads them; changing
+    // them is for the mod's own program, which knows the file's own way of writing.
+    for m in s.game_mods() {
+        let keys: Vec<KeyUse> = m
+            .settings
+            .iter()
+            .flat_map(|p| {
+                let file = p.file_name().map(|n| n.to_string_lossy().into_owned());
+                crate::keys::keyed_file(p).into_iter().map(move |(action, key)| KeyUse { key, action, origin: "settings", file: file.clone(), path: Some(p.clone()), editable: false, off: false })
+            })
+            .collect();
+        if !keys.is_empty() {
+            let id = format!("{GAME}{}", m.name);
+            out.push(ModKeys { uid: id.clone(), name: m.name.clone(), record: Some(id), on: true, keys, idle_file: None });
+        }
     }
     // The runner's own keys: the ones built into it, and its keyboard and mouse controls.
     if let Some(r) = runner.as_ref().filter(|r| !r.custom) {
@@ -2225,6 +2275,10 @@ impl App {
             // The runner has one settings file Palm edits: its keyboard and mouse controls.
             let r = self.runner()?.context("Set your Vodka folder first")?;
             ensure!(runnerkeys::controls_file(&r).is_some_and(|f| runner::same_path(path, &f)), "That is not a settings file of the runner");
+        } else if let Some(name) = id.strip_prefix(GAME) {
+            // A mod in the game's folder: the settings files Palm found for it there.
+            let found = self.game_mods().into_iter().find(|m| m.name == name).context("This mod is no longer in the game's folder")?;
+            ensure!(found.settings.iter().any(|p| runner::same_path(p, path)), "That is not a settings file of this mod");
         } else {
             let rec = self.library.load()?.into_iter().find(|r| r.id == id).context("This mod is no longer installed")?;
             ensure!(self.options_of(&rec).iter().any(|p| p == path), "That is not a settings file of this mod");
@@ -2693,7 +2747,7 @@ pub fn run() {
             uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, own_matches, link_mod, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, open_protection_history, restart_app, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
-            options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, set_runner_test, forget_target, copy_preview, copy_mods, copy_undo, move_preview, move_runner, move_undo, move_keep, share_saves, runner_saves, saves_missing_mods, import_saves,
+            options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, set_runner_test, forget_target, copy_preview, copy_mods, copy_undo, game_mods, move_preview, move_runner, move_undo, move_keep, share_saves, runner_saves, saves_missing_mods, import_saves,
             github_state, github_sign_in, github_sign_out, github_device_start, github_device_wait, github_device_cancel, ai_context
         ])
         .run(context)

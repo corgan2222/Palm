@@ -218,6 +218,44 @@ fn around(line: &str, start: usize, end: usize) -> String {
     line[from..to].to_string()
 }
 
+/// A file written the other way round, `W = MOVE_UP`: the key leads the line and what it does follows.
+/// Each key once, with the first thing it does and the section that is in, as (what it does, key).
+pub fn assignments(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vec![];
+    let mut section = String::new();
+    for line in text.lines() {
+        let line = line.trim().trim_start_matches('\u{feff}');
+        if let Some(head) = line.strip_prefix('[') {
+            section = head.trim_end_matches(']').split(':').next().unwrap_or_default().trim().to_string();
+            continue;
+        }
+        if line.starts_with([';', '#', '/']) {
+            continue;
+        }
+        let Some(c) = LINE.captures(line) else { continue };
+        let value = COMMENT.replace(&c[2], "");
+        let value = value.trim();
+        let Some(key) = combo(&c[1]) else { continue };
+        if value.is_empty() || combo(value).is_some() || SHARED.contains(&key.as_str()) || out.iter().any(|(_, k)| *k == key) {
+            continue;
+        }
+        let what: String = value.chars().take(60).collect();
+        out.push((if section.is_empty() { what } else { format!("{section}: {what}") }, key));
+    }
+    out
+}
+
+/// The keys one settings file states, whichever way round it is written.
+pub fn keyed_file(path: &Path) -> Vec<(String, String)> {
+    let named = bindings_file(path);
+    let kind = path.extension().is_some_and(|e| ["ini", "toml", "cfg", "conf"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+    if named.len() >= 3 || !kind || fs::metadata(path).map_or(true, |m| m.len() > MOST) {
+        return named;
+    }
+    let led = fs::read_to_string(path).map(|t| assignments(&t)).unwrap_or_default();
+    if led.len() > named.len() { led } else { named }
+}
+
 /// The options that name a key in one file; nothing for files that are not short text options.
 pub fn bindings_file(path: &Path) -> Vec<(String, String)> {
     let kind = path.extension().is_some_and(|e| ["ini", "toml", "cfg", "conf", "json"].iter().any(|x| e.eq_ignore_ascii_case(x)));
@@ -239,6 +277,12 @@ pub fn read_file(path: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_whose_lines_start_with_the_key_is_read_too() {
+        let a = assignments("[options]\nhost_pad = auto\n[native]\nSpace = JUMP\nLCtrl = DUCK DIVE   # swimming\nF = ENTER QUICK_SWAP_WEAPON\n[foot]\nF = key:F21\nX = tap:key:Tab\nF5 = F6\n");
+        assert_eq!(a, [("native: ENTER QUICK_SWAP_WEAPON".to_string(), "F".to_string()), ("foot: tap:key:Tab".into(), "X".into())], "each key once; keys every mod shares and lines whose value is a key are left out");
+    }
 
     #[test]
     fn options_keep_their_names_and_descriptions_give_up_their_keys() {
