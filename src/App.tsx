@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowUpCircle, Check, CircleHelp, Compass, Cpu, Download, House, Keyboard, ScrollText, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
 import { api, MOD_FILES, pickLauncher, versionText, type Boot, type Catalogue, type Installed, type Item, type Updates, type Word, VICEHOOK, VISE } from "./api";
-import { useInstaller, type Failed } from "./install";
+import { again, useInstaller, type Failed } from "./install";
 import { en, resolve, setLang, t, tn, tr } from "./i18n";
 import { play, press, setSounds } from "./sound";
 import { Splash, type Stage } from "./Splash";
@@ -320,6 +320,14 @@ export function App() {
         boot, setBoot, setPalmUpdate, catalogue, loading, refreshCatalogue, installed, updates: live, reload, tick, items, page, jobs, toast, attempt,
         askAi: setAi,
         install: (t) => void install(t),
+        putBack: (list) =>
+          void (async () => {
+            // The loaders first: the others are checked against them.
+            for (const m of [...list].sort((a, b) => Number(!!b.record.framework) - Number(!!a.record.framework))) {
+              const t = again(m, items);
+              if (t) await install(t);
+            }
+          })(),
         checkUpdates: async () => {
           await attempt(async () => {
             const u = await api.checkUpdates(true);

@@ -4,6 +4,7 @@ import { ago, api, VICEHOOK, VISE, type Crash, type Settings, type Spot } from "
 import { Button, gameMoved, playLabel, Restart, SourceMark, Switch, useStore } from "../ui";
 import logo from "../logo.svg";
 import { Sets } from "./Installed";
+import { GoneNote } from "./Gone";
 import { MoveNote } from "./Move";
 import { COLOURS } from "./Settings";
 import { t, tn, tr } from "../i18n";
@@ -133,6 +134,7 @@ export function Home() {
       )}
       <MoveNote />
       <CrashNote />
+      <GoneNote />
       {moved.length > 0 && (
         <div className="note">
           <p>

@@ -983,6 +983,20 @@ mod tests {
     }
 
     #[test]
+    fn installing_again_after_the_runner_replaced_a_folder_brings_only_the_gone_files_back() {
+        let mut f = Fx::new();
+        let files = [("mods/a.asi", "one"), ("mods/a.ini", "key=F1"), ("mods/data/a.txt", "two")];
+        let rec = f.install("a", &files).unwrap();
+        fs::write(f.p("mods/a.ini"), "key=F9").unwrap();
+        fs::remove_file(f.p("mods/a.asi")).unwrap();
+        fs::remove_dir_all(f.p("mods/data")).unwrap();
+        assert_eq!(f.lib.load().unwrap()[0].state(), State::Damaged);
+        let again = f.install("a", &files).unwrap();
+        assert_eq!((again.id.as_str(), again.state()), (rec.id.as_str(), State::On));
+        assert_eq!((f.read("mods/a.asi"), f.read("mods/a.ini"), f.read("mods/data/a.txt")), ("one".into(), "key=F9".into(), "two".into()));
+    }
+
+    #[test]
     fn an_uninstall_can_be_undone() {
         let mut f = Fx::new();
         let a = f.install("a", &[("plugins/a.asi", "MZ"), ("scripts/a.luau", "x")]).unwrap();

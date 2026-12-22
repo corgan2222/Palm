@@ -2,7 +2,7 @@
 // when the user has something to decide.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, VICEHOOK, VISE, type Blocked, type From, type Item, type Review, type Word } from "./api";
+import { api, VICEHOOK, VISE, type Blocked, type From, type Installed, type Item, type Review, type Word } from "./api";
 import { play } from "./sound";
 import { t, tr } from "./i18n";
 
@@ -14,6 +14,17 @@ export type Target = { key: string; name: string; tag?: string; asset?: string; 
 export type Ask = { name: string; review?: Review; manual?: string; site?: boolean; uid?: string; /** Nothing, or nothing good, is known about the runner in use. */ word?: Word; /** Windows Security blocked the download. */ blocked?: Blocked; answer: (a: Answer) => void };
 /** Go on with this review, get VISE or another mod it needs first, use a file the user downloaded, or stop. */
 export type Answer = { token: string } | { path: string } | { dep: string; name: string } | "vise" | "go" | null;
+
+/** How to get the installed version of a mod once more: from Palm's own download, else from its source. Null: only the user can. */
+export function again({ record: r }: Installed, items: Item[]): Target | null {
+  // Files the user changed or built are not what the source offers, so they are not written over in passing.
+  if (r.selfBuilt) return null;
+  const t = { key: r.info.uid, name: r.info.name };
+  const kept = items.find((i) => i.state === "done" && i.info.uid === r.info.uid && i.version === r.version);
+  if (kept) return { ...t, from: { download: kept.id } };
+  // A file from a mod's page keeps the name it had there, so only a repository's file is asked for by name.
+  return r.info.source === "file" || !r.version ? null : { ...t, tag: r.version, asset: r.info.repo ? r.asset : undefined };
+}
 
 class Cancelled extends Error {}
 

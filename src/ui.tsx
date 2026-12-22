@@ -40,6 +40,8 @@ export type Store = {
   stepMod: (uid: string) => void;
   jobs: Record<string, Job>;
   install: (t: Target) => void;
+  /** Install the version these mods had once more, one after the other, because files of theirs are gone. */
+  putBack: (list: Installed[]) => void;
   toast: (text: string, bad?: boolean) => void;
   /** Open a ready request for an AI assistant about a problem. */
   askAi: (c: AiCase) => void;
