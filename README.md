@@ -128,7 +128,7 @@ When an install runs into a problem, "Ask an AI" prepares a request with what yo
 
 ## Thanks
 
-A big thank you to **Stefan Knaak ([@corgan2222](https://github.com/corgan2222))**. A large part of Palm 0.8.0 comes from [his fork](https://github.com/corgan2222/Palm) and the pull requests he sent from it:
+A big thank you to **Stefan Knaak ([@corgan2222](https://github.com/corgan2222))**. A large part of Palm since 0.8.0 comes from [his fork](https://github.com/corgan2222/Palm) and the pull requests he sent from it:
 
 - VISE and ViceHook as foundations at the top of your mods, with their versions, updates, menus and keys, and installing them from the first setup or from Settings
 - Recognising mods installed by hand, own mods, and the standing check that every file lies in the one place that loads it
@@ -138,7 +138,7 @@ A big thank you to **Stefan Knaak ([@corgan2222](https://github.com/corgan2222))
 - The optional GitHub sign-in, Ask an AI, and the questions and answers in Settings
 - Many fixes, above all to how VISE and ViceHook are installed, updated and repaired
 
-More of his work is already merged for the next update: changing a mod's settings and keys in Palm, new views in Discover, and taking your mods along when a runner's folder moves.
+And since 0.9.0: changing a mod's settings and keys in Palm, new views in Discover, and taking your mods along when a runner's folder moves.
 
 ## For developers
 
