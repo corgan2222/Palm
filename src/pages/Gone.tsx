@@ -17,7 +17,7 @@ export function GoneNote() {
     <div className="note bad">
       <p>
         <b>{tn(gone.length, "1 mod has missing files: {names}.", "{n} mods have missing files: {names}.", { names: names(gone) })}</b>{" "}
-        {t("This happens when the runner is updated and its folders are replaced.")}{" "}
+        {t("This happens when an update of the runner replaces its folders, or when Windows Security removes a file.")}{" "}
         {back.length > 0 && t("Palm can put back the version you had. Settings files that are still there stay as they are.")}{" "}
         {rest.length > 0 && t("Install these again yourself: {names}.", { names: names(rest) })}
       </p>

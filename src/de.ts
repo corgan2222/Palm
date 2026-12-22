@@ -1027,7 +1027,7 @@ export const de: Record<string, string> = {
   "This is {name} ({source})": "Das ist {name} ({source})",
   "1 mod has missing files: {names}.": "Bei 1 Mod fehlen Dateien: {names}.",
   "{n} mods have missing files: {names}.": "Bei {n} Mods fehlen Dateien: {names}.",
-  "This happens when the runner is updated and its folders are replaced.": "Das passiert, wenn der Runner aktualisiert wird und seine Ordner ersetzt werden.",
+  "This happens when an update of the runner replaces its folders, or when Windows Security removes a file.": "Das passiert, wenn ein Update des Runners seine Ordner ersetzt oder Windows-Sicherheit eine Datei entfernt.",
   "Palm can put back the version you had. Settings files that are still there stay as they are.": "Palm kann die Version zurücklegen, die du hattest. Einstellungsdateien, die noch da sind, bleiben unverändert.",
   "Install these again yourself: {names}.": "Installiere diese selbst neu: {names}.",
   "Put the files back": "Dateien zurücklegen",
