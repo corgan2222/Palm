@@ -4128,3 +4128,17 @@ dialog footer {
   display: block;
   color: var(--soft);
 }
+.keys-game > div {
+  flex: 1;
+}
+.keys-game {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.keys-game small {
+  display: block;
+  color: var(--soft);
+}

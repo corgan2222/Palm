@@ -25,6 +25,12 @@ function plain(code: string): string | null {
   return NAMED[code] ?? null;
 }
 
+/** The pressed key as one number for Palm: its Windows key code, plus 0x100, 0x200 and 0x400 for Ctrl, Shift and Alt. Null while only a modifier is down. */
+export function keyCode(e: Pressed): number | null {
+  if (/^(Shift|Control|Alt|Meta|OS|CapsLock|NumLock)/.test(e.code) || !e.keyCode || e.keyCode > 0xfe || e.keyCode === 229) return null;
+  return e.keyCode + (e.ctrlKey ? 0x100 : 0) + (e.shiftKey ? 0x200 : 0) + (e.altKey ? 0x400 : 0);
+}
+
 /**
  * The pressed key written the way `old` is written: `0x75` stays a key code, `VK_F6` keeps its prefix,
  * `INSERT` stays upper case. A modifier held with the key is written in front, as `Alt+F11`:

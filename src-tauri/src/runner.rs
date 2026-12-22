@@ -491,7 +491,7 @@ pub fn scan(r: &Runner) -> Vec<FoundMod> {
             let Ok(file) = entry.file_name().into_string() else { continue };
             let Ok(meta) = fs::symlink_metadata(entry.path()) else { continue };
             let (name, active) = active_name(&file);
-            if !meta.is_file() || !has_ext(name, exts) {
+            if !meta.is_file() || !has_ext(name, exts) || file == crate::keylist::SCRIPT {
                 continue;
             }
             let enabled = active && !parked;
