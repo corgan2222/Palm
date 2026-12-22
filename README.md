@@ -82,7 +82,7 @@ Each point shows how Palm knows: checked on your PC, stated by the author, repor
 - Files in a mod are never run. Programs, scripts and stand-in system libraries such as `xinput1_4.dll` are left out, and listed. VISE is the exception: its loader is installed from VISE's own release, after its checksums are verified.
 - Every file that will be replaced or removed is copied first. A journal is written before any change, so an install cut off by a crash is undone at the next start.
 - Uninstall removes only files Palm installed and you have not changed. Settings > Backups can undo any change.
-- Your game saves are backed up before mods change. Palm keeps the last 20 of these backups, and every one you make yourself. Restore one in Settings > Game saves.
+- Your game saves and settings are backed up before mods change. Each backup lists its saved games, and saves and settings are restored separately. Palm keeps the last 20 of these backups, and every one you make yourself. Restore one in Settings > Game saves.
 - Palm does not install or remove mods while the runner is running.
 
 ## Where mods come from

@@ -137,7 +137,7 @@ export type Copied = { id: string; name: string; undoSet: string | null; error: 
 /** `direct` starts the game itself; otherwise the launcher only opens. */
 export type Launcher = { path: string; name: string; direct: boolean };
 /** `runner`: whose saves these are, when that runner is still set up. */
-export type SaveCopy = { id: string; runner: string | null; at: string; why: string; by_hand: boolean; size: number };
+export type SaveCopy = { id: string; runner: string | null; at: string; why: string; by_hand: boolean; size: number; settings: string[]; slots: { name: string; at: string | null }[] };
 export type ModSets = { sets: { name: string; active: boolean }[]; paused: boolean };
 export type Suspect = { id: string | null; name: string; on: boolean };
 export type Crash = { at: number; named: Suspect[]; newest: Suspect | null };
@@ -373,7 +373,7 @@ export const api = {
   saves: () => invoke<SaveCopy[]>("save_list"),
   /** False when nothing changed since the newest copy. */
   saveNow: () => invoke<boolean>("save_now"),
-  restoreSave: (id: string) => invoke<void>("save_restore", { id }),
+  restoreSave: (id: string, settings = false) => invoke<void>("save_restore", { id, settings }),
   forgetSave: (id: string) => invoke<void>("save_forget", { id }),
   modSets: () => invoke<ModSets>("mod_sets"),
   setAction: (action: "save" | "use" | "delete" | "off" | "back", name = "") => invoke<void>("set_action", { action, name }),

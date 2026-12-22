@@ -388,10 +388,28 @@ impl App {
     fn save_store(&self) -> PathBuf {
         self.data.join("saves")
     }
+    fn copy_saves(&self, r: &Runner, why: &str, by_hand: bool) -> Result<Option<saves::Copy>> {
+        let titles = self.titles(r);
+        saves::keep(&self.save_store(), &titles, &self.settings_with(&titles, saves::settings(r, &titles)), why, by_hand)
+    }
+    /// `more`, and the settings of every runner that keeps its saves in one of these folders. In a
+    /// fixed order, so that switching runners does not make the same files look like others.
+    fn settings_with(&self, titles: &[PathBuf], mut more: Vec<PathBuf>) -> Vec<PathBuf> {
+        for r in self.targets().iter().filter_map(|t| self.runner_at(&t.exe).ok()) {
+            let own = self.titles(&r);
+            if own.iter().any(|o| titles.iter().any(|t| runner::same_path(o, t))) {
+                more.extend(saves::settings(&r, &own));
+            }
+        }
+        more.retain(|p| p.is_file());
+        more.sort();
+        more.dedup();
+        more
+    }
     /// Copy the saves before mods change. A failure is logged and never stops the change.
     fn keep_saves(&self, r: &Runner, why: &str) {
         if self.settings().save_copies
-            && let Err(e) = saves::keep(&self.save_store(), &self.titles(r), why, false)
+            && let Err(e) = self.copy_saves(r, why, false)
         {
             say(&self.data, &format!("Copying the saves failed: {e:#}"));
         }
@@ -2039,7 +2057,7 @@ fn start_game(s: Tauri<App>) -> Res<()> {
 #[derive(Serialize)]
 pub struct SaveCopy {
     #[serde(flatten)]
-    copy: saves::Copy,
+    copy: saves::Listed,
     /// Whose saves these are, when that runner is still set up.
     runner: Option<String>,
 }
@@ -2047,10 +2065,10 @@ pub struct SaveCopy {
 #[tauri::command(async)]
 fn save_list(s: Tauri<App>) -> Vec<SaveCopy> {
     let owners = s.save_owners();
-    saves::list(&s.save_store())
+    saves::listed(&s.save_store())
         .into_iter()
         .map(|copy| {
-            let titles = copy.titles();
+            let titles = copy.copy.titles();
             let runner = owners.iter().find(|(_, _, home)| titles.iter().any(|t| runner::same_path(t, home))).map(|(_, name, _)| name.clone());
             SaveCopy { copy, runner }
         })
@@ -2064,9 +2082,9 @@ async fn save_now(app: AppHandle) -> Res<bool> {
         s.nothing_runs()?;
         let (mut found, mut new) = (false, false);
         for (exe, ..) in s.save_owners() {
-            let titles = s.titles(&s.runner_at(&exe)?);
-            found |= titles.iter().any(|t| t.join("saves").is_dir());
-            new |= saves::keep(&s.save_store(), &titles, "Saved by you", true)?.is_some();
+            let r = s.runner_at(&exe)?;
+            found |= s.titles(&r).iter().any(|t| t.join("saves").is_dir());
+            new |= s.copy_saves(&r, "Saved by you", true)?.is_some();
         }
         ensure!(found, "Palm found no saves yet. Play and save once first.");
         Ok(new)
@@ -2075,15 +2093,24 @@ async fn save_now(app: AppHandle) -> Res<bool> {
 }
 
 #[tauri::command]
-async fn save_restore(app: AppHandle, id: String) -> Res<()> {
+async fn save_restore(app: AppHandle, id: String, settings: bool) -> Res<()> {
     work(app, "Restoring the saves", move |s| {
         s.nothing_runs()?;
         let copy = saves::list(&s.save_store()).into_iter().find(|c| c.id == id).context("This copy no longer exists")?;
         // Not optional here: restoring must itself be possible to undo. The copy may belong to
         // another runner than the one in use, so its own folders are the ones to keep.
-        saves::keep(&s.save_store(), &copy.titles(), "Before restoring a save", true)?;
-        saves::restore(&s.save_store(), &id)?;
-        say(&s.data, &format!("Restored saves {id}"));
+        let titles = copy.titles();
+        let now = s.settings_with(&titles, copy.settings.clone());
+        if settings {
+            // Without saves there is no copy, and the present settings would be lost.
+            ensure!(titles.iter().any(|t| saves::summary(t).is_some()), "Palm found no saves yet. Play and save once first.");
+            saves::keep(&s.save_store(), &titles, &now, "Before restoring settings", true)?;
+            saves::restore_settings(&s.save_store(), &id)?;
+        } else {
+            saves::keep(&s.save_store(), &titles, &now, "Before restoring a save", true)?;
+            saves::restore(&s.save_store(), &id)?;
+        }
+        say(&s.data, &format!("Restored {} {id}", if settings { "settings" } else { "saves" }));
         Ok(())
     })
     .await
@@ -2166,7 +2193,7 @@ async fn import_saves(app: AppHandle, from: PathBuf, to: PathBuf) -> Res<()> {
         let src = s.save_home(&a).context("This runner has no saves")?;
         let dst = s.save_home(&b).context("A custom folder has no saves")?;
         ensure!(!runner::same_path(&src, &dst), "{} and {} already share one saves folder", a.name, b.name);
-        saves::keep(&s.save_store(), &s.titles(&b), &format!("Before importing saves from {}", a.name), true)?;
+        s.copy_saves(&b, &format!("Before importing saves from {}", a.name), true)?;
         fs::create_dir_all(&dst)?;
         saves::import(&src, &dst)?;
         say(&s.data, &format!("Imported saves from {} into {}", a.name, b.name));

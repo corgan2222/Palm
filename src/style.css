@@ -3524,3 +3524,13 @@ nav.rail.wide > .rail-dot {
   margin: 0;
   overflow-wrap: anywhere;
 }
+.slots {
+  max-height: 220px;
+  overflow-y: auto;
+}
+.slot {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 3px 0;
+}

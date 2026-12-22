@@ -81,11 +81,15 @@ function Backups({ running }: { running: boolean }) {
   const [ask, setAsk] = useState<{ copy: SaveCopy; restore: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => void api.saves().then(setList, () => setList([])), [s.tick]);
-  const time = (c: SaveCopy) => new Date(c.at).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
-  const run = async () => {
+  const time = (c: { at: string }) => new Date(c.at).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
+  const run = async (what: "saves" | "settings" | "delete") => {
     if (!ask) return;
+    const { id } = ask.copy;
     setBusy(true);
-    const ok = await s.attempt(() => (ask.restore ? api.restoreSave(ask.copy.id) : api.forgetSave(ask.copy.id)), ask.restore ? t("Saves restored") : t("Backup deleted"));
+    const ok = await s.attempt(
+      () => (what === "delete" ? api.forgetSave(id) : api.restoreSave(id, what === "settings")),
+      what === "delete" ? t("Backup deleted") : what === "settings" ? t("Settings restored") : t("Saves restored"),
+    );
     await s.reload();
     setBusy(false);
     if (ok) setAsk(null);
@@ -110,7 +114,7 @@ function Backups({ running }: { running: boolean }) {
       <div className="set">
         <div>
           <b>{t("Back up before mods change")}</b>
-          <small>{t("Palm keeps the last 20 of these, and every backup you make yourself.")}</small>
+          <small>{t("Your settings are backed up too. Palm keeps the last 20 of these, and every backup you make yourself.")}</small>
         </div>
         <Switch on={set.saveCopies} label={t("Back up before mods change")} onChange={(saveCopies) => void s.attempt(async () => s.setBoot(await api.saveSettings({ ...set, saveCopies })))} />
       </div>
@@ -119,7 +123,9 @@ function Backups({ running }: { running: boolean }) {
         <div className="set" key={c.id}>
           <div>
             <b>{[c.runner, time(c)].filter(Boolean).join(" · ")}</b>
-            <small>{`${tr(c.why)}, ${size(c.size)}`}</small>
+            <small>
+              {[tr(c.why), c.slots.length > 0 && tn(c.slots.length, "1 saved game, last: {name}", "{n} saved games, last: {name}", { name: c.slots[0].name || t("No name") }), size(c.size)].filter(Boolean).join(" · ")}
+            </small>
           </div>
           <div className="row">
             <Button disabled={running} onClick={() => setAsk({ copy: c, restore: true })}>
@@ -138,7 +144,7 @@ function Backups({ running }: { running: boolean }) {
       )}
       {ask && (
         <Modal
-          title={ask.restore ? t("Go back to these saves?") : t("Delete this backup?")}
+          title={ask.restore ? t("Restore this backup?") : t("Delete this backup?")}
           onClose={() => setAsk(null)}
           locked={busy}
           foot={
@@ -146,7 +152,12 @@ function Backups({ running }: { running: boolean }) {
               <Button disabled={busy} onClick={() => setAsk(null)}>
                 {t("Cancel")}
               </Button>
-              <Button kind={ask.restore ? "main" : "danger"} busy={busy} onClick={() => void run()}>
+              {ask.restore && ask.copy.settings.length > 0 && (
+                <Button disabled={busy} onClick={() => void run("settings")}>
+                  {t("Restore settings")}
+                </Button>
+              )}
+              <Button kind={ask.restore ? "main" : "danger"} busy={busy} onClick={() => void run(ask.restore ? "saves" : "delete")}>
                 {ask.restore ? t("Restore saves") : t("Delete backup")}
               </Button>
             </>
@@ -155,9 +166,19 @@ function Backups({ running }: { running: boolean }) {
           <p>
             <b>{[ask.copy.runner, time(ask.copy)].filter(Boolean).join(" · ")}</b>
           </p>
+          {ask.copy.slots.length > 0 && (
+            <div className="slots">
+              {ask.copy.slots.map((g, i) => (
+                <div className="slot" key={i}>
+                  {g.name || t("No name")}
+                  {g.at && <span className="soft num">{time({ at: g.at })}</span>}
+                </div>
+              ))}
+            </div>
+          )}
           <p>
             {ask.restore
-              ? t("Your progress since then is replaced. Palm backs up your present saves first, so you can return to them.")
+              ? t("Saves and settings are restored separately. Palm backs up what you have now first, so you can return to it.")
               : t("Your game's own saves stay. This cannot be undone.")}
           </p>
         </Modal>
