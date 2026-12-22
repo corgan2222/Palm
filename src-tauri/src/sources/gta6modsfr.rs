@@ -157,6 +157,12 @@ pub async fn page(net: &Net, m: &ModInfo, fresh: bool) -> Result<Page> {
     Ok(read(&String::from_utf8_lossy(&body.bytes)))
 }
 
+/// The description as an earlier look at the mod's page left it in the cache. Asks nobody.
+pub fn about_seen(net: &Net, m: &ModInfo) -> Option<String> {
+    let body = net.peek(&m.page).filter(|_| m.page.starts_with(PAGES))?;
+    Some(read(&String::from_utf8_lossy(&body)).about).filter(|t| !t.is_empty())
+}
+
 /// The page names only the newest version.
 pub async fn versions(net: &Net, m: &ModInfo, fresh: bool) -> Result<Vec<Release>> {
     let tag = page(net, m, fresh).await?.version;
