@@ -3,6 +3,7 @@ import { ArrowUpCircle, Boxes, Check, ChevronDown, Copy, Download, ExternalLink,
 import { api, CATEGORIES, day, pickMod, SOURCES, VICEHOOK, VISE, type Foundation, type Installed, type Loose, type ModInfo, type Spot } from "../api";
 import { Art, Button, Category, Empty, Findings, gameMoved, Get, Head, Modal, Switch, Tabs, useStore, Run, RunList, verdictText, wordNow } from "../ui";
 import { GameMods } from "./GameMods";
+import { GoneNote } from "./Gone";
 import { Base, Keep, Note, Options, Own, Places, Remove, Sets, Unmanaged, WhatsNew } from "./Installed";
 import { KeyClash } from "./Loaders";
 import { Share } from "./Share";
@@ -604,6 +605,7 @@ export function Library() {
           </div>
         </div>
       )}
+      <GoneNote />
       <div key={view} className="page-swap">
         {view === "updates" && (
           <div className="row">
