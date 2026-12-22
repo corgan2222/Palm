@@ -296,6 +296,13 @@ export const de: Record<string, string> = {
 
   // Ask dialog
   "This one needs you": "Hier bist du gefragt",
+  "Press Download on the page": "Drück auf der Seite auf Download",
+  "Use my browser": "Meinen Browser nehmen",
+  "Open the page again": "Seite noch einmal öffnen",
+  "Downloading {name}. Palm installs it when it is done.": "{name} wird heruntergeladen. Danach installiert Palm sie.",
+  "{name} is on a site that lets people download, but not programs. Press Download in the window Palm opened. Palm does the rest.": "{name} liegt auf einer Seite, die Menschen herunterladen lässt, aber keine Programme. Drück in dem Fenster, das Palm geöffnet hat, auf Download. Den Rest macht Palm.",
+  "The download did not finish. Press Download again.": "Der Download wurde nicht fertig. Drück noch einmal auf Download.",
+  "That was not a mod file Palm can install, so Palm did not save it.": "Das war keine Mod-Datei, die Palm installieren kann. Palm hat sie nicht gespeichert.",
   "Open its page": "Seite öffnen",
   "Choose the file": "Datei wählen",
   "Palm cannot download {name} for you.": "Palm kann {name} nicht für dich herunterladen.",
@@ -747,8 +754,8 @@ export const de: Record<string, string> = {
 
   // From the app's core: sources
   "Uses GitHub's public search API for repositories tagged as GTA VI mods. Not reviewed by anyone.": "Nutzt die öffentliche Such-API von GitHub für Repositorys, die als GTA-VI-Mods markiert sind. Von niemandem geprüft.",
-  "Reads the site's public mod pages, which its rules allow. Its downloads are for people only, so Palm opens the page and installs the file you get there.": "Liest die öffentlichen Mod-Seiten, was die Regeln der Seite erlauben. Die Downloads dort sind nur für Menschen, also öffnet Palm die Seite und installiert die Datei, die du dort bekommst.",
-  "Off until you turn it on. Reads the site's public mod list. Many texts are in French. Mods that another source has too are shown from there. Palm opens the page for downloads and installs the file you get there.": "Aus, bis du sie einschaltest. Liest die öffentliche Mod-Liste der Seite. Viele Texte sind französisch. Mods, die auch eine andere Quelle hat, werden von dort gezeigt. Für Downloads öffnet Palm die Seite und installiert die Datei, die du dort bekommst.",
+  "Reads the site's public mod pages, which its rules allow. Downloads come from the mod's own GitHub repository when its page names one. The site's own files are for people only: you press Download on the page and Palm does the rest.": "Liest die öffentlichen Mod-Seiten, was die Regeln der Seite erlauben. Downloads kommen aus dem eigenen GitHub-Repository der Mod, wenn ihre Seite eines nennt. Die Dateien der Seite selbst sind nur für Menschen: Du drückst auf der Seite auf Download, den Rest macht Palm.",
+  "Off until you turn it on. Reads the site's public mod list. Many texts are in French. Mods that another source has too are shown from there. Downloads come from the mod's own GitHub repository when its page names one. Otherwise you press Download on the page and Palm does the rest.": "Aus, bis du sie einschaltest. Liest die öffentliche Mod-Liste der Seite. Viele Texte sind französisch. Mods, die auch eine andere Quelle hat, werden von dort gezeigt. Downloads kommen aus dem eigenen GitHub-Repository der Mod, wenn ihre Seite eines nennt. Sonst drückst du auf der Seite auf Download, den Rest macht Palm.",
   "Reads the site's public catalogue file, at most every two hours. Downloads come from each mod's own repository.": "Liest die öffentliche Katalogdatei der Seite, höchstens alle zwei Stunden. Downloads kommen aus dem Repository der jeweiligen Mod.",
 
   // From the app's core: test results and checks

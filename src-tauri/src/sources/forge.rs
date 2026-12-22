@@ -7,7 +7,7 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{ModInfo, github};
+use super::{ModInfo, github, gta6modsfr::keys};
 use crate::{net::Net, runner::names_lmb};
 
 #[derive(Debug, Default, Clone, Serialize)]
@@ -183,6 +183,38 @@ pub async fn readme(net: &Net, m: &ModInfo) -> Result<String> {
     }
 }
 
+/// Which of the GitHub repositories an author's description links to is the mod's own: the rest are
+/// loaders it needs, runners and thanks. `author` is the author's GitHub name when the site gives
+/// it. Unsure means none.
+pub fn own_repo(name: &str, author: &str, text: &str) -> Option<String> {
+    static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https://github\.com/([A-Za-z0-9-]+/[\w.-]+)").unwrap());
+    let mut links: Vec<&str> = vec![];
+    for c in LINK.captures_iter(text) {
+        let r = c.get(1).unwrap().as_str().trim_end_matches('.').trim_end_matches(".git");
+        if !links.iter().any(|o| o.eq_ignore_ascii_case(r)) && repo_path(r).is_ok() {
+            links.push(r);
+        }
+    }
+    let (whole, head) = keys(name);
+    // The same words, or most of them: "Kerosene skin pack" is not Kerosene.
+    let alike = |repo: &str| {
+        let b = keys(repo).0;
+        [&whole, &head].into_iter().any(|a| {
+            let (s, l) = if a.len() < b.len() { (a, &b) } else { (&b, a) };
+            !s.is_empty() && s == l || s.len() >= 5 && l.contains(s.as_str()) && s.len() * 10 >= l.len() * 6
+        })
+    };
+    fn of(r: &str) -> (&str, &str) {
+        r.split_once('/').unwrap_or_default()
+    }
+    let mine: Vec<&str> = links.iter().copied().filter(|r| of(r).0.eq_ignore_ascii_case(author)).collect();
+    let near: Vec<&str> = if mine.is_empty() { &links } else { &mine }.iter().copied().filter(|r| alike(of(r).1)).collect();
+    match (near.as_slice(), mine.as_slice()) {
+        ([one], _) | ([], [one]) => Some((*one).to_string()),
+        _ => None,
+    }
+}
+
 /// A GitHub repository the user pasted a link to.
 pub async fn from_link(net: &Net, link: &str) -> Result<ModInfo> {
     let rest = link.trim().strip_prefix("https://github.com/").context("Paste a link that starts with https://github.com/")?;
@@ -237,6 +269,24 @@ mod tests {
         assert_eq!(best(&["LeonidaPatrolLauncher.exe"]), None);
         assert_eq!(best(&["OpenSix-ASI-Loader-GTAV-0.3.0.zip"]), None);
         assert!(best(&["gtavi-tools.zip"]).is_some());
+    }
+
+    // Real pages.
+    #[test]
+    fn finds_the_mods_own_repository() {
+        let own = |name: &str, author: &str, links: &[&str]| own_repo(name, author, &links.iter().map(|l| format!("see https://github.com/{l}. ")).collect::<String>());
+        assert_eq!(own("x3GPS", "Alexr03", &["Alexr03/x3GPS"]).as_deref(), Some("Alexr03/x3GPS"));
+        assert_eq!(own("No Honor", "noburuboer", &["letilav0/VISE", "noburuboer/gta6-honor-editor", "noburuboer/gta6-no-honor"]).as_deref(), Some("noburuboer/gta6-no-honor"));
+        assert_eq!(own("Fight Club", "KingofKFCJamal", &["KingofKFCJamal/Fight-Club-GTA6"]).as_deref(), Some("KingofKFCJamal/Fight-Club-GTA6"));
+        // Uploaded under a site name, so only the names can tell.
+        assert_eq!(own("Driving Overhaul", "", &["atef1995/gta6-driving-overhaul", "atef1995/gta6-driving-overhaul.git"]).as_deref(), Some("atef1995/gta6-driving-overhaul"));
+        assert_eq!(own("Enhanced Triggers (DualSense)", "", &["0x000NULL/vicehook", "kGierek/enhanced-triggers"]).as_deref(), Some("kGierek/enhanced-triggers"));
+        // What it needs or builds on is not the mod.
+        assert_eq!(own("PSG Jordan Collection", "", &["0x000NULL/vicerpf", "0x000NULL/vicerpf-modloader"]), None);
+        assert_eq!(own("Kerosene skin pack", "", &["ACDevkit/Kerosene"]), None);
+        assert_eq!(own("Radio Wheel", "ann", &["ann/one", "ann/two"]), None);
+        assert_eq!(own("Radio", "", &["a/radio", "b/radio"]), None, "two that fit are a guess");
+        assert_eq!(own("Radio", "", &[]), None);
     }
 
     #[test]

@@ -201,7 +201,7 @@ export function Details({ uid, near, onBack }: { uid: string; near: string[] | n
                     </li>
                   ))}
                 </ul>
-                {byHand && (
+                {byHand && !rel.assets.length && (
                   <div className="row">
                     {rel === rels[0] ? (
                       <p className="soft">{t("This is the newest version.")}</p>

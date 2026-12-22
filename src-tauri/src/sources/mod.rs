@@ -78,6 +78,18 @@ pub struct Listing {
 pub trait Source: Send + Sync {
     fn info(&self) -> SourceInfo;
     fn list<'a>(&'a self, net: &'a Net, fresh: bool) -> BoxFuture<'a, Result<Listing>>;
+    /// The mod's own GitHub repository, as its author names it on the mod's page. For sites whose
+    /// own files are closed to programs: the same mod is often released there, for everyone.
+    fn home<'a>(&'a self, _net: &'a Net, _m: &'a ModInfo) -> BoxFuture<'a, Result<Option<String>>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+pub async fn home(net: &Net, m: &ModInfo) -> Result<Option<String>> {
+    match all().into_iter().find(|s| s.info().id == m.source) {
+        Some(s) => s.home(net, m).await,
+        None => Ok(None),
+    }
 }
 
 pub fn all() -> Vec<Box<dyn Source>> {

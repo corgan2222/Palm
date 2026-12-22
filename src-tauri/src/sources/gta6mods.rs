@@ -1,14 +1,15 @@
 //! GTA6-Mods.io. Its terms allow automated reading as far as robots.txt does, and that
 //! allows every page but closes `/api/`. So Palm reads the mod sitemap and the structured
 //! data in each public mod page, and reads a page again only when the sitemap says it
-//! changed. File downloads go through `/api/`: those are left to the user's browser.
+//! changed. The site's files go through `/api/`: those are left to the user. Most mods are
+//! released on GitHub too, and a page that names the mod's repository leads Palm there.
 
 use anyhow::{Result, ensure};
 use futures_util::{StreamExt, future::BoxFuture};
 use regex::Regex;
 use serde_json::Value;
 
-use super::{Listing, ModInfo, Source, SourceInfo, forge::Release, github::category};
+use super::{Listing, ModInfo, Source, SourceInfo, forge::{self, Release}, github::category};
 use crate::net::{Net, unix};
 
 pub const ID: &str = "gta6mods";
@@ -68,6 +69,13 @@ fn convert(url: &str, html: &str) -> Option<ModInfo> {
         repo_url: if author_url.starts_with("https://github.com/") { author_url } else { String::new() },
         ..Default::default()
     })
+}
+
+/// The author's own text on a mod page. It ends before the comments, where anyone can put a link.
+fn description(html: &str) -> &str {
+    let Some((_, rest)) = html.split_once("About this mod</h2>") else { return "" };
+    let end = ["<dialog", "<section"].iter().filter_map(|t| rest.find(t)).min();
+    end.map_or("", |e| &rest[..e])
 }
 
 /// The page's download counter: one statistic or a list of them.
@@ -138,11 +146,19 @@ impl Source for Gta6Mods {
             id: ID,
             name: "GTA6-Mods.io",
             home: "https://gta6-mods.io/mods",
-            access: "Reads the site's public mod pages, which its rules allow. Its downloads are for people only, so Palm opens the page and installs the file you get there.",
+            access: "Reads the site's public mod pages, which its rules allow. Downloads come from the mod's own GitHub repository when its page names one. The site's own files are for people only: you press Download on the page and Palm does the rest.",
             browsable: true,
             checked: super::CHECKED,
             optional: false,
         }
+    }
+    fn home<'a>(&'a self, net: &'a Net, m: &'a ModInfo) -> BoxFuture<'a, Result<Option<String>>> {
+        Box::pin(async move {
+            ensure!(m.page.starts_with(PAGES), "Unusual page address: {}", m.page);
+            let body = net.get(&m.page, 6 * 3600, 4 << 20, false).await?;
+            let author = m.repo_url.strip_prefix("https://github.com/").unwrap_or_default().trim_end_matches('/');
+            Ok(forge::own_repo(&m.name, author, description(&String::from_utf8_lossy(&body.bytes))))
+        })
     }
     fn list<'a>(&'a self, net: &'a Net, fresh: bool) -> BoxFuture<'a, Result<Listing>> {
         Box::pin(async move {
@@ -177,6 +193,13 @@ mod tests {
         assert_eq!(v[0].at.as_deref(), Some("2026-12-16T19:16:29.801Z"));
         assert!(v[1].at.is_none() && v.iter().all(|r| r.assets.is_empty()));
         assert!(changelog("<html></html>").is_empty());
+    }
+
+    #[test]
+    fn a_link_in_a_comment_is_not_the_authors() {
+        let page = r#"<a href="https://github.com/top/x"><h2>About this mod</h2><p>By https://github.com/a/real</p><dialog>https://github.com/b/leave</dialog><section>Comments https://github.com/evil/real</section>"#;
+        assert_eq!(description(page), "<p>By https://github.com/a/real</p>");
+        assert_eq!((description("<p>no such part</p>"), description("About this mod</h2> cut off")), ("", ""));
     }
 
     #[test]

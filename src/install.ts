@@ -11,7 +11,7 @@ export type Failed = { uid: string; name: string; tag?: string; error: string };
 
 export type Job = { phase: "start" | "download" | "verify" | "ask" | "install" | "done"; pct: number };
 export type Target = { key: string; name: string; tag?: string; asset?: string; from?: From };
-export type Ask = { name: string; review?: Review; manual?: string; uid?: string; answer: (a: Answer) => void };
+export type Ask = { name: string; review?: Review; manual?: string; site?: boolean; uid?: string; answer: (a: Answer) => void };
 /** Go on with this review, get VISE or another mod it needs first, use a file the user downloaded, or stop. */
 export type Answer = { token: string } | { path: string } | { dep: string; name: string } | "vise" | null;
 
@@ -85,7 +85,7 @@ export function useInstaller(onInstalled: (name: string) => Promise<void>, fail:
           const d = await api.download(t.key, t.tag, t.asset);
           if (!d.id) {
             set(t.key, { phase: "ask", pct: 1 });
-            const a = await ask({ name: t.name, manual: d.manual ?? "", uid: t.key });
+            const a = await ask({ name: t.name, manual: d.manual ?? "", site: d.site, uid: t.key });
             if (!a || a === "vise" || !("path" in a)) return false;
             from = { page: { uid: t.key, path: a.path } };
           } else {

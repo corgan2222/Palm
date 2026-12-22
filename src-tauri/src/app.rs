@@ -21,6 +21,7 @@ use crate::{
     detect, downloads::{self, Downloads, Item},
     gamemods,
     fsx,
+    handoff,
     known,
     library::{self, Install, Library, Preview, RecFile, Record},
     net::Net,
@@ -205,7 +206,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn say(data: &Path, text: &str) {
+pub(crate) fn say(data: &Path, text: &str) {
     let path = data.join("palm.log");
     if fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20) {
         let _ = fs::rename(&path, data.join("palm.old.log"));
@@ -329,6 +330,9 @@ impl App {
         runner::game_build(&self.game_dir()?)
     }
     /// A mod from the catalogue, the user's links or the installed list.
+    pub(crate) fn say(&self, text: &str) {
+        say(&self.data, text);
+    }
     pub(crate) fn find(&self, uid: &str) -> Result<ModInfo> {
         // A mod whose updates come from another repository, such as a fork, is fetched from there.
         // ponytail: the first record with this uid wins; per-runner sources if one mod gets two.
@@ -757,6 +761,9 @@ async fn releases(s: Tauri<'_, App>, uid: String, fresh: bool) -> Res<Vec<forge:
 
 pub(crate) async fn releases_now(s: &App, uid: &str, fresh: bool) -> Result<Vec<forge::Release>> {
     let m = s.find(uid)?;
+    if m.repo.is_empty() && let Ok((_, all)) = at_home(s, &m).await {
+        return Ok(all);
+    }
     if m.repo.is_empty() && m.source == gta6mods::ID {
         return gta6mods::versions(&s.net, &m, fresh).await;
     }
@@ -773,6 +780,19 @@ async fn builds(s: &App, m: &ModInfo, fresh: bool) -> Result<Vec<forge::Release>
         forge::prefer_lmb(&mut all);
     }
     Ok(all)
+}
+
+/// The same mod in its author's own repository, for a mod from a site whose files are closed to
+/// programs. Otherwise the reason, for the log.
+async fn at_home(s: &App, m: &ModInfo) -> Result<(ModInfo, Vec<forge::Release>)> {
+    let repo = sources::home(&s.net, m).await?.context("its page names no repository of its own")?;
+    let home = ModInfo { forge: "github".into(), repo_url: format!("https://github.com/{repo}"), repo, ..m.clone() };
+    let all = builds(s, &home, false).await.with_context(|| home.repo.clone())?;
+    let (newest, _) = forge::best(&all).with_context(|| format!("{} has no file Palm can install", home.repo))?;
+    if let Some(v) = &m.version {
+        ensure!(!is_newer(v, &newest.tag), "{} has only {}, the site has {v}", home.repo, newest.tag);
+    }
+    Ok((home, all))
 }
 
 #[tauri::command]
@@ -832,6 +852,8 @@ pub struct Started {
     /// The queued download, or nothing when it has to be done by hand.
     pub(crate) id: Option<String>,
     pub(crate) manual: Option<String>,
+    /// The file is on a site that lets only people download: `site_open` shows its page.
+    pub(crate) site: bool,
 }
 
 /// Queue a mod's download: the named file, or the best one for Vodka when none is named.
@@ -842,25 +864,42 @@ async fn download(s: Tauri<'_, App>, uid: String, tag: Option<String>, asset: Op
 }
 
 /// A tag without a file name picks the best file of that release.
-pub(crate) async fn download_now(s: &App, uid: String, tag: Option<String>, asset: Option<String>) -> Res<Started> {
-    let m = s.find(&uid).map_err(text)?;
+pub(crate) async fn download_now(s: &App, uid: String, mut tag: Option<String>, asset: Option<String>) -> Res<Started> {
+    let mut m = s.find(&uid).map_err(text)?;
     if policy::unlisted(&m) {
         return Err(policy::refused(&m).unwrap_or("Palm does not support this mod.").into());
     }
-    if m.source == gta6modsfr::ID {
+    if m.source == gta6modsfr::ID && m.repo.is_empty() {
         // The list has neither the version nor the description; both are needed from here on.
         let page = gta6modsfr::page(&s.net, &m, false).await.map_err(text)?;
         if let Some(why) = policy::refused(&ModInfo { summary: page.about, ..m.clone() }) {
             return Err(why.into());
         }
         if let Some(listed) = lock(&s.catalogue).iter_mut().find(|o| o.uid == uid) {
-            listed.version = page.version;
+            listed.version.clone_from(&page.version);
         }
+        m.version = page.version;
     }
-    if m.repo.is_empty() {
-        return Ok(Started { id: None, manual: Some("The site lets people download, but not programs.".into()) });
-    }
-    let all = builds(&s, &m, false).await.map_err(text)?;
+    let all = if m.repo.is_empty() {
+        match at_home(s, &m).await {
+            Ok((home, all)) => {
+                s.say(&format!("Download {uid} ({}): from its own repository {}", m.source, home.repo));
+                if policy::unlisted(&home) {
+                    return Err(policy::refused(&home).unwrap_or("Palm does not support this mod.").into());
+                }
+                // The site's name for a version is not always the repository's.
+                tag = tag.and_then(|t| all.iter().find(|r| r.tag == t || !is_newer(&r.tag, &t) && !is_newer(&t, &r.tag))).map(|r| r.tag.clone());
+                m = home;
+                all
+            }
+            Err(why) => {
+                s.say(&format!("Download {uid} ({}): left to the user, {why:#}", m.source));
+                return Ok(Started { id: None, manual: Some("The site lets people download, but not programs.".into()), site: true });
+            }
+        }
+    } else {
+        builds(s, &m, false).await.map_err(text)?
+    };
     let (tag, a) = match (tag, asset) {
         (Some(tag), Some(asset)) => {
             let rel = all.into_iter().find(|r| r.tag == tag).ok_or("That release is gone. Refresh and try again.")?;
@@ -874,7 +913,7 @@ pub(crate) async fn download_now(s: &App, uid: String, tag: Option<String>, asse
                     Some(_) => "Its author only shares it in a form Palm cannot install by itself, such as a setup program.",
                     None => "Its author has not attached a file to download.",
                 };
-                return Ok(Started { id: None, manual: Some(why.into()) });
+                return Ok(Started { id: None, manual: Some(why.into()), site: false });
             }
         },
     };
@@ -885,7 +924,23 @@ pub(crate) async fn download_now(s: &App, uid: String, tag: Option<String>, asse
         return Err("Palm does not support this mod.".into());
     }
     let id = s.downloads.add(&s.settings().download_dir, m, Some(tag), a.name, a.url, a.size, a.sha256).map_err(text)?;
-    Ok(Started { id: Some(id), manual: None })
+    Ok(Started { id: Some(id), manual: None, site: false })
+}
+
+/// Show a mod's own page in a window and take the file the user downloads there.
+#[tauri::command]
+async fn site_open(app: AppHandle, uid: String) -> Res<()> {
+    let s = app.state::<App>();
+    let m = s.find(&uid).map_err(text)?;
+    if policy::unlisted(&m) || ![gta6mods::ID, gta6modsfr::ID].contains(&m.source.as_str()) {
+        return Err("Palm does not support this mod.".into());
+    }
+    handoff::open(&app, &m, s.settings().download_dir).map_err(text)
+}
+
+#[tauri::command]
+async fn site_close(app: AppHandle) {
+    handoff::close(&app);
 }
 #[tauri::command(async)]
 fn list_downloads(s: Tauri<App>) -> Vec<Item> {
@@ -2662,7 +2717,7 @@ fn restart_app(app: AppHandle) -> Res<()> {
 }
 
 #[tauri::command(async)]
-fn open_url(url: String) -> Res<()> {
+pub(crate) fn open_url(url: String) -> Res<()> {
     let u = reqwest::Url::parse(&url).map_err(|_| "Not a web address")?;
     if u.scheme() != "https" {
         return Err("Palm only opens secure web links.".into());
@@ -2836,7 +2891,7 @@ pub fn run() {
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![
             boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
-            download, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
+            download, site_open, site_close, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
             uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, own_matches, link_mod, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, open_protection_history, restart_app, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,

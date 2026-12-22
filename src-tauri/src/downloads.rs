@@ -195,14 +195,23 @@ impl Downloads {
                 Ok(End::Done) => me.edit(&id, true, |i| i.state = State::Done),
                 Ok(End::Stopped(CANCEL)) => me.forget(&id),
                 Ok(End::Stopped(_)) => me.edit(&id, true, |i| i.state = State::Paused),
-                Err(e) => me.edit(&id, true, |i| {
-                    i.state = State::Failed;
-                    i.error = Some(crate::fsx::explain(&e));
-                }),
+                Err(e) => {
+                    let why = crate::fsx::explain(&e);
+                    if let Ok(i) = me.get(&id) {
+                        me.say(&i, &format!("failed: {why}"));
+                    }
+                    me.edit(&id, true, |i| {
+                        i.state = State::Failed;
+                        i.error = Some(why);
+                    });
+                }
             }
         });
     }
 
+    fn say(&self, i: &Item, what: &str) {
+        crate::app::say(self.file.parent().unwrap_or(&self.file), &format!("Download {} ({}) {}: {what}", i.info.uid, i.info.source, i.file));
+    }
     fn signal(&self, id: &str, what: u8) -> bool {
         let signals = self.signals.lock().unwrap();
         signals.get(id).inspect(|s| s.store(what, Ordering::SeqCst)).is_some()
@@ -254,6 +263,9 @@ impl Downloads {
             r = req.send() => r.map_err(|e| Lost(friendly(&host, &e).to_string()))?,
             () = stopped(signal) => return Ok(End::Stopped(signal.load(Ordering::SeqCst))),
         };
+        // Hosts only: the full address can carry a token.
+        let via = resp.url().host_str().filter(|h| *h != host).map(|h| format!(" -> {h}")).unwrap_or_default();
+        self.say(&item, &format!("direct from {host}{via}, HTTP {}", resp.status().as_u16()));
         if self.net.limited(&resp) {
             bail!("{host} is limiting downloads right now. Try again later.");
         }
@@ -349,7 +361,7 @@ fn part(path: &Path) -> PathBuf {
 }
 
 /// `name.zip`, or `name (2).zip` when that is taken on disk or in the queue.
-fn free_name(dir: &Path, file: &str, items: &[Item]) -> PathBuf {
+pub fn free_name(dir: &Path, file: &str, items: &[Item]) -> PathBuf {
     let (stem, ext) = file.rsplit_once('.').map_or((file, String::new()), |(s, e)| (s, format!(".{e}")));
     (1..)
         .map(|n| dir.join(if n == 1 { file.to_string() } else { format!("{stem} ({n}){ext}") }))

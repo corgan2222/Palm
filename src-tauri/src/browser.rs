@@ -16,6 +16,11 @@ pub struct Found {
     pub sure: bool,
 }
 
+/// A file type Palm can install from.
+pub fn is_mod_file(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, ext)| ["zip", "rar", "7z", "asi", "dll", "luau", "rpf"].iter().any(|x| ext.eq_ignore_ascii_case(x)))
+}
+
 fn plain(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase()
 }
@@ -47,10 +52,9 @@ pub fn arrived(dir: &Path, since: u64, m: &ModInfo) -> Vec<Found> {
         let Ok(meta) = e.metadata() else { continue };
         // Creation time: a zip can carry its author's old date as the modified time.
         let at = meta.created().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
-        let Some((stem, ext)) = name.rsplit_once('.') else { continue };
-        let known = ["zip", "rar", "7z", "asi", "dll", "luau", "rpf"].iter().any(|x| ext.eq_ignore_ascii_case(x));
+        let Some((stem, _)) = name.rsplit_once('.') else { continue };
         // Firefox keeps an empty file in place until `<name>.part` is done.
-        if !meta.is_file() || !known || at < since || meta.len() == 0 || dir.join(format!("{name}.part")).exists() {
+        if !meta.is_file() || !is_mod_file(&name) || at < since || meta.len() == 0 || dir.join(format!("{name}.part")).exists() {
             continue;
         }
         let zone = fs::read(format!("{}:Zone.Identifier", e.path().display())).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();

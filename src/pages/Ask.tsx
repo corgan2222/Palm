@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Ban, Download, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
-import { api, pickMod, size, VICEHOOK, type NewFile, type Place, type Review } from "../api";
+import { listen } from "@tauri-apps/api/event";
+import { api, pickMod, size, VICEHOOK, type NewFile, type Place, type Review, type SiteNews } from "../api";
 import type { Ask } from "../install";
 import { Button, Findings, Modal, useStore } from "../ui";
 import { t, tn, tr } from "../i18n";
@@ -19,6 +20,9 @@ function ByHand({ ask }: { ask: Ask }) {
   const mod = s.catalogue?.mods.find((m) => m.uid === ask.uid);
   const close = () => ask.answer(null);
   const [opened, setOpened] = useState(false);
+  // What the window on the mod's page is doing. It opens by itself, so one press on the site's Download is all that is left.
+  const [page, setPage] = useState<SiteNews["state"] | "open" | "broken" | null>(ask.site ? "open" : null);
+  const [tries, setTries] = useState(0);
   const [maybe, setMaybe] = useState<NewFile[]>([]);
   const answer = useRef(ask.answer);
   // Once its page is open, look for the download until it arrives.
@@ -44,6 +48,56 @@ function ByHand({ ask }: { ask: Ask }) {
       clearTimeout(timer);
     };
   }, [opened, ask.uid]);
+  useEffect(() => {
+    if (!ask.site || !ask.uid) return;
+    let stop = false;
+    setPage("open");
+    const off = listen<SiteNews>("site", ({ payload: n }) => {
+      if (stop || n.uid !== ask.uid) return;
+      if (n.state === "done" && n.path) answer.current({ path: n.path });
+      else setPage((was) => (n.state === "closed" && was === "broken" ? was : n.state));
+    });
+    void off.then(() => !stop && api.siteOpen(ask.uid!).catch(() => !stop && setPage("broken")));
+    return () => {
+      stop = true;
+      void off.then((f) => f());
+      void api.siteClose();
+    };
+  }, [ask.site, ask.uid, tries]);
+  if (page && page !== "broken" && !opened)
+    return (
+      <Modal
+        title={t("Press Download on the page")}
+        onClose={close}
+        foot={
+          <>
+            <Button onClick={close}>{t("Cancel")}</Button>
+            {mod?.page && page !== "started" && (
+              <Button icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(mod.page)).then(() => (setOpened(true), api.siteClose()))}>
+                {t("Use my browser")}
+              </Button>
+            )}
+            {page === "closed" && (
+              <Button kind="main" onClick={() => setTries(tries + 1)}>
+                {t("Open the page again")}
+              </Button>
+            )}
+          </>
+        }
+      >
+        {page === "started" ? (
+          <p className="waiting" role="status">
+            <Loader2 size={17} className="spin" /> {t("Downloading {name}. Palm installs it when it is done.", { name: ask.name })}
+          </p>
+        ) : (
+          <>
+            <p>{t("{name} is on a site that lets people download, but not programs. Press Download in the window Palm opened. Palm does the rest.", { name: ask.name })}</p>
+            {page === "failed" && <p className="bad-text">{t("The download did not finish. Press Download again.")}</p>}
+            {page === "refused" && <p className="bad-text">{t("That was not a mod file Palm can install, so Palm did not save it.")}</p>}
+          </>
+        )}
+      </Modal>
+    );
   return (
     <Modal
       title={t("This one needs you")}

@@ -94,7 +94,7 @@ Each point shows how Palm knows: checked on your PC, stated by the author, repor
 | [PortWatch](https://portwatch-vi.xyz/mods/) | Its public catalogue file, read at most every 2 hours. Files come from each mod's own GitHub, Codeberg, CodeFloe or GitLab releases. |
 | GitHub | Repositories tagged as GTA VI mods, read at most every 6 hours. Not reviewed by anyone, and labelled so. |
 | Your own links | Any public GitHub repository with releases |
-| [GTA6-Mods.io](https://gta6-mods.io/mods) | Its public mod pages, which its robots.txt and terms allow. Downloads there are for people only, so Palm opens the mod's page and then installs the file you downloaded. |
+| [GTA6-Mods.io](https://gta6-mods.io/mods) | Its public mod pages, which its robots.txt and terms allow. Downloads come from the mod's own GitHub repository when its page names one. The site's own files are for people only: Palm opens the page in a window, you press Download there, and Palm installs the file. |
 | [GTA6-Mods.fr](https://gta6-mods.fr/en/) | Off until you turn it on in Settings > Sources. Its public mod list, read at most every 6 hours, which its robots.txt allows. A mod that another source lists too is shown from there. Downloads work as for GTA6-Mods.io. |
 
 A listing appears in Discover only after Palm has established two things: that it is for GTA VI, and that it has a file Palm can install. Proof is the listing naming GTA VI, the project's README naming it, or a tester running it in GTA VI. Sites and mods for older GTA games are not accepted.
@@ -172,6 +172,7 @@ src-tauri/src/
   sets.rs        mod sets, all mods off and back on
   saves.rs       copies of the game saves, crash reports
   browser.rs     recognises mod files in the Downloads folder
+  handoff.rs     a window on a mod's page, for sites where only people may download
 src/             interface; pages/ has one file per page,
                  install.ts runs a one-click install, sound.ts makes the sounds
 ```

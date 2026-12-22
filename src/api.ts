@@ -143,6 +143,7 @@ export type SaveCopy = { id: string; runner: string | null; at: string; why: str
 export type ModSets = { sets: { name: string; active: boolean }[]; paused: boolean };
 export type Suspect = { id: string | null; name: string; on: boolean };
 export type Crash = { at: number; named: Suspect[]; newest: Suspect | null };
+export type SiteNews = { uid: string; state: "started" | "done" | "failed" | "refused" | "closed"; path: string | null };
 export type NewFile = { path: string; name: string; size: number; sure: boolean };
 export type SourceInfo = { id: string; name: string; home: string; access: string; browsable: boolean; checked: string; optional: boolean };
 /** The runner is somewhere else now and its mods are still tracked in the old folder. `gone`: no runner is left there. */
@@ -327,7 +328,10 @@ export const api = {
   verifyListings: () => invoke<boolean>("verify_listings"),
   /** Without a file name, the app picks the best one for Vodka. */
   download: (uid: string, tag?: string, asset?: string) =>
-    invoke<{ id: string | null; manual: string | null }>("download", { uid, tag, asset }),
+    invoke<{ id: string | null; manual: string | null; site: boolean }>("download", { uid, tag, asset }),
+  /** Show the mod's own page in a window; the file the user downloads there arrives as a "site" event. */
+  siteOpen: (uid: string) => invoke<void>("site_open", { uid }),
+  siteClose: () => invoke<void>("site_close"),
   downloads: () => invoke<Item[]>("list_downloads"),
   downloadAction: (id: string, action: "start" | "pause" | "cancel" | "clear" | "clear-files") =>
     invoke<void>("download_action", { id, action }),

@@ -1,7 +1,8 @@
 //! gta6-mods.fr. Its robots.txt allows every page, and its terms set no rule for automated
 //! reading. The site's public WordPress data lists all mods in a few small answers. A mod's
 //! own page weighs over a megabyte, so Palm reads one only when the user opens or installs
-//! that mod. Nothing says programs may download, so files are left to the user's browser.
+//! that mod. Nothing says programs may download, so the site's files are left to the user;
+//! a mod whose description names its GitHub repository is downloaded from there.
 
 use std::sync::LazyLock;
 
@@ -11,7 +12,7 @@ use regex::Regex;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{Listing, ModInfo, Source, SourceInfo, forge::Release};
+use super::{Listing, ModInfo, Source, SourceInfo, forge::{self, Release}};
 use crate::net::Net;
 
 pub const ID: &str = "gta6modsfr";
@@ -171,7 +172,7 @@ pub async fn versions(net: &Net, m: &ModInfo, fresh: bool) -> Result<Vec<Release
 
 /// A name as letters only, whole and up to its first dash, bar, colon or bracket. "GTA VI" and
 /// "mod" are left out: some sites add them.
-fn keys(name: &str) -> (String, String) {
+pub(super) fn keys(name: &str) -> (String, String) {
     let plain = |s: &str| FILLER.replace_all(s, "").chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
     let head = name.split(['–', '—', '|', ':', '(', '[']).next().unwrap_or_default();
     (plain(name), plain(head.split(" - ").next().unwrap_or_default()))
@@ -201,11 +202,15 @@ impl Source for Gta6ModsFr {
             id: ID,
             name: "GTA6-Mods.fr",
             home: "https://gta6-mods.fr/en/",
-            access: "Off until you turn it on. Reads the site's public mod list. Many texts are in French. Mods that another source has too are shown from there. Palm opens the page for downloads and installs the file you get there.",
+            access: "Off until you turn it on. Reads the site's public mod list. Many texts are in French. Mods that another source has too are shown from there. Downloads come from the mod's own GitHub repository when its page names one. Otherwise you press Download on the page and Palm does the rest.",
             browsable: true,
             checked: "2026-12-19T12:00:00Z",
             optional: true,
         }
+    }
+    fn home<'a>(&'a self, net: &'a Net, m: &'a ModInfo) -> BoxFuture<'a, Result<Option<String>>> {
+        // The site has its own user names, so the author's name says nothing about GitHub.
+        Box::pin(async move { Ok(forge::own_repo(&m.name, "", &page(net, m, false).await?.about)) })
     }
     fn list<'a>(&'a self, net: &'a Net, fresh: bool) -> BoxFuture<'a, Result<Listing>> {
         Box::pin(async move {
