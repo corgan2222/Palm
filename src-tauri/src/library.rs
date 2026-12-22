@@ -144,6 +144,10 @@ impl Record {
             _ => State::Off,
         }
     }
+    /// Files it uses that another mod brought.
+    pub fn shared(&self) -> impl Iterator<Item = PathBuf> {
+        self.needs.iter().filter_map(|n| n.strip_prefix("file:")).map(|p| self.runner_dir.join(p))
+    }
     pub fn owns(&self, path: &Path) -> bool {
         let k = key(path);
         self.files.iter().any(|f| key(&f.path) == k || f.parked().iter().any(|p| key(p) == k))
@@ -195,10 +199,11 @@ pub fn option_files(rec: &Record) -> Vec<PathBuf> {
         // A mod's settings file carries the mod's name, so any folder beside it may hold it.
         let Some(parent) = f.path.parent() else { continue };
         let mut dirs = vec![parent.to_path_buf()];
-        dirs.extend(fs::read_dir(parent).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).take(200));
+        dirs.extend(fs::read_dir(parent).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).take(200));
         for e in dirs.into_iter().filter_map(|d| fs::read_dir(d).ok()).flatten().flatten() {
             let p = e.path();
-            if p.is_file() && opts(&p) && stem(&p) == stem(&f.path) && !out.iter().any(|o| name(o) == name(&p)) {
+            // The name first: asking the disk about every file here, for every mod, takes minutes with many mods.
+            if stem(&p) == stem(&f.path) && opts(&p) && p.is_file() && !out.iter().any(|o| name(o) == name(&p)) {
                 out.push(p);
             }
         }
@@ -223,6 +228,17 @@ pub fn data_option_files(rec: &Record, roots: &[PathBuf]) -> Vec<PathBuf> {
         }
     }
     out.sort();
+    out
+}
+
+/// Both of the above.
+pub fn all_option_files(rec: &Record, roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = option_files(rec);
+    for p in data_option_files(rec, roots) {
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
     out
 }
 
@@ -260,6 +276,7 @@ pub fn share_hook(plan: &mut Plan, stage: &Path, r: &Runner, records: &[Record],
     if plan.framework.is_some() {
         return Ok(());
     }
+    share_same(plan, stage, r, records, uid)?;
     let at = plan.files.iter().position(|f| f.root == Root::Native && f.rel.eq_ignore_ascii_case("vicehook.dll"));
     let Some(i) = at else { return Ok(()) };
     let target = fsx::join_checked(&r.native_dir, &plan.files[i].rel)?;
@@ -273,10 +290,47 @@ pub fn share_hook(plan: &mut Plan, stage: &Path, r: &Runner, records: &[Record],
     Ok(())
 }
 
-/// The mod that takes over a shared ViceHook when the one that brought it goes.
-fn heir(rec: &Record, others: &[Record]) -> Option<usize> {
-    let shares = |o: &Record| o.runner_dir == rec.runner_dir && o.needs.iter().any(|n| n == "vicehook");
-    if rec.framework.is_some() { None } else { others.iter().position(shares) }
+/// Data files another mod already put there, byte for byte the same, are shared instead of fought over.
+/// Loadable files are not: switching one mod off would switch the other off too. A mod whose files are
+/// all there already is a second copy of that mod, which stays a conflict.
+fn share_same(plan: &mut Plan, stage: &Path, r: &Runner, records: &[Record], uid: &str) -> Result<()> {
+    let mut same = vec![];
+    for (i, f) in plan.files.iter().enumerate().filter(|(_, f)| f.root != Root::Game && f.slot.is_none() && !is_hook(Path::new(&f.rel))) {
+        let to = fsx::join_checked(if f.root == Root::Native { &r.native_dir } else { &r.dir }, &f.rel)?;
+        let owner = records.iter().find(|o| runner::same_path(&o.runner_dir, &r.dir) && o.owns(&to));
+        if owner.is_some_and(|o| o.info.uid != uid) && to.is_file() && fsx::sha256_file(&stage.join(&f.src))? == fsx::sha256_file(&to)? {
+            same.push((i, to));
+        }
+    }
+    if same.len() < plan.files.len() {
+        for (i, to) in same.into_iter().rev() {
+            plan.files.remove(i);
+            // Relative to the runner, so it still fits after the runner moves.
+            plan.shared.push(to.strip_prefix(&r.dir).unwrap_or(&to).to_string_lossy().into_owned());
+        }
+    }
+    Ok(())
+}
+
+/// Settings lying where a mod's own would go are the user's, from when the mod was put there by hand.
+/// They stay as they are, like settings on an update.
+pub fn keep_own_settings(plan: &mut Plan, targets: &[PathBuf], records: &[Record]) {
+    if plan.framework.is_some() {
+        return;
+    }
+    let option = |p: &Path| p.extension().is_some_and(|e| ["ini", "toml", "cfg", "conf"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+    for (f, to) in plan.files.iter_mut().zip(targets) {
+        f.keep_existing |= f.root != Root::Game && option(to) && to.is_file() && !records.iter().any(|o| o.owns(to));
+    }
+}
+
+/// The mod that takes over a shared file when the one that brought it goes.
+fn heir(rec: &Record, path: &Path, others: &[Record]) -> Option<usize> {
+    if rec.framework.is_some() {
+        return None;
+    }
+    let shares = |o: &Record| if is_hook(path) { o.needs.iter().any(|n| n == "vicehook") } else { o.shared().any(|p| key(&p) == key(path)) };
+    others.iter().position(|o| runner::same_path(&o.runner_dir, &rec.runner_dir) && shares(o))
 }
 
 pub struct Install<'a> {
@@ -347,6 +401,7 @@ impl Library {
                 bail!("{} belongs to {}. Uninstall that first.", p.display(), o.info.name);
             }
         }
+        let was_off = old.as_ref().is_some_and(|o| o.state() == State::Off);
         let prev: HashMap<String, &RecFile> =
             old.iter().flat_map(|o| &o.files).map(|f| (key(&f.path), f)).collect();
         let (mut changes, mut files, mut dirs) = (Vec::new(), Vec::new(), Vec::new());
@@ -379,6 +434,8 @@ impl Library {
             // Updating a mod that is switched off leaves it off.
             let to = match &here {
                 Some((at, false)) => at.clone(),
+                // Also when the new version's file has another name.
+                None if was_off && !path.exists() => f.slot.map_or(Ok(path.clone()), |s| runner::toggled_path(path, s, false))?,
                 _ => path.clone(),
             };
             for d in to.ancestors().skip(1).take_while(|d| !d.exists()) {
@@ -391,7 +448,10 @@ impl Library {
         }
         // Files the new version no longer ships.
         for b in prev.values().filter(|b| !seen.contains(&key(&b.path))) {
-            if is_hook(&b.path) && old.as_ref().is_some_and(|o| heir(o, &records).is_some()) {
+            if let Some(h) = old.as_ref().and_then(|o| heir(o, &b.path, &records)) {
+                if !records[h].owns(&b.path) {
+                    records[h].files.push((*b).clone());
+                }
                 continue;
             }
             if let Some((at, _)) = b.locate()
@@ -455,8 +515,7 @@ impl Library {
         let rec = records.iter().find(|r| r.id == id).context("This mod is no longer installed")?;
         let mut p = Preview::default();
         let others: Vec<Record> = records.iter().filter(|o| o.id != id).cloned().collect();
-        let passed_on = heir(rec, &others).is_some();
-        for f in rec.files.iter().filter(|f| !(passed_on && is_hook(&f.path))) {
+        for f in rec.files.iter().filter(|f| heir(rec, &f.path, &others).is_none()) {
             match f.locate() {
                 None => p.missing.push(f.path.clone()),
                 Some((at, _)) if f.game && (f.original().is_none() || fsx::sha256_file(&at)? != f.sha256) => p.kept.push(at),
@@ -485,9 +544,8 @@ impl Library {
         let i = records.iter().position(|r| r.id == id).context("This mod is no longer installed")?;
         let rec = records.remove(i);
         let (mut changes, mut kept) = (Vec::new(), Vec::new());
-        let heir = heir(&rec, &records);
         for f in &rec.files {
-            if let Some(h) = heir.filter(|_| is_hook(&f.path)) {
+            if let Some(h) = heir(&rec, &f.path, &records) {
                 records[h].files.push(f.clone());
                 continue;
             }
@@ -803,6 +861,7 @@ pub fn need_names(plan: &Plan) -> Vec<String> {
         .map(|(_, n)| n.to_string())
         .chain(plan.needs.other_mods.iter().map(|m| format!("mod:{m}")))
         .chain(plan.programs.iter().map(|p| format!("program:{p}")))
+        .chain(plan.shared.iter().map(|p| format!("file:{p}")))
         .collect()
 }
 
@@ -1056,6 +1115,56 @@ mod tests {
         assert_eq!(f.read("mods/ViceHook.dll"), "MZ hook");
         f.lib.uninstall(&b.id, false, &|_, _, _| {}).unwrap();
         assert_eq!(f.snapshot(), before);
+    }
+
+    #[test]
+    fn the_same_data_file_in_two_mods_is_shared_and_a_different_one_is_a_conflict() {
+        let mut f = Fx::new();
+        let before = f.snapshot();
+        let a = f.install("a", &[("mods/A.asi", "MZ"), ("mods/lib/font.ttf", "font")]).unwrap();
+        let b = f.install("b", &[("mods/B.asi", "MZ"), ("mods/lib/font.ttf", "font")]).unwrap();
+        assert_eq!((b.files.len(), b.shared().count()), (1, 1));
+        assert!(f.install("c", &[("mods/C.asi", "MZ"), ("mods/lib/font.ttf", "other")]).unwrap_err().to_string().contains("belongs to a"));
+        assert!(f.install("d", &[("mods/A.asi", "MZ")]).is_err(), "the same mod again is still a conflict");
+        // An update of the first mod without the file leaves it to the second.
+        f.install("a", &[("mods/A.asi", "MZ 2")]).unwrap();
+        assert_eq!(f.read("mods/lib/font.ttf"), "font");
+        f.install("a", &[("mods/A.asi", "MZ 3"), ("mods/lib/font.ttf", "font")]).unwrap();
+        f.lib.uninstall(&b.id, false, &|_, _, _| {}).unwrap();
+        assert_eq!(f.read("mods/lib/font.ttf"), "font");
+        f.lib.uninstall(&a.id, false, &|_, _, _| {}).unwrap();
+        assert_eq!(f.snapshot(), before);
+    }
+
+    #[test]
+    fn an_update_under_another_name_replaces_the_old_file_and_stays_off() {
+        let mut f = Fx::new();
+        fs::write(f.p("mods/radio.asi"), "MZ by hand").unwrap();
+        f.install("radio", &[("mods/radio (2).asi", "MZ 1")]).unwrap();
+        f.install("radio", &[("mods/radio.asi", "MZ 2")]).unwrap();
+        assert!(!f.p("mods/radio (2).asi").exists() && f.read("mods/radio.asi") == "MZ 2");
+
+        let b = f.install("b", &[("mods/b (2).asi", "MZ 1")]).unwrap();
+        f.lib.set_enabled(&b.id, false).unwrap();
+        let b = f.install("b", &[("mods/b.asi", "MZ 2")]).unwrap();
+        assert_eq!(b.state(), State::Off);
+        assert!(!f.p("mods/b.asi").exists() && f.p("mods/b.asi.disabled").exists() && !f.p("mods/b (2).asi.disabled").exists());
+    }
+
+    #[test]
+    fn settings_from_a_hand_installed_copy_stay() {
+        let f = Fx::new();
+        let r = f.runner();
+        fs::write(f.p("mods/a.ini"), "mine").unwrap();
+        let stage = f.t.path().join("s");
+        fs::create_dir_all(stage.join("mods")).unwrap();
+        fs::write(stage.join("mods/a.asi"), "MZ").unwrap();
+        fs::write(stage.join("mods/a.ini"), "theirs").unwrap();
+        let mut plan = plan::build(&stage, &r, None, Place::Auto).unwrap();
+        let to = targets(&r, &plan, None).unwrap();
+        keep_own_settings(&mut plan, &to, &[]);
+        let kept: Vec<_> = plan.files.iter().filter(|f| f.keep_existing).map(|f| f.rel.as_str()).collect();
+        assert!(kept.len() == 1 && kept[0].ends_with("a.ini"), "{kept:?}");
     }
 
     #[test]

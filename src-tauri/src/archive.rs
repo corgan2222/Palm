@@ -93,6 +93,14 @@ fn pump(from: &mut dyn Read, to: &Path, budget: &mut Budget) -> Result<()> {
     }
 }
 
+/// The name before a browser, or Palm's own download list, numbered it: `radio (2).asi` is `radio.asi`.
+/// Installed under the numbered name, it would load beside the copy that is already there.
+pub fn real_name(name: &str) -> String {
+    let (stem, ext) = name.rsplit_once('.').map_or((name, ""), |(s, _)| (s, &name[s.len()..]));
+    let cut = stem.strip_suffix(')').and_then(|s| s.rsplit_once(" (")).filter(|(s, n)| !s.trim().is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    cut.map_or_else(|| name.into(), |(s, _)| format!("{s}{ext}"))
+}
+
 /// Extract into `dest`, which must be new or empty.
 pub fn extract(path: &Path, dest: &Path) -> Result<Kind> {
     let kind = detect(path)?;
@@ -105,7 +113,7 @@ pub fn extract(path: &Path, dest: &Path) -> Result<Kind> {
         Kind::Rar => rar(path, dest, &mut budget)?,
         Kind::Loose => {
             let name = path.file_name().and_then(|n| n.to_str()).context("Unreadable file name")?;
-            fs::copy(path, fsx::join_checked(dest, name)?)?;
+            fs::copy(path, fsx::join_checked(dest, &real_name(name))?)?;
         }
     }
     Ok(kind)
@@ -197,6 +205,18 @@ pub mod tests {
         let (a, d) = (t.path().join("a.bin"), t.path().join("out"));
         make_zip(&a, files);
         (t, a, d)
+    }
+
+    #[test]
+    fn a_numbered_download_installs_under_its_real_name() {
+        for (is, was) in [("radio (2).asi", "radio.asi"), ("VI-Presence (12).dll", "VI-Presence.dll"), ("a (x).asi", "a (x).asi"), ("a ().asi", "a ().asi"), ("(2).asi", "(2).asi"), (" (2).asi", " (2).asi"), ("mod.asi", "mod.asi"), ("mod (1)", "mod")] {
+            assert_eq!(real_name(is), was);
+        }
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("radio (2).asi");
+        fs::write(&file, "MZ").unwrap();
+        extract(&file, &t.path().join("s")).unwrap();
+        assert!(t.path().join("s/radio.asi").is_file());
     }
 
     #[test]

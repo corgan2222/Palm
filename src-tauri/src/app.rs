@@ -369,18 +369,12 @@ impl App {
     }
     /// A mod's settings files: beside its own files, and in the runner's data folder under the mod's name.
     pub(crate) fn options_of(&self, rec: &Record) -> Vec<PathBuf> {
-        let mut out = library::option_files(rec);
         // The data folder is the one the game's title folder lies in.
         let roots: Vec<PathBuf> = match self.runner() {
             Ok(Some(r)) if runner::same_path(&r.dir, &rec.runner_dir) => self.titles(&r).iter().filter_map(|t| t.parent().map(Path::to_path_buf)).collect(),
             _ => vec![],
         };
-        for p in library::data_option_files(rec, &roots) {
-            if !out.contains(&p) {
-                out.push(p);
-            }
-        }
-        out
+        library::all_option_files(rec, &roots)
     }
     fn titles(&self, r: &Runner) -> Vec<PathBuf> {
         saves::folders(r, launcher().as_ref(), &local())
@@ -429,6 +423,7 @@ impl App {
             plan::game_archives(&mut plan, &s.dir, game.as_deref(), s.variant.as_deref(), s.replace_game)?;
             library::share_hook(&mut plan, &s.dir, &r, env.records, &s.info.uid)?;
             let targets = library::targets(&r, &plan, game.as_deref())?;
+            library::keep_own_settings(&mut plan, &targets, env.records);
             let report = compat::full(
                 &compat::Candidate { info: &s.info, plan: &plan, stage: &s.dir, targets: &targets, integrity: s.integrity },
                 env,
@@ -951,7 +946,7 @@ impl App {
                 (path, info, version, Integrity::Local, None)
             }
             From::File(path) => {
-                let name = path.file_name().and_then(|n| n.to_str()).context("Unreadable file name")?;
+                let name: &str = &archive::real_name(path.file_name().and_then(|n| n.to_str()).context("Unreadable file name")?);
                 let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
                 let version = plan::first_version(stem);
                 // The same mod in a newer file should count as an update, so leave the version out.
@@ -1085,8 +1080,9 @@ impl App {
         let (what, was, report) = (review.info.clone(), review.version.clone(), review.report.clone());
         let got = (|| {
         ensure!(!r.running, "{} is running. Close the game first.", r.name);
-        // A missing mod it needs may have been added by hand under another name, so the user may go on.
-        if let Some(b) = review.report.findings.iter().find(|f| f.level == Level::Block && !(accepted && f.fix.as_deref() == Some("mods"))) {
+        // Something missing harms nothing: it may be there under another name, or come later. The user may go on.
+        let missing = |f: &compat::Finding| !f.security && matches!(f.fix.as_deref(), Some("mods" | "vise" | "vicehook"));
+        if let Some(b) = review.report.findings.iter().find(|f| f.level == Level::Block && !(accepted && missing(f))) {
             bail!("{}. {}", b.title, b.detail);
         }
         ensure!(
@@ -1147,6 +1143,10 @@ impl App {
 pub struct InstalledMod {
     pub(crate) record: Record,
     pub(crate) state: library::State,
+    /// The runner loads it: switched on, in a folder the runner reads, with its loader on.
+    active: bool,
+    /// Why a mod that is switched on is not loaded.
+    idle: Option<String>,
     pub(crate) health: Report,
     vodka: VodkaWord,
     /// Its settings files, so every row can offer them without asking first.
@@ -1179,7 +1179,9 @@ pub(crate) fn installed_now(s: &App) -> Result<Vec<InstalledMod>> {
                 if let Some(m) = now.iter().find(|m| m.uid == r.info.uid) {
                     r.info = m.clone();
                 }
-                InstalledMod { state: r.state(), health: compat::health(&r, env), vodka: compat::vodka_word(&r.info), options: s.options_of(&r), record: r }
+                let (state, health) = (r.state(), compat::health(&r, env));
+                let idle = if state == library::State::Off { None } else { compat::not_loaded(&r, &health, env) };
+                InstalledMod { state, active: state != library::State::Off && idle.is_none(), idle, health, vodka: compat::vodka_word(&r.info), options: library::all_option_files(&r, &env.data_roots), record: r }
             })
             .collect())
     };

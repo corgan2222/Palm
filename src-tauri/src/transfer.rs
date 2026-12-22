@@ -87,6 +87,14 @@ pub fn piece(rec: &Record, from: &Runner) -> Piece {
             p.from.push(at);
         }
     }
+    // Files it shares with another mod, which may not be in the other runner.
+    for at in rec.shared().filter(|p| p.is_file()) {
+        if let Some((root, rel)) = place(&at, from).filter(|(_, r)| !never(r)) {
+            let size = std::fs::metadata(&at).map(|m| m.len()).unwrap_or(0);
+            p.plan.files.push(PlannedFile { src: p.from.len().to_string(), root, rel, size, slot: None, keep_existing: false });
+            p.from.push(at);
+        }
+    }
     // Programs the mod's own setup put in its folder. Palm never copies or runs programs.
     for f in rec.files.iter().filter(|f| f.slot.is_some()) {
         let own = f.path.parent().map(|d| d.join(f.path.file_stem().unwrap_or_default()));
@@ -173,11 +181,14 @@ pub fn preview(records: &[Record], all: &[Record], from: &Runner, to: &Runner) -
             };
             for ((f, target), src) in p.plan.files.iter().zip(&targets).zip(&p.from) {
                 let shown = target.display().to_string();
-                if let Some(o) = all.iter().find(|o| o.info.uid != rec.info.uid && o.owns(target)) {
+                let same = matches!((fsx::sha256_file(target), fsx::sha256_file(src)), (Ok(a), Ok(b)) if a == b);
+                if same && f.slot.is_none() {
+                    it.same += 1; // another mod's identical data file is shared
+                } else if let Some(o) = all.iter().find(|o| o.info.uid != rec.info.uid && o.owns(target)) {
                     it.blocked = Some(format!("{shown} belongs to {} there. Uninstall that first.", o.info.name));
                 } else if !target.exists() {
                     it.add += 1;
-                } else if matches!((fsx::sha256_file(target), fsx::sha256_file(src)), (Ok(a), Ok(b)) if a == b) {
+                } else if same {
                     it.same += 1;
                 } else if f.keep_existing {
                     it.keep.push(shown);

@@ -11,7 +11,7 @@ import logo from "./logo.svg";
 import { Home } from "./pages/Home";
 import { Discover } from "./pages/Discover";
 import { Details } from "./pages/Details";
-import { InstalledPage } from "./pages/Installed";
+import { Library } from "./pages/Library";
 import { Downloads } from "./pages/Downloads";
 import { SettingsPage } from "./pages/Settings";
 import { Setup } from "./pages/Setup";
@@ -525,7 +525,7 @@ export function App() {
             ) : page === "discover" ? (
               <Discover />
             ) : page === "installed" ? (
-              <InstalledPage />
+              <Library />
             ) : page === "downloads" ? (
               <Downloads />
             ) : page === "runners" ? (

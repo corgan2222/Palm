@@ -280,7 +280,9 @@ export function Findings({ list }: { list: Finding[] }) {
                   <em>{t("What to do:")}</em> {tr(f.advice)}
                 </p>
               )}
-              <small>{t(BASIS[f.basis])}</small>
+              <small>
+                {f.security ? t("Security") : t("Compatibility")} · {t(BASIS[f.basis])}
+              </small>
             </div>
           </li>
         );
@@ -290,7 +292,7 @@ export function Findings({ list }: { list: Finding[] }) {
 }
 
 /** The browser's own modal dialog: it keeps focus inside and closes on Escape. */
-export function Modal({ title, onClose, locked, wide, glass, children, foot }: { title: string; onClose: () => void; locked?: boolean; wide?: boolean; glass?: boolean; children: ReactNode; foot?: ReactNode }) {
+export function Modal({ title, onClose, locked, wide, glass, side, children, foot }: { title: string; onClose: () => void; locked?: boolean; wide?: boolean; glass?: boolean; /** A panel along the right edge. */ side?: boolean; children: ReactNode; foot?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current!;
@@ -310,7 +312,7 @@ export function Modal({ title, onClose, locked, wide, glass, children, foot }: {
     <dialog
       ref={ref}
       tabIndex={-1}
-      className={[wide && "wide", glass && "glass"].filter(Boolean).join(" ")}
+      className={[wide && "wide", glass && "glass", side && "side"].filter(Boolean).join(" ")}
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault();

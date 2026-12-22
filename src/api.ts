@@ -41,6 +41,8 @@ export type Finding = {
   mods: string[];
   basis: "checked" | "testers" | "author" | "none";
   fix: string | null;
+  /** About safety, not about whether the mod works. */
+  security?: boolean;
 };
 export type Verdict = "green" | "yellow" | "red";
 export type Report = { verdict: Verdict; findings: Finding[] };
@@ -275,7 +277,7 @@ export type Spot = {
   files: string[];
   fix: { action: "park"; path: string } | { action: "move"; path: string; to: string } | { action: "get"; uid: string; name: string };
 };
-export type Installed = { record: Rec; state: "on" | "off" | "partly" | "fixed" | "damaged"; health: Report; vodka: Word; options: string[] };
+export type Installed = { record: Rec; state: "on" | "off" | "partly" | "fixed" | "damaged"; /** The runner loads it now. */ active: boolean; /** Why one that is switched on is not loaded. */ idle: string | null; health: Report; vodka: Word; options: string[] };
 export type Preview = { remove: string[]; restore: string[]; changed: string[]; missing: string[]; kept: string[]; dependents: string[] };
 /** The mod a file nobody manages was recognised as. `exact`: its checksum matches a release. */
 export type Hit = { uid: string; name: string; version: string | null; exact: boolean };

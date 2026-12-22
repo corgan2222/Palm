@@ -5,10 +5,9 @@ import type { Ask } from "../install";
 import { Button, Findings, Modal, useStore } from "../ui";
 import { t, tn, tr } from "../i18n";
 
-const OVERLAP = ["Another mod uses the same files", "Replaces files already there", "Would replace part of the runner"];
+const OVERLAP = ["Another mod uses the same files", "Would replace part of the runner"];
 const CHOOSE = "Choose a version";
 const GAME = "Replaces game files";
-const MENU = "You already have a mod menu";
 
 export function AskDialog({ ask }: { ask: Ask }) {
   return ask.review ? <Problem ask={ask} first={ask.review} /> : <ByHand ask={ask} />;
@@ -114,32 +113,6 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
   // Blocked only until the user says whether the game's own files may be replaced.
   const game = !pick && !vise && !hook && findings.some((f) => f.title === GAME && f.level === "block");
   const needs = !pick && !vise && !hook && !game && (depIds.length > 0 || programs.length > 0);
-  // Other mod menus that are on: each can be switched off right here instead of leaving that to the user.
-  const rivals = serious
-    .filter((f) => f.title === MENU)
-    .flatMap((f) => f.mods)
-    .map((name) => s.installed.find((m) => m.record.info.name === name && m.state !== "off" && m.state !== "fixed"))
-    .filter((m) => !!m);
-  // Menus a loader brings are switched off by their own file.
-  const rivalFiles = serious.filter((f) => f.title === MENU).flatMap((f) => f.files);
-  const fileName = (p: string) => p.replace(/^.*[\\/]/, "").replace(/\.asi$/i, "");
-  const parkFile = (path: string) =>
-    void s.attempt(async () => {
-      await api.toggleFile(path, false);
-      await s.reload();
-      const next = await api.choose(r.token, r.plan.variant, place, r.plan.replaceGame);
-      if (next.report.verdict === "green") ask.answer({ token: next.token });
-      else setR(next);
-    }, t("{name} is off", { name: fileName(path) }));
-  const turnOff = (id: string, name: string) =>
-    void s.attempt(async () => {
-      await api.setEnabled(id, false);
-      await s.reload();
-      const next = await api.choose(r.token, r.plan.variant, place, r.plan.replaceGame);
-      // With nothing else to decide, the install goes on.
-      if (next.report.verdict === "green") ask.answer({ token: next.token });
-      else setR(next);
-    }, t("{name} is off", { name }));
   const stop = () => ask.answer(null);
   const go = () => ask.answer({ token: r.token });
   const choose = (variant: string | null, p: Place) => {
@@ -158,7 +131,8 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
   const bare =
     !r.plan.framework && r.plan.files.some((f) => /\.(asi|dll)$/i.test(f.src)) && !r.plan.files.some((f) => /(^|\/)(mods|plugins|scripts)\//i.test(f.src));
 
-  const title = game ? t("This mod replaces game files") : overlap.length ? t("Potential conflict detected") : pick ? t("Which version do you want?") : vise ? t("This mod needs VISE") : hook ? t("This mod needs ViceHook") : needs ? (depIds.length ? t("This mod needs other mods") : t("This mod needs a program")) : t("Check this first");
+  const safety = serious.some((f) => f.security);
+  const title = game ? t("This mod replaces game files") : overlap.length ? t("Potential conflict detected") : pick ? t("Which version do you want?") : vise ? t("This mod needs VISE") : hook ? t("This mod needs ViceHook") : needs ? (depIds.length ? t("This mod needs other mods") : t("This mod needs a program")) : safety ? t("Security check") : t("Check this first");
   return (
     <Modal
       title={title}
@@ -177,18 +151,11 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
               {t("Ask an AI")}
             </Button>
           )}
-          {!vise && !hook && !needs && !game && !pick &&
-            rivals.map((m) => (
-              <Button key={m.record.id} disabled={s.boot.runner?.running} onClick={() => turnOff(m.record.id, m.record.info.name)}>
-                {t("Turn off {name} and install", { name: m.record.info.name })}
-              </Button>
-            ))}
-          {!vise && !hook && !needs && !game && !pick &&
-            rivalFiles.map((p) => (
-              <Button key={p} disabled={s.boot.runner?.running} onClick={() => parkFile(p)}>
-                {t("Turn off {name} and install", { name: fileName(p) })}
-              </Button>
-            ))}
+          {(vise || hook) && serious.every((f) => f.level !== "block" || ["mods", "vise", "vicehook"].includes(f.fix ?? "")) && (
+            <Button kind="danger" onClick={go}>
+              {t("Install without it")}
+            </Button>
+          )}
           {vise ? (
             <Button kind="main" onClick={() => ask.answer("vise")}>
               {t("Install VISE too")}
@@ -214,11 +181,11 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
             </Button>
           ) : !more && !pick ? (
             <Button kind="main" onClick={() => setMore(true)}>
-              {t("Review conflict")}
+              {t("See details")}
             </Button>
           ) : verdict === "yellow" ? (
             <Button kind="danger" onClick={go}>
-              {serious.every((f) => f.title === MENU) ? t("Keep both menus") : t("Install anyway")}
+              {t("Install anyway")}
             </Button>
           ) : null}
         </>
@@ -239,7 +206,12 @@ function Problem({ ask, first }: { ask: Ask; first: Review }) {
           </select>
         </label>
       ) : vise ? (
-        <p>{t("{name} is loaded by VISE, which you do not have yet. Palm can install both, VISE first.", { name: ask.name })}</p>
+        s.boot.runner?.vise ? (
+          // VISE is there, but a part is missing, off or too old.
+          <Findings list={serious} />
+        ) : (
+          <p>{t("{name} is loaded by VISE, which you do not have yet. Palm can install both, VISE first.", { name: ask.name })}</p>
+        )
       ) : hook ? (
         <p>{t("{name} links to ViceHook, which you do not have yet. Palm can install both, ViceHook first.", { name: ask.name })}</p>
       ) : needs ? (

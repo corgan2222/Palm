@@ -84,6 +84,11 @@ pub fn all() -> Vec<Box<dyn Source>> {
     vec![Box::new(portwatch::PortWatch), Box::new(github::GitHub), Box::new(gta6mods::Gta6Mods), Box::new(gta6modsfr::Gta6ModsFr)]
 }
 
+/// A site with GTA VI mod pages of its own. GitHub search finds any repository, and a pasted link anything.
+pub fn is_mod_site(id: &str) -> bool {
+    ["portwatch", "gta6mods", "gta6modsfr"].contains(&id)
+}
+
 /// Sorts mods the sites only call "scripts" or "other" by what they change, from their own
 /// words. Trainers, loaders, fixes and multiplayer keep their kind: compat and policy use it.
 pub fn genre(m: &mut ModInfo) {

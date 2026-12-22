@@ -347,6 +347,10 @@ fn is_running(exe: &Path, any: bool) -> bool {
 }
 
 pub fn same_path(a: &Path, b: &Path) -> bool {
+    // Spelled the same is the usual case, and needs no look at the disk.
+    if a.as_os_str().eq_ignore_ascii_case(b.as_os_str()) {
+        return true;
+    }
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(a), Ok(b)) => a == b,
         _ => a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy()),

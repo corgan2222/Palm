@@ -151,7 +151,7 @@ export function Home() {
       {spots.length > 0 && (
         <div className="note">
           <p>{tn(spots.length, "Palm found 1 file in the wrong place, or loading twice.", "Palm found {n} files in the wrong place, or loading twice.")}</p>
-          <Button onClick={() => s.go("installed", "attention")}>{t("Show")}</Button>
+          <Button onClick={() => s.go("installed", "folders")}>{t("Show")}</Button>
         </div>
       )}
       {trouble.length > 0 && (

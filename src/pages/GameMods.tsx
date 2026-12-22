@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, FolderOpen, SlidersHorizontal } from "lucide-react";
 import { api, type GameMod } from "../api";
-import { Button, useStore } from "../ui";
+import { Button, Empty, useStore } from "../ui";
 import { Options } from "./Installed";
 import { t, tn } from "../i18n";
 
@@ -25,10 +25,9 @@ export function GameMods() {
   const [shown, setShown] = useState("");
   const [editing, setEditing] = useState<GameMod | null>(null);
   useEffect(() => void api.gameMods().then(setList, () => setList([])), [s.tick, s.catalogue, s.boot.settings.gameDir]);
-  if (!list.length) return null;
+  if (!list.length) return <Empty title={t("Nothing in the game's folder")} text={t("Mods that install themselves into the game show up here.")} />;
   return (
     <section>
-      <h2>{t("In the game's folder")}</h2>
       <p className="soft">{t("These mods are installed into the game itself, not into the runner. Palm did not put them there: their own installers add and remove them.")}</p>
       <ul className="mods">
         {list.map((m) => {

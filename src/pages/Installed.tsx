@@ -1,23 +1,17 @@
 import { useEffect, useState } from "react";
-import { ArrowUpCircle, Check, ChevronDown, Copy, Download, ExternalLink, FolderOpen, Info, Package, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, Wrench, X } from "lucide-react";
-import { api, CATEGORIES, day, pickMod, size, SOURCES, VISE, type ModInfo, type Foundation, type Installed, type Loose, type ModSets, type Preview, type Rec, type Release, type Spot } from "../api";
-import { Art, Button, Category, Empty, Findings, gameMoved, Get, Head, Modal, Switch, Tabs, useStore, verdictText, VodkaTag } from "../ui";
+import { ArrowUpCircle, ChevronDown, Download, ExternalLink, FolderOpen, Info, Wrench, X } from "lucide-react";
+import { api, day, size, SOURCES, type ModInfo, type Foundation, type Installed, type Loose, type ModSets, type Preview, type Rec, type Release, type Spot } from "../api";
+import { Button, Get, Modal, Switch, useStore } from "../ui";
 import { Text } from "./Details";
-import { GameMods } from "./GameMods";
 import { fields, IniForm } from "./IniForm";
-import { clashes, Keys } from "./Keys";
-import { KeyClash, Menus } from "./Loaders";
-import { Share } from "./Share";
-import { Transfer } from "./Transfer";
-import { en, t, tn, tr } from "../i18n";
+import { Menus } from "./Loaders";
+import { t, tn, tr } from "../i18n";
 
-const STATE = { on: en("On"), off: en("Off"), partly: en("Partly on"), fixed: en("Always on"), damaged: en("Files missing") };
-const NEEDS: Record<string, string> = { vise: "VISE", vicehook: "ViceHook", "scripthook-vi": "ScriptHook VI" };
 const base = (p: string) => p.replace(/^.*[\\/]/, "");
 const bare = (v: string | null) => (v ?? "").replace(/^v/i, "");
 
 /** What the waiting update brings: the notes of every version newer than the installed one. */
-function WhatsNew({ mod }: { mod: Installed }) {
+export function WhatsNew({ mod }: { mod: Installed }) {
   const s = useStore();
   const r = mod.record;
   const to = s.updates?.updates[r.id] ?? s.updates?.kept?.[r.id];
@@ -235,7 +229,7 @@ export function Options({ id, name, paths, onClose }: { id: string; name: string
 }
 
 /** An own mod, one no source lists: its name, and other own mods to fold into it. */
-function Own({ rec, matches }: { rec: Rec; matches: ModInfo[] }) {
+export function Own({ rec, matches }: { rec: Rec; matches: ModInfo[] }) {
   const s = useStore();
   const [name, setName] = useState(rec.info.name);
   const others = s.installed.filter((m) => m.record.id !== rec.id && m.record.info.source === "file" && m.record.runnerDir === rec.runnerDir);
@@ -303,7 +297,7 @@ function Own({ rec, matches }: { rec: Rec; matches: ModInfo[] }) {
 }
 
 /** Who decides about updates: "Keep this version", and "Change source" for another repository such as a fork. */
-function Keep({ rec }: { rec: Rec }) {
+export function Keep({ rec }: { rec: Rec }) {
   const s = useStore();
   const now = rec.updateFrom?.repoUrl ?? "";
   const [link, setLink] = useState(now);
@@ -442,7 +436,7 @@ export function Sets({ brief }: { brief?: boolean }) {
 }
 
 /** A reminder the user writes for themself, such as the key that opens a menu. */
-function Note({ uid, name }: { uid: string; name: string }) {
+export function Note({ uid, name }: { uid: string; name: string }) {
   const s = useStore();
   const { settings } = s.boot;
   const was = settings.notes[uid] ?? "";
@@ -470,173 +464,8 @@ function Note({ uid, name }: { uid: string; name: string }) {
   );
 }
 
-const isOn = (m: Installed, vise?: { enabled: boolean } | null) => (m.record.info.uid === VISE && vise ? vise.enabled : m.state !== "off");
-
-function Row({ mod, onRemove }: { mod: Installed; onRemove: () => void }) {
-  const s = useStore();
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const { record: r, state, health, options } = mod;
-  // An own mod may be a listed one: Palm looks for a listing by its name, and the row says so.
-  const own = r.info.source === "file";
-  const [matches, setMatches] = useState<ModInfo[]>([]);
-  useEffect(() => {
-    // Once it is linked it is no longer an own mod, and the offer goes with that.
-    if (own) void api.ownMatches(r.id).then(setMatches, () => setMatches([]));
-    else setMatches([]);
-  }, [own, r.id, s.catalogue]);
-  const running = s.boot.runner?.running;
-  const vise = r.info.uid === VISE && s.boot.runner?.vise;
-  const on = isOn(mod, vise || null);
-  const note = s.boot.settings.notes[r.info.uid];
-  const hint = s.updates?.kept?.[r.id];
-  const fresh = s.updates?.updates[r.id] ?? hint;
-  return (
-    <li className={`mod ${open ? "open" : ""} ${on ? "" : "dim"} ${fresh ? "has-update" : ""}`}>
-      <div className="line">
-        {r.info.repo ? (
-          <button type="button" className="art-btn" title={t("Details of {name}", { name: r.info.name })} aria-label={t("Details of {name}", { name: r.info.name })} onClick={() => s.openMod(r.info.uid)}>
-            <Art mod={r.info} />
-          </button>
-        ) : (
-          <Art mod={r.info} />
-        )}
-        <div className="who">
-          <b>
-            {r.info.name}
-            {(r.info.page || r.info.repoUrl) && (
-              <button type="button" className="out" title={t("Original page")} aria-label={t("Original page of {name}", { name: r.info.name })} onClick={() => void s.attempt(() => api.openUrl(r.info.page || r.info.repoUrl))}>
-                <ExternalLink size={14} />
-              </button>
-            )}
-            {fresh && (
-              <button type="button" className="pill" disabled={running || !!s.jobs[r.info.uid]} title={t("Update {name}", { name: r.info.name })} onClick={() => s.install({ key: r.info.uid, name: r.info.name })}>
-                <ArrowUpCircle size={13} aria-hidden /> {t("Update: {version}", { version: fresh.tag })}
-              </button>
-            )}
-          </b>
-          <small>
-            {[
-              // A listed mod whose version nobody knows, such as one linked by hand, says so.
-              r.version ?? (r.info.repo ? t("version unknown") : null),
-              r.info.author || (r.info.source === "file" ? t("Own mod") : r.adopted && t("installed by hand")),
-              r.selfBuilt ? t("Changed or self-built") : r.keep && t("Version kept"),
-              on && mod.vodka.kind === "none" && t("Not tested on Vodka"),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </small>
-          {note && <small className="mine">{note}</small>}
-        </div>
-        {matches.length > 0 && (
-          <button type="button" className="health as-btn found" aria-expanded={open} title={t("Palm lists a mod by this name. Open to link them.")} onClick={() => setOpen(!open)}>
-            <Wrench size={14} aria-hidden />
-            {t("Mod recognised")}
-            <ChevronDown size={14} aria-hidden />
-          </button>
-        )}
-        {on && health.verdict !== "green" && (
-          <button type="button" className={`health as-btn ${health.verdict}`} aria-expanded={open} title={open ? t("Hide what Palm found") : t("Show what Palm found")} onClick={() => setOpen(!open)}>
-            <span className={`dot ${health.verdict === "red" ? "bad" : "warn"}`} />
-            {verdictText(health)}
-            <ChevronDown size={14} aria-hidden />
-          </button>
-        )}
-        <WhatsNew mod={mod} />
-        {(s.updates?.updates[r.id] || s.jobs[r.info.uid]) && <Get mod={r.info} />}
-        {!vise && (state === "fixed" || state === "damaged" || state === "partly") && <small>{t(STATE[state])}</small>}
-        {/* Always there, so the rows line up: a mod without a settings file has it greyed out. */}
-        <button
-          type="button"
-          className="icon box"
-          disabled={!options.length}
-          aria-label={t("Settings of {name}", { name: r.info.name })}
-          title={options.length ? t("Mod settings") : t("This mod has no settings file")}
-          onClick={() => setEditing(true)}
-        >
-          <SlidersHorizontal size={17} />
-        </button>
-        {(vise || (state !== "fixed" && state !== "damaged")) && (
-          <Switch
-            on={on}
-            disabled={busy || running}
-            label={on ? t("Turn off {name}", { name: r.info.name }) : t("Turn on {name}", { name: r.info.name })}
-            onChange={async (v) => {
-              setBusy(true);
-              await s.attempt(() => (vise ? api.toggleVise(v) : api.setEnabled(r.id, v)));
-              await s.reload();
-              setBusy(false);
-            }}
-          />
-        )}
-        <button type="button" className="icon" aria-expanded={open} aria-label={t("Details of {name}", { name: r.info.name })} onClick={() => setOpen(!open)}>
-          <ChevronDown size={18} />
-        </button>
-      </div>
-      {open && (
-        <div className="more">
-          <div className="row">
-            <Category id={r.info.category} />
-            <VodkaTag word={mod.vodka} />
-            <small>{t("Installed {date}", { date: day(r.installedAt) })}</small>
-          </div>
-          {r.adopted && (
-            <p className="soft">{t("This was already in your mods folder. Palm tracks this one file, but not any extra files the mod may use.")}</p>
-          )}
-          {r.needs.length > 0 && <p className="soft">{t("Needs {list}", { list: r.needs.map((n) => NEEDS[n] ?? n).join(", ") })}</p>}
-          <Findings list={health.findings.filter((f) => f.level === "block" || f.level === "warn")} />
-          {gameMoved(mod) && (
-            <Button icon={<Check size={15} />} onClick={() => void s.attempt(() => api.stillWorks([r.id]), t("Noted")).then(s.reload)}>
-              {t("It still works")}
-            </Button>
-          )}
-          {own && <Own rec={r} matches={matches} />}
-          <Note uid={r.info.uid} name={r.info.name} />
-          <Keep rec={r} />
-          <details>
-            <summary>
-              {r.files.some((f) => f.game)
-                ? t("{files}, some in your game folder. They stay replaced until you uninstall this mod", { files: files(r.files.length) })
-                : files(r.files.length)}
-            </summary>
-            <ul className="paths">
-              {r.files.map((f) => (
-                <li key={f.path}>
-                  {f.path}
-                  {f.backup ? ` ${t("(original kept)")}` : ""}
-                </li>
-              ))}
-            </ul>
-          </details>
-          <div className="row">
-            {r.info.repo && <Button onClick={() => s.openMod(r.info.uid)}>{t("Details")}</Button>}
-            {r.info.page && (
-              <Button icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(r.info.page))}>
-                {t("Original page")}
-              </Button>
-            )}
-            {r.files[0] && (
-              <Button icon={<FolderOpen size={15} />} onClick={() => void s.attempt(() => api.reveal(r.files[0].path.replace(/[\\/][^\\/]+$/, "")))}>
-                {t("Open folder")}
-              </Button>
-            )}
-            <Button kind="danger" icon={<Trash2 size={15} />} onClick={onRemove} disabled={running}>
-              {t("Uninstall")}
-            </Button>
-          </div>
-        </div>
-      )}
-      {editing && <Options id={r.id} name={r.info.name} paths={options} onClose={() => setEditing(false)} />}
-    </li>
-  );
-}
-
-/** A record that is VISE or ViceHook itself: shown as a foundation, not as a mod. */
-const isBase = (r: Rec) => r.info.uid === VISE || r.framework === "vise" || r.framework === "vicehook";
-
 /** VISE or ViceHook as one package: version, update, on or off, and which mods need it. */
-function Base({ f }: { f: Foundation }) {
+export function Base({ f }: { f: Foundation }) {
   const s = useStore();
   const [open, setOpen] = useState(false);
   const [ask, setAsk] = useState(false);
@@ -816,7 +645,7 @@ export function Places({ list }: { list: Spot[] }) {
 
 /** Files in the runner's folders that Palm does not manage yet. Not a list of their own: each is a row in
  * Your mods with one click to resolve it. Files recognised as the same mod form one row. */
-function Unmanaged({ list }: { list: Loose[] }) {
+export function Unmanaged({ list }: { list: Loose[] }) {
   const s = useStore();
   const [busy, setBusy] = useState(false);
   const [shown, setShown] = useState("");
@@ -896,199 +725,5 @@ function Unmanaged({ list }: { list: Loose[] }) {
           );
         })}
     </ul>
-  );
-}
-
-const SORTS: Record<string, string> = { attention: en("Problems first"), name: en("Name"), changed: en("Last changed"), type: en("Type of mod") };
-const VERDICT = { red: 0, yellow: 1, green: 2 };
-const typeOf = (m: Installed) => t(CATEGORIES[m.record.info.category] ?? "Other");
-// Kept while the app runs.
-const kept = { sort: "attention" };
-
-export function InstalledPage() {
-  const s = useStore();
-  const [removing, setRemoving] = useState<Installed | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [sharing, setSharing] = useState(false);
-  const [copying, setCopying] = useState(false);
-  const [q, setQ] = useState("");
-  const [sort, setSort] = useState(kept.sort);
-  const [loose, setLoose] = useState<Loose[]>([]);
-  const [bases, setBases] = useState<Foundation[]>([]);
-  const [spots, setSpots] = useState<Spot[]>([]);
-  useEffect(() => void api.placeCheck().then(setSpots, () => setSpots([])), [s.tick]);
-  kept.sort = sort;
-  useEffect(() => void api.modFiles().then((f) => setLoose(f.filter((x) => !x.owner)), () => setLoose([])), [s.tick]);
-  useEffect(() => void api.foundations().then(setBases, () => setBases([])), [s.tick]);
-  // An own mod may be a listed one. Finding that out needs the catalogue, which Discover loads; here it is asked for.
-  const anyOwn = s.installed.some((m) => m.record.info.source === "file");
-  useEffect(() => {
-    if (anyOwn && !s.catalogue && !s.loading) void s.refreshCatalogue(false);
-  }, [anyOwn, s.catalogue, s.loading]);
-  // Keys two mods share: the number on the Key bindings tab.
-  const [shared, setShared] = useState(0);
-  useEffect(() => void api.keybindings().then((k) => setShared(clashes(k).length), () => setShared(0)), [s.tick, s.catalogue]);
-  const shownBases = bases.filter((f) => f.present || f.neededBy.length > 0 || f.id === "vise");
-  // Loaders put there by hand that have an update: part of the Updates tab too.
-  const baseUpdates = bases.filter((f) => f.present && !f.record && s.updates?.updates[`foundation:${f.id}`]);
-
-  const vise = s.boot.runner?.vise;
-  const byName = (a: Installed, b: Installed) => a.record.info.name.localeCompare(b.record.info.name);
-  const order: Record<string, (a: Installed, b: Installed) => number> = {
-    attention: (a, b) => VERDICT[a.health.verdict] - VERDICT[b.health.verdict],
-    name: () => 0,
-    changed: (a, b) => b.record.updatedAt.localeCompare(a.record.updatedAt),
-    type: (a, b) => typeOf(a).localeCompare(typeOf(b)),
-  };
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const text = (m: Installed) =>
-    [m.record.info.name, m.record.info.author, typeOf(m), s.boot.settings.notes[m.record.info.uid]].join(" ").toLowerCase();
-  const found = s.installed.filter((m) => !isBase(m.record) && words.every((w) => text(m).includes(w))).sort((a, b) => order[sort](a, b) || byName(a, b));
-  const hand = loose.filter((f) => words.every((w) => `${f.name} ${f.known?.name ?? ""}`.toLowerCase().includes(w)));
-  const parts: Record<string, Installed[]> = {
-    all: found,
-    attention: found.filter((m) => isOn(m, vise) && m.health.verdict !== "green"),
-    updates: found.filter((m) => s.updates?.updates[m.record.id] || s.updates?.kept?.[m.record.id]),
-    off: found.filter((m) => !isOn(m, vise)),
-    keys: [],
-  };
-  const view = s.views.installed && s.views.installed in parts ? s.views.installed : "all";
-  const list = parts[view];
-  const groups = sort === "type" ? [...new Set(list.map(typeOf))].map((t) => [t, list.filter((m) => typeOf(m) === t)] as const) : [["", list] as const];
-  const waiting = s.installed.filter((m) => s.updates?.updates[m.record.id] && !s.jobs[m.record.info.uid] && !(s.boot.settings.loadersByHand && isBase(m.record)));
-  const none: Record<string, [string, string]> = {
-    attention: [spots.length ? t("No mod needs a look") : t("Nothing needs a look"), t("Palm found no problem with the mods that are on.")],
-    updates: [t("No updates waiting"), t("Press Check for updates to ask again.")],
-    off: [t("No mods are off"), t("Mods you switch off show up here.")],
-  };
-  const fromFile = async () => {
-    const p = await pickMod();
-    if (p) s.install({ key: p, name: base(p), from: { file: p } });
-  };
-  return (
-    <>
-      <Head
-        title={t("Your mods")}
-        text={
-          s.boot.runner?.running
-            ? t("{name} is running. Close the game to change your mods.", { name: s.boot.runner.name })
-            : s.boot.targets.length > 1 && s.boot.runner
-              ? t("Mods in {name}. Switch runner at the bottom left.", { name: s.boot.runner.name })
-              : undefined
-        }
-      >
-        {Object.keys(s.jobs).some((k) => k.includes(":\\")) && <small>{t("Installing your file")}</small>}
-        {waiting.length > 1 && (
-          <Button
-            kind="main"
-            icon={<Download size={16} />}
-            disabled={s.boot.runner?.running}
-            onClick={() => waiting.forEach((m) => s.install({ key: m.record.info.uid, name: m.record.info.name }))}
-          >
-            {t("Update all ({n})", { n: waiting.length })}
-          </Button>
-        )}
-        <Button
-          icon={<RefreshCw size={16} />}
-          busy={busy}
-          disabled={!s.installed.length}
-          onClick={async () => {
-            setBusy(true);
-            await s.checkUpdates();
-            setBusy(false);
-          }}
-        >
-          {t("Check for updates")}
-        </Button>
-        <Button icon={<Package size={16} />} onClick={() => void fromFile()}>
-          {t("Install from file")}
-        </Button>
-        <Button icon={<Share2 size={16} />} onClick={() => setSharing(true)}>
-          {t("Share list")}
-        </Button>
-        {s.boot.targets.length > 1 && (
-          <Button icon={<Copy size={16} />} onClick={() => setCopying(true)}>
-            {s.boot.targets.length > 2 ? t("Copy to another runner") : t("Copy to {name}", { name: s.boot.targets[1].name })}
-          </Button>
-        )}
-      </Head>
-      <Tabs
-        label={t("Show")}
-        value={view}
-        onChange={(v) => s.setView("installed", v)}
-        items={[
-          ["all", t("All mods"), parts.all.length],
-          ["attention", t("Needs a look"), parts.attention.length + spots.length + hand.length],
-          ["updates", t("Updates"), parts.updates.length + baseUpdates.length],
-          ["off", t("Turned off"), parts.off.length],
-          ["keys", t("Key bindings"), shared],
-        ]}
-      />
-      {view === "keys" && <Keys />}
-      {(view === "all" || view === "attention") && !words.length && <Places list={spots} />}
-      {((view === "all" && shownBases.length > 0) || (view === "updates" && baseUpdates.length > 0)) && !words.length && (
-        <section>
-          <h2>{t("Foundations")}</h2>
-          <ul className="mods">
-            {(view === "all" ? shownBases : baseUpdates).map((f) => (
-              <Base key={f.id} f={f} />
-            ))}
-          </ul>
-          <KeyClash list={bases} />
-        </section>
-      )}
-      {view === "all" && !words.length && <GameMods />}
-      {(view === "all" || view === "off") && <Sets />}
-      {view !== "keys" && (s.installed.length > 0 || loose.length > 0) && (
-        <div className="tools slim">
-          <label className="search">
-            <Search size={17} aria-hidden />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search your mods and notes")} aria-label={t("Search installed mods")} />
-            {q && (
-              <button type="button" className="icon" aria-label={t("Clear search")} onClick={() => setQ("")}>
-                <X size={16} />
-              </button>
-            )}
-          </label>
-          <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t("Sort by")}>
-            {Object.entries(SORTS).map(([id, name]) => (
-              <option key={id} value={id}>
-                {t(name)}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-      {(view === "all" || view === "attention") && <Unmanaged list={hand} />}
-      {groups.map(([title, mods]) => (
-        <section key={title} hidden={!mods.length}>
-          {title && <h2>{title}</h2>}
-          <ul className="mods">
-            {mods.map((m) => (
-              <Row key={m.record.id} mod={m} onRemove={() => setRemoving(m)} />
-            ))}
-          </ul>
-        </section>
-      ))}
-      {!list.length &&
-        view !== "keys" &&
-        !(hand.length && (view === "all" || view === "attention")) &&
-        (q ? (
-          <Empty title={t("No mods match")} text={t("Try fewer words or another tab.")}>
-            <Button onClick={() => setQ("")}>{t("Clear search")}</Button>
-          </Empty>
-        ) : view !== "all" ? (
-          !(view === "updates" && baseUpdates.length) && <Empty title={none[view][0]} text={none[view][1]} />
-        ) : (
-          <Empty title={t("Nothing installed yet")} text={t("Mods you install appear here, where you can switch them off or remove them. You can also drop a mod file on this window.")}>
-            <Button kind="main" onClick={() => s.go("discover")}>
-              {t("Discover mods")}
-            </Button>
-          </Empty>
-        ))}
-      {removing && <Remove mod={removing} onClose={() => setRemoving(null)} />}
-      {sharing && <Share onClose={() => setSharing(false)} />}
-      {copying && <Transfer onClose={() => setCopying(false)} />}
-    </>
   );
 }

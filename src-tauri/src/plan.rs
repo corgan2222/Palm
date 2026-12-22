@@ -88,6 +88,8 @@ pub struct Plan {
     /// The mod brings ViceHook, but a copy is already in place and is used instead.
     /// Holds whether the two are identical.
     pub shared_hook: Option<bool>,
+    /// Files another mod already brought, identical, so this one uses those.
+    pub shared: Vec<String>,
     /// The game's own archives this mod would replace.
     pub game: Vec<String>,
     pub replace_game: Option<bool>,
@@ -559,7 +561,8 @@ fn helper_programs(files: &[String]) -> Vec<String> {
         .filter(|f| !in_side_dir(f))
         .filter_map(|f| f.rsplit('/').next())
         .filter(|n| n.to_ascii_lowercase().ends_with(".exe"))
-        .filter(|n| !["setup", "install", "unins", "uninstall", "vc_redist", "redist", "dotnet"].iter().any(|p| n.to_ascii_lowercase().starts_with(p)))
+        // Installers go by any name with one of these in it, such as ExtendedShops-Setup-1.2.1.exe.
+        .filter(|n| !["setup", "install", "unins", "redist", "dotnet"].iter().any(|p| n.to_ascii_lowercase().contains(p)))
         .map(str::to_owned)
         .collect();
     out.sort();

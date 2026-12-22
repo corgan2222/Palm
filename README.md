@@ -30,24 +30,26 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 | --- | --- |
 | Home | Start the game, switch mod sets, see updates, new mods and anything that needs attention |
 | Discover | Browse by type and source, search, filter and sort GTA VI mods, save favourites, keep your own lists, and install one with a click. Each tile shows its source and, where the source gives them, stars, likes and downloads |
-| Your mods (bottom left, `Ctrl I`) | Switch mods on or off one by one or all at once, save mod sets, update one or all, edit a mod's settings file, add your own notes, share your mod list, uninstall, install from a file, take over files put there by hand with one click |
+| Your mods (bottom left, `Ctrl I`) | Every mod as a tile, with the tabs All mods, Enabled, Disabled and Updates, a search, a type filter and sorting. Click a tile for its version, source, dependencies, settings, notes and uninstall. Tools holds mod sets, key bindings, loaders, files put there by hand, and sharing or copying your list |
 | Downloads | Progress, pause, resume, cancel, retry, one by one or all at once |
 | Runners | Switch between the supported runners, Vodka, Shadder and LMB, set each one up, open its program, mods and saves folders, copy mods across. A **Custom folder** installs into any folder you choose; Palm only copies, backs up and removes files there, and cannot start the game, read saves or say whether mods work |
 | Settings | Folders, sources, launcher, colours, sounds, game save copies, backups and undo, log, and questions and answers about foundations, folders, keeping versions and own mods |
 
-**Install** downloads the best file for Vodka, verifies it, checks it against your setup and puts the files in place. Palm asks you something only when there is a conflict, a missing dependency such as VISE, several versions to choose from, or a mod its author shares in a way that must be done by hand.
+**Install** downloads the best file for Vodka, verifies it, checks it against your setup and puts the files in place. Palm asks you something only when there is a real conflict, a missing dependency such as VISE, several versions to choose from, a security question, or a mod its author shares in a way that must be done by hand. Things Palm is merely unsure about are kept as notes and never stop an install.
 
 **Play** starts the game when Palm can ask Vodka's or LMB's own launcher to do so. With any other launcher, Palm only opens it and you press play there.
 
 **Mod sets** remember which mods are on, so you can switch between groups. "Turn all mods off" is the quick way to see whether a mod causes a problem. It switches VISE off too. Files that have no on/off switch stay as they are.
 
-**Foundations:** VISE and ViceHook are not mods but the loaders mods run on. Your mods shows them at the top, with their version, updates and the mods that need them, whether Palm installed them or you did. Their files no longer count as added by hand. Turning one off first names the mods that stop working, and installing a mod that needs one offers to bring it along.
+**Enabled means loaded:** a mod counts as enabled only while your runner will load it: its files are switched on, in a folder the runner reads, and its loader is on. One that is switched on but cannot load is under Disabled as "Not loading", with the reason.
+
+**Loaders:** VISE and ViceHook are the loaders other mods run on. Your mods > Tools > Loaders shows them with their version, updates and the mods that need them, whether Palm installed them or you did. Turning one off first names the mods that stop working, and installing a mod that needs one offers to bring it along.
 
 **One place per file:** which loader picks up a file depends on its folder. `mods\*.dll` is loaded by the runner, `mods\*.asi` by ViceHook when it sits there and otherwise by the runner, `plugins\*.asi` and `scripts\*.luau` by VISE. Palm checks these folders all the time and names two problems, each with one button: a file that loads twice because it is in mods and in plugins (turn one copy off), and a file that lies where nothing loads it (move it, or get VISE). VISE and ViceHook run side by side: VISE leaves its own ViceHook bridge out when ViceHook is there.
 
 **Installed by hand:** Palm recognises mod files it finds but did not put there, by file name, confirmed by checksum. Such a file shows as "Leonida-Map-Tracker, installed by hand" with a button "Manage". When the checksum matches a release, Palm knows the version and offers updates once it manages the mod; when it does not, the mod reads "changed or self-built" and is kept at its version. Palm ships the names of known files and learns the names of every mod it installs. It never takes a file over by itself.
 
-**Own mods:** a file Palm cannot recognise becomes your own mod with one click: a name of your choice, a note, an on/off switch, backups and undo, and updates from a GitHub repository once you enter one under "Change source". Several own mods can be merged into one. There is no separate list of files added by hand any more: a file Palm does not manage is a row in Your mods that one click resolves.
+**Own mods:** a file Palm cannot recognise becomes your own mod with one click: a name of your choice, a note, an on/off switch, backups and undo, and updates from a GitHub repository once you enter one under "Change source". Several own mods can be merged into one. Files Palm does not manage yet are under Your mods > Tools > Files in your folders, where one click resolves each.
 
 **Keep this version** takes a mod out of "Update all". A new version then shows only as a hint, and updating asks first. Palm turns it on by itself when a mod's files changed since install, such as a translation or your own build, so an update never replaces them unasked. **Change source** lets updates come from another GitHub repository, for example a fork.
 
@@ -63,7 +65,7 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 
 **LMB** (larp-more-better) keeps its engine in `bin` and a second `mods` folder beside its launcher. Palm installs into `bin`, and shows, switches and updates mods in every folder LMB reads. A mod switched off in Palm is off in LMB's launcher too, and the other way round. Palm reads `lmb.toml` for your game folder, saves, keys and Clean Session, and never writes to it. When a mod has its own build for LMB or larp, Palm takes that one.
 
-**Copy to Shadder** (or to another runner) on the Installed page copies the mods Palm tracks in one runner into another. Choose From and To, tick the mods and copy. Each mod is marked as new, an update or a replacement; mods already there are left out, and mods that cannot be copied say why. "Which files change" lists every file. Replaced files are backed up, settings already in the other runner stay, and parts that are off stay off. "Undo the copy" puts everything back. Saves, logs and runner-only folders such as `shader-replace` and Shadder's `mods-optional` are never copied.
+**Copy to Shadder** (or to another runner) under Your mods > Tools copies the mods Palm tracks in one runner into another. Choose From and To, tick the mods and copy. Each mod is marked as new, an update or a replacement; mods already there are left out, and mods that cannot be copied say why. "Which files change" lists every file. Replaced files are backed up, settings already in the other runner stay, and parts that are off stay off. "Undo the copy" puts everything back. Saves, logs and runner-only folders such as `shader-replace` and Shadder's `mods-optional` are never copied.
 
 **Saves** (Runners > Saves, or Settings > Game saves) copies the saves of one runner to another and holds your save backups. Palm warns when the save may need mods the other runner does not have, and backs up the saves it replaces.
 
@@ -72,7 +74,7 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 - **Green, "Works for testers, no known conflicts":** nothing Palm can check is wrong, and PortWatch testers got it running on Vodka.
 - **Grey, "No conflicts found, but not proven on Vodka":** nothing Palm can check is wrong, but too few people have reported that it works.
 - **Yellow, "Potential issues":** Palm stops and asks before installing.
-- **Red, "Conflict found":** Palm will not install until it is solved.
+- **Red, "Conflict found":** Palm will not install until it is solved. Only a missing dependency can be skipped, with "Install without it".
 
 Each point shows how Palm knows: checked on your PC, stated by the author, reported by testers, or no information. "Works on Vodka" comes only from PortWatch tester reports. Their versions may differ from yours.
 

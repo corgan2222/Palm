@@ -3534,3 +3534,219 @@ nav.rail.wide > .rail-dot {
   gap: 16px;
   padding: 3px 0;
 }
+
+/* Your mods: a library of equal tiles, each mod's details in a panel along the right edge. */
+:root:has(.shell[data-page="installed"]) {
+  --glow-1: color-mix(in srgb, var(--accent) 21%, transparent);
+  --glow-2: color-mix(in srgb, var(--purple) 21%, transparent);
+  --glow-3: color-mix(in srgb, var(--accent-2) 13%, transparent);
+}
+.card.own {
+  /* Only tiles near the window are laid out and painted, so hundreds stay smooth. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
+.card.own .art {
+  transition: opacity var(--med), filter var(--med);
+}
+.card.own.dim .art {
+  opacity: 0.45;
+  filter: saturate(0.35);
+}
+.card.own.dim:hover .art {
+  opacity: 0.8;
+}
+.card.own h3 {
+  margin: 3px 0 0;
+}
+.card.own .author {
+  display: block;
+  min-height: 1.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--soft);
+}
+.card.own .by {
+  margin-top: 8px;
+}
+.card.own .by > .row {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+/* Above the name's click area, which covers the tile. */
+.card.own .switch,
+.card.own .by .btn {
+  position: relative;
+  z-index: 1;
+}
+.by svg.yellow {
+  color: var(--yellow);
+}
+.by svg.red {
+  color: var(--red);
+}
+.mod-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--soft);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mod-status::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+}
+.mod-status.on {
+  color: var(--green);
+}
+.mod-status.on::before {
+  background: currentColor;
+  box-shadow: 0 0 9px currentColor;
+}
+.mod-status.idle {
+  color: var(--yellow);
+}
+.strays {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--soft);
+  font-size: 14px;
+}
+.strays:hover {
+  color: var(--text);
+}
+dialog.side {
+  margin: 12px 12px 12px auto;
+  width: min(430px, calc(100vw - 24px));
+  height: calc(100vh - 24px);
+  max-height: none;
+  background: linear-gradient(170deg, #ffffff17, #ffffff08 45%, #ff4f9512), rgb(24 19 37 / 0.72);
+}
+dialog.side[open] {
+  animation-name: side-in;
+}
+dialog.side.closing {
+  animation: side-out 0.14s ease-in forwards;
+}
+dialog.side .body {
+  flex: 1;
+}
+dialog.side .art {
+  border-radius: 12px;
+  aspect-ratio: 16 / 9;
+}
+@keyframes side-in {
+  from {
+    opacity: 0;
+    translate: 36px 0;
+  }
+}
+@keyframes side-out {
+  to {
+    opacity: 0;
+    translate: 24px 0;
+  }
+}
+.side .state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+}
+.side .state > div {
+  flex: 1;
+  min-width: 0;
+}
+.side .state.update {
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.side .facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 7px 18px;
+}
+.side .facts dt {
+  color: var(--soft);
+}
+.side .facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.side .facts .src-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+}
+.side .advanced > * + * {
+  margin-top: 14px;
+}
+.side dialog {
+  text-align: left;
+}
+.toolbox {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.toolbox button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  transition: background var(--fast);
+}
+.toolbox button:hover {
+  background: var(--raised);
+}
+.toolbox svg {
+  flex: none;
+  color: var(--accent);
+}
+.toolbox span {
+  flex: 1;
+}
+.toolbox b,
+.toolbox small {
+  display: block;
+}
+.toolbox small {
+  color: var(--soft);
+}
+.toolbox i {
+  min-width: 22px;
+  padding: 0 7px;
+  border-radius: 11px;
+  background: var(--raised);
+  font: 600 12px/22px Barlow;
+  text-align: center;
+}
+/* The dialog is already titled Mod sets. */
+dialog .sets > b {
+  display: none;
+}
+/* Up to four buttons, longer in German: they wrap instead of leaving the dialog. */
+dialog footer {
+  flex-wrap: wrap;
+}

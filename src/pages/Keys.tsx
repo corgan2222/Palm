@@ -144,7 +144,7 @@ export function Keys() {
           {all.map((m) => (
             <li key={m.uid} className={m.on ? "" : "dim"}>
               <div className="who">
-                <button type="button" onClick={() => (m.uid === "runner" ? s.go("runners") : m.uid.startsWith("game:") ? s.go("installed", "all") : s.openMod(m.uid))}>
+                <button type="button" onClick={() => (m.uid === "runner" ? s.go("runners") : m.uid.startsWith("game:") ? s.go("installed", "game") : s.openMod(m.uid))}>
                   {m.name}
                 </button>
                 {!m.on && <small> {t("off")}</small>}

@@ -21,6 +21,7 @@ pub mod relocate;
 pub mod runner;
 pub mod runnerkeys;
 pub mod saves;
+pub mod security;
 pub mod sets;
 pub mod signin;
 pub mod sources;
