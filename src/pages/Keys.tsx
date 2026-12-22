@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { Pencil } from "lucide-react";
 import { api, type KeyUse, type ModKeys } from "../api";
-import { Button, Head, Modal, useStore } from "../ui";
+import { Button, Head, Modal, Switch, useStore } from "../ui";
 import { fields, setValue } from "../ini";
-import { keyText } from "../keyname";
+import { keyCode, keyText } from "../keyname";
 import { Options } from "./Installed";
 import { keyLabel } from "./Loaders";
 import { t, tn, tr } from "../i18n";
@@ -108,6 +108,57 @@ function clashes(all: ModKeys[]): { key: string; names: string[] }[] {
   return [...new Set(uses.map((u) => u.key))].map((key) => ({ key, names: uses.filter((u) => u.key === key).map((u) => u.name) })).filter((c) => c.names.length > 1);
 }
 
+/** Shows the same list in the game, through a small script Palm keeps in VISE's scripts folder. */
+function InGame({ all }: { all: ModKeys[] }) {
+  const s = useStore();
+  const [now, setNow] = useState<{ on: boolean; key: string } | null>(null);
+  const [asking, setAsking] = useState(false);
+  useEffect(() => void api.keysInGame().then(setNow, () => setNow(null)), [s.tick]);
+  if (!s.boot.runner) return null;
+  const name = t("Show in the game");
+  const change = (on?: boolean, key?: number) => void s.attempt(async () => (setNow(await api.keysInGame(on, key)), await s.reload()));
+  const taken = now ? all.filter((m) => m.on && m.keys.some((k) => !k.off && k.key === now.key)).map((m) => m.name) : [];
+  return (
+    <div className="keys-game">
+      <div>
+        <b>{name}</b>
+        <small>
+          {now
+            ? t("Press {key} in the game to show or hide this list. The game shows this key once after it starts. Palm keeps it up to date while it is open and when you start the game from here.", { key: keyLabel(now.key) })
+            : t("This needs VISE with its script part. Install VISE under Foundations first.")}
+        </small>
+        {now && taken.length > 0 && <small className="warn-text">{t("{key} is also used by {names}.", { key: keyLabel(now.key), names: taken.join(", ") })}</small>}
+        {/^[A-Z0-9]$/.test(now?.key ?? "") && <small className="warn-text">{t("The game itself may use letters and digits.")}</small>}
+      </div>
+      {now && (
+        <Button
+          title={t("Change this key")}
+          onClick={() => setAsking(!asking)}
+          onBlur={() => setAsking(false)}
+          onKeyDown={(e) => {
+            if (!asking) return;
+            e.preventDefault();
+            // The key that opened this may still be held; Ctrl, Shift and Alt wait for the key they go with.
+            const key = e.repeat ? null : keyCode(e);
+            if (key === null) return;
+            setAsking(false);
+            if (key !== 0x1b) change(undefined, key);
+          }}
+        >
+          {asking ? (
+            t("Press a key, also with Ctrl, Shift or Alt")
+          ) : (
+            <>
+              <kbd>{keyLabel(now.key)}</kbd> <Pencil size={15} aria-hidden />
+            </>
+          )}
+        </Button>
+      )}
+      <Switch on={!!now?.on} disabled={!now} label={name} onChange={(v) => change(v)} />
+    </div>
+  );
+}
+
 /** The page: opened from the main menu, under Search. */
 export function KeysPage() {
   return (
@@ -138,6 +189,7 @@ function Keys() {
   const running = s.boot.runner?.running;
   return (
     <>
+      <InGame all={all} />
       <p className="soft">{t("Palm reads keys from each mod's settings file, from the menus VISE and ViceHook bring, and from what a mod's description says. A key that is fixed inside a mod and named nowhere stays unknown.")}</p>
       {twice.length > 0 && (
         <section>

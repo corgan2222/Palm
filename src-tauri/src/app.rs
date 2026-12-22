@@ -97,6 +97,10 @@ pub struct Settings {
     pub loaders_by_hand: bool,
     /// Get a missing VISE or ViceHook together with the mod that needs it, without asking.
     pub fetch_loaders: bool,
+    /// The list of keys shows in the game. Kept here, not by its script alone: a runner update may take that away.
+    pub keys_in_game: bool,
+    /// The Windows key code that shows and hides that list, with the modifiers of `keys::pressed`.
+    pub keys_in_game_key: u32,
 }
 
 impl Settings {
@@ -173,6 +177,8 @@ impl Default for Settings {
             agents_may_change: false,
             loaders_by_hand: true,
             fetch_loaders: false,
+            keys_in_game: false,
+            keys_in_game_key: crate::keylist::KEY,
         }
     }
 }
@@ -255,7 +261,22 @@ impl App {
     /// Run a change under the claim, and log a failure.
     pub(crate) fn change<T>(&self, what: &str, f: impl FnOnce(&App) -> Result<T>) -> Result<T> {
         let _held = self.claim(true)?;
-        f(self).inspect_err(|e| say(&self.data, &format!("{what} failed: {e:#}")))
+        let got = f(self).inspect_err(|e| say(&self.data, &format!("{what} failed: {e:#}")));
+        self.refresh_keys_in_game(None);
+        got
+    }
+
+    /// Keep the list of keys the game shows up to date, when it is switched on. `all`: when already read.
+    fn refresh_keys_in_game(&self, all: Option<&[ModKeys]>) {
+        let done = (|| -> Result<()> {
+            let set = self.settings();
+            let Some(r) = self.runner()?.filter(|r| set.keys_in_game && crate::keylist::able(r)) else { return Ok(()) };
+            let read = if all.is_none() { keybindings_now(self)? } else { vec![] };
+            crate::keylist::set_in_game(&r, true, all.unwrap_or(&read), &set)
+        })();
+        if let Err(e) = done {
+            say(&self.data, &format!("The keys shown in the game could not be updated: {e:#}"));
+        }
     }
 }
 
@@ -1751,7 +1772,40 @@ pub struct ModKeys {
 /// so a mod installed tomorrow shows up by itself.
 #[tauri::command]
 async fn keybindings(s: Tauri<'_, App>) -> Res<Vec<ModKeys>> {
-    keybindings_now(&s).map_err(text)
+    let all = keybindings_now(&s).map_err(text)?;
+    s.refresh_keys_in_game(Some(&all));
+    Ok(all)
+}
+
+#[derive(Serialize)]
+struct KeysInGame {
+    on: bool,
+    key: String,
+}
+
+/// The list of keys in the game: `set` switches it, `key` is the key that shows it, as in `keys::pressed`, neither only asks.
+/// `None`: this runner cannot show it.
+#[tauri::command]
+async fn keys_in_game(s: Tauri<'_, App>, set: Option<bool>, key: Option<u32>) -> Res<Option<KeysInGame>> {
+    (|| {
+        let Some(r) = s.runner()? else { return Ok(None) };
+        if set.is_some() || key.is_some() {
+            let mut now = s.settings();
+            if let Some(vk) = key {
+                ensure!(crate::keys::pressed(vk).is_some(), "The list cannot open with this key. Choose another one, such as F11.");
+                now.keys_in_game_key = vk;
+            }
+            now.keys_in_game = set.unwrap_or(now.keys_in_game);
+            // A key alone, while the list is off, needs no script.
+            if set.is_some() || now.keys_in_game {
+                crate::keylist::set_in_game(&r, now.keys_in_game, &keybindings_now(&s)?, &now)?;
+            }
+            s.save_settings(now)?;
+        }
+        let now = s.settings();
+        Ok(crate::keylist::able(&r).then(|| KeysInGame { on: now.keys_in_game, key: crate::keylist::opening_key(now.keys_in_game_key).1 }))
+    })()
+    .map_err(text)
 }
 
 /// Stands for the runner where a record's id is expected: its keys, and its own settings file.
@@ -2207,6 +2261,7 @@ async fn copy_undo(app: AppHandle, to: PathBuf, done: Vec<Copied>) -> Res<Vec<St
 fn start_game(s: Tauri<App>) -> Res<()> {
     let r = s.idle_runner().map_err(text)?;
     let l = s.launcher(&r).ok_or("Choose your launcher in Settings first")?;
+    s.refresh_keys_in_game(None);
     play::start(&l).map_err(text)?;
     say(&s.data, &format!("Started {}", l.name));
     Ok(())
@@ -3007,7 +3062,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, site_open, site_close, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
-            uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, own_matches, link_mod, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, backups, restore_backup,
+            uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, own_matches, link_mod, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, keys_in_game, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, blocked, open_protection_history, restart_app, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, set_runner_test, forget_target, copy_preview, copy_mods, copy_undo, game_mods, move_preview, move_runner, move_undo, move_keep, share_saves, runner_saves, saves_missing_mods, import_saves,

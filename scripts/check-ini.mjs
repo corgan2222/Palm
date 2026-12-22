@@ -39,7 +39,7 @@ assert.equal(flip("yes", false), "no");
 assert.equal(setValue(text, all[2], flip(all[2].value, true)).split("\n")[8], "Autosave = True");
 
 // A pressed key is written the way the file already writes its keys.
-const { keyText } = await import("../src/keyname.ts");
+const { keyCode, keyText } = await import("../src/keyname.ts");
 const f7 = { code: "F7", keyCode: 0x76, ctrlKey: false, shiftKey: false, altKey: false };
 assert.equal(keyText(f7, "F6"), "F7");
 assert.equal(keyText(f7, "0x75"), "0x76");
@@ -51,4 +51,10 @@ assert.equal(keyText({ ...f7, code: "F11", keyCode: 0x7a, altKey: true }, "F11")
 assert.equal(keyText({ ...f7, code: "Insert", keyCode: 45, ctrlKey: true }, "HOME"), "CTRL+INSERT");
 assert.equal(keyText({ ...f7, ctrlKey: true, shiftKey: true }, "Ctrl+F6"), "Ctrl+Shift+F7");
 assert.equal(keyText({ ...f7, code: "ShiftLeft", keyCode: 16 }, "F6"), null);
+
+// The key that shows the list in the game, with what is held.
+assert.equal(keyCode(f7), 0x76);
+assert.equal(keyCode({ ...f7, code: "Minus", keyCode: 0xdb, shiftKey: true }), 0x2db, "? on a German keyboard");
+assert.equal(keyCode({ ...f7, ctrlKey: true, altKey: true }), 0x576);
+assert.equal(keyCode({ ...f7, code: "ShiftLeft", keyCode: 16, shiftKey: true }), null);
 console.log("check-ini: all fine");

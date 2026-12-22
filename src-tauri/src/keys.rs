@@ -56,6 +56,88 @@ fn from_code(vk: u32) -> Option<String> {
     })
 }
 
+/// Added to a key code for a modifier held with it.
+pub const CTRL: u32 = 0x100;
+pub const SHIFT: u32 = 0x200;
+pub const ALT: u32 = 0x400;
+
+/// The name of a pressed key, a key code with its modifiers: `Ctrl+F7`, and `?` for the character
+/// the user's keyboard types with it. `None` for Esc alone, which closes menus, and for an unknown key.
+pub fn pressed(code: u32) -> Option<String> {
+    let (vk, mut shift) = (code & 0xFF, code & SHIFT != 0);
+    if code >= ALT << 1 || code == 0x1B {
+        return None;
+    }
+    let key = match from_code(vk) {
+        Some(k) => k,
+        None => {
+            // The character already says that Shift is held.
+            let typed = layout::typed(vk, shift)?;
+            shift = false;
+            typed.to_string()
+        }
+    };
+    Some([(code & CTRL != 0, "Ctrl+"), (shift, "Shift+"), (code & ALT != 0, "Alt+")].iter().filter(|(on, _)| *on).map(|(_, n)| *n).collect::<String>() + &key)
+}
+
+/// The key codes one pressed key may have. A key such as German `ß` has another code when the game runs
+/// with another of the user's keyboard layouts, so all of them count.
+pub fn codes(vk: u32) -> Vec<u32> {
+    let mut all = vec![vk];
+    if from_code(vk).is_none() {
+        for twin in layout::twins(vk) {
+            if !all.contains(&twin) {
+                all.push(twin);
+            }
+        }
+    }
+    all
+}
+
+#[cfg(windows)]
+mod layout {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, GetKeyboardLayoutList, HKL, MAPVK_VK_TO_VSC, MAPVK_VSC_TO_VK, MapVirtualKeyExW, ToUnicodeEx};
+
+    /// The user's keyboard layouts, the one in use first.
+    fn all() -> Vec<HKL> {
+        let mut list: [HKL; 16] = [std::ptr::null_mut(); 16];
+        // SAFETY: the list is as long as said.
+        let (own, n) = unsafe { (GetKeyboardLayout(0), GetKeyboardLayoutList(16, list.as_mut_ptr())) };
+        std::iter::once(own).chain(list.into_iter().take(n.max(0) as usize)).collect()
+    }
+
+    pub fn typed(vk: u32, shift: bool) -> Option<char> {
+        let mut held = [0u8; 256];
+        held[0x10] = if shift { 0x80 } else { 0 };
+        all().into_iter().find_map(|l| {
+            let mut out = [0u16; 8];
+            // SAFETY: the buffers are as long as said. Flag 4: the keyboard's state stays as it is. A dead key gives -1 and its sign.
+            let n = unsafe { ToUnicodeEx(vk, MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC, l), held.as_ptr(), out.as_mut_ptr(), 8, 4, l) };
+            let c = (n != 0).then(|| char::decode_utf16(out).next()?.ok())??;
+            (!c.is_control() && !c.is_whitespace()).then_some(c)
+        })
+    }
+
+    pub fn twins(vk: u32) -> Vec<u32> {
+        let all = all();
+        // SAFETY: plain calls without pointers.
+        let place = unsafe { MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC, all[0]) };
+        if place == 0 {
+            return vec![];
+        }
+        all.into_iter().map(|l| unsafe { MapVirtualKeyExW(place, MAPVK_VSC_TO_VK, l) }).filter(|k| *k != 0).collect()
+    }
+}
+#[cfg(not(windows))]
+mod layout {
+    pub fn typed(_: u32, _: bool) -> Option<char> {
+        None
+    }
+    pub fn twins(_: u32) -> Vec<u32> {
+        vec![]
+    }
+}
+
 fn one(word: &str) -> Option<String> {
     let w = word.trim().to_ascii_uppercase();
     if let Some(hex) = w.strip_prefix("0X") {
@@ -338,6 +420,23 @@ mod tests {
             "tagline: Pick Jason's and Lucia's profile",
         ] {
             assert!(read(text).is_empty(), "{text}: {:?}", read(text));
+        }
+    }
+
+    #[test]
+    fn a_pressed_key_has_a_name_with_its_modifiers() {
+        assert_eq!(pressed(0x7A).as_deref(), Some("F11"));
+        assert_eq!(pressed(0x7A | CTRL | SHIFT | ALT).as_deref(), Some("Ctrl+Shift+Alt+F11"));
+        assert_eq!(pressed(0x1B | SHIFT).as_deref(), Some("Shift+Esc"));
+        assert_eq!((pressed(0x1B), pressed(0x10), pressed(0x800 | 0x7A)), (None, None, None));
+        assert_eq!(codes(0x7A), [0x7A]);
+        // A sign key is named by what this PC's keyboard types, so only its form is known here.
+        #[cfg(windows)]
+        {
+            let (bare, held) = (pressed(0xDB).unwrap(), pressed(0xDB | SHIFT).unwrap());
+            assert!(bare.chars().count() == 1 && held.chars().count() == 1 && bare != held, "{bare} {held}");
+            assert_eq!(codes(0xDB)[0], 0xDB);
+            println!("0xDB: {bare} {held} {:X?}", codes(0xDB));
         }
     }
 }

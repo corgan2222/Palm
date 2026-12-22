@@ -10,6 +10,7 @@ pub mod foundation;
 pub mod fsx;
 pub mod handoff;
 pub mod gamemods;
+pub mod keylist;
 pub mod keys;
 pub mod known;
 pub mod library;

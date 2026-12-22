@@ -111,6 +111,10 @@ export type Settings = {
   loadersByHand: boolean;
   /** Get a missing VISE or ViceHook with the mod that needs it, without asking. */
   fetchLoaders: boolean;
+  /** The list of keys shows in the game. */
+  keysInGame: boolean;
+  /** The Windows key code that shows it, with its modifiers as in `keyCode`. */
+  keysInGameKey: number;
 };
 /** A runner set up in Palm. The current one comes first. */
 export type RunnerTarget = {
@@ -373,6 +377,8 @@ export const api = {
   adopt: (paths: string[]) => invoke<Rec>("adopt", { paths }),
   adoptBase: (id: string) => invoke<Rec>("adopt_base", { id }),
   keybindings: () => invoke<ModKeys[]>("keybindings"),
+  /** The list of keys in the game: switch it, or choose its key by key code. Null: this runner cannot show it. */
+  keysInGame: (set?: boolean, key?: number) => invoke<{ on: boolean; key: string } | null>("keys_in_game", { set: set ?? null, key: key ?? null }),
   restart: () => invoke<void>("restart_app"),
   backups: () => invoke<Backup[]>("backups"),
   restore: (id: string) => invoke<void>("restore_backup", { id }),
