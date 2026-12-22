@@ -1922,22 +1922,49 @@ body {
   display: grid;
   gap: 12px;
 }
-.panel.runner {
-  padding: 14px 16px;
+.panel.run-list {
+  margin: 0;
+  padding: 2px 14px;
 }
-.panel.runner > * + * {
-  margin-top: 10px;
+.run-list > li + li {
+  margin: 0;
+  border-top: 1px solid var(--line);
 }
-.runner-top {
+.run-line {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-height: 46px;
 }
-.runner-top h2 {
-  font-size: 19px;
+.run-line .dot {
+  margin: 0;
 }
-.runner-top .state {
-  margin-left: auto;
+.run-line h2 {
+  font-size: 17px;
+}
+.run-line .icon svg {
+  transition: rotate 0.15s;
+}
+.open > .run-line .icon svg {
+  rotate: 180deg;
+}
+.run-used {
+  color: var(--green);
+  font-weight: 600;
+}
+.run-more {
+  display: grid;
+  gap: 10px;
+  padding: 2px 0 12px;
+}
+.run-list .problems {
+  margin: 0 0 10px;
+}
+.run-head {
+  margin: 6px 0 -4px;
+  color: var(--soft);
+  font-size: 14px;
+  font-weight: 500;
 }
 .paths {
   display: grid;
@@ -1995,70 +2022,9 @@ body {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.save-list {
-  display: grid;
-}
-.save-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 0;
-  border-top: 1px solid var(--line);
-}.runner-state {
-  display: grid;
-  justify-items: end;
-  gap: 2px;
-  text-align: right;
-}
-.state {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 11px 3px 9px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--raised);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.state .dot {
-  margin-right: 7px;
-}
-.state.ok {
-  border-color: color-mix(in srgb, var(--green) 35%, transparent);
-}
-.state.warn {
-  border-color: color-mix(in srgb, var(--yellow) 35%, transparent);
-}
-.state.bad {
-  border-color: color-mix(in srgb, var(--red) 40%, transparent);
-}
-.panel.runner.current {
-  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-  box-shadow: var(--hi), 0 0 0 1px color-mix(in srgb, var(--accent) 12%, transparent), 0 18px 50px -30px var(--accent);
-}
 .tag.plain {
   background: var(--raised);
   color: var(--soft);
-}
-.pathbox label {
-  display: block;
-  margin-bottom: 6px;
-  font-weight: 600;
-}
-.pathbox .row {
-  flex-wrap: nowrap;
-}
-.pathbox input {
-  flex: 1;
-  min-width: 0;
-}
-.pathbox input[aria-invalid="true"] {
-  border-color: color-mix(in srgb, var(--red) 60%, transparent);
-}
-.pathbox .bad-text {
-  margin-top: 6px;
 }
 .limits {
   padding: 12px 14px 12px 30px;
@@ -2088,9 +2054,6 @@ body {
   .scene .sun,
   .scene .palm {
     opacity: 0.35;
-  }
-  .pathbox .row {
-    flex-wrap: wrap;
   }
 }
 /* Home controls: everything useful at a glance, without scrolling. */
