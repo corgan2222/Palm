@@ -1540,6 +1540,15 @@ pub struct Loose {
     pub(crate) owner: Option<String>,
     /// The mod a file nobody manages belongs to, recognised by its name and checksum.
     known: Option<known::Hit>,
+    /// The version the file itself states, when no checksum tells it.
+    stated: Option<String>,
+}
+
+/// The version a file put there by hand states about itself, under its own name or its listing's.
+fn stated(f: &FoundMod, hit: Option<&known::Hit>) -> Option<String> {
+    let stem = f.name.split('.').next().unwrap_or_default();
+    let repo = hit.and_then(|h| h.uid.rsplit(['/', ':']).next()).unwrap_or_default();
+    pe::stated(&f.path, &[stem, hit.map_or("", |h| h.name.as_str()), repo])
 }
 
 #[tauri::command(async)]
@@ -1562,7 +1571,8 @@ pub(crate) fn mod_files_now(s: &App) -> Result<Vec<Loose>> {
                     .map(|r| r.info.name.clone())
                     .or_else(|| foundation::owner(&f.path, &base).map(|b| b.name.to_string()));
                 let known = if owner.is_none() { known::recognise(&f.path, &f.name, &table) } else { None };
-                Loose { found: f.clone(), owner, known }
+                let stated = if owner.is_none() && !known.as_ref().is_some_and(|k| k.exact) { stated(f, known.as_ref()) } else { None };
+                Loose { found: f.clone(), owner, known, stated }
             })
             .collect())
     })
@@ -1654,6 +1664,7 @@ async fn adopt(app: AppHandle, paths: Vec<PathBuf>) -> Res<Record> {
 impl App {
     /// A recognised mod is managed under its listing, with its version when the checksums match a
     /// release, and kept at its version when they do not. Anything else becomes a mod of its own.
+    /// Without a matching checksum, the version is the one its files state, if they agree.
     pub(crate) fn adopt_now(&self, paths: &[PathBuf]) -> Result<Record> {
         let r = self.runner()?.context("Set your Vodka folder first")?;
         let found = paths.iter().map(|p| scanned(&r, p)).collect::<Result<Vec<_>>>()?;
@@ -1661,6 +1672,9 @@ impl App {
         let table = known::load(&self.data);
         let hits: Vec<Option<known::Hit>> = found.iter().map(|f| known::recognise(&f.path, &f.name, &table)).collect();
         let one = hits[0].clone().filter(|h| hits.iter().all(|x| x.as_ref().is_some_and(|x| x.uid == h.uid)));
+        let mut says: Vec<String> = found.iter().zip(&hits).filter_map(|(f, h)| stated(f, h.as_ref())).collect();
+        says.dedup();
+        let says = says.pop().filter(|_| says.is_empty());
         let rec = match one {
             Some(h) => {
                 let mut info = self.find(&h.uid).unwrap_or_else(|_| known::info(&h));
@@ -1668,7 +1682,7 @@ impl App {
                     info.name = h.name.clone();
                 }
                 let exact = hits.iter().all(|x| x.as_ref().is_some_and(|x| x.exact && x.version == h.version));
-                self.library.adopt(&r, &found, info, h.version.filter(|_| exact), !exact)?
+                self.library.adopt(&r, &found, info, if exact { h.version } else { says }, !exact)?
             }
             None => {
                 let stem = first.name.split('.').next().unwrap_or(&first.name).to_string();
@@ -1679,7 +1693,7 @@ impl App {
                     category: "unsorted".into(),
                     ..Default::default()
                 };
-                self.library.adopt(&r, &found, info, None, false)?
+                self.library.adopt(&r, &found, info, says, false)?
             }
         };
         say(&self.data, &format!("Now managing {} ({} files), version {}", rec.info.name, rec.files.len(), rec.version.as_deref().unwrap_or("unknown")));

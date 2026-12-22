@@ -221,6 +221,7 @@ export const de: Record<string, string> = {
   // Own mods
   "Own mod": "Eigener Mod",
   "Not managed yet": "Noch nicht verwaltet",
+  "Its file says version {version}": "Laut Datei Version {version}",
   "Not managed yet. One click makes it your own mod, with a name, a note, a switch and backups.": "Noch nicht verwaltet. Ein Klick macht daraus deinen eigenen Mod, mit Namen, Notiz, Schalter und Sicherungen.",
   "Make it my own mod": "Zu meinem Mod machen",
   "Your own mod: Palm did not get it from a source. It still has a switch, a note, backups and undo, and updates once you enter where they come from below.": "Dein eigener Mod: Palm hat ihn nicht aus einer Quelle geholt. Er hat trotzdem Schalter, Notiz, Sicherungen und Rückgängig, und Updates, sobald du unten einträgst, woher sie kommen.",

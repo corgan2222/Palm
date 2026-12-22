@@ -674,6 +674,7 @@ export function Unmanaged({ list }: { list: Loose[] }) {
                 : t("Matches a release Palm knows.")
               : t("Changed or self-built: it matches no release Palm knows. Managing it keeps this version.")
             : t("Not managed yet. One click makes it your own mod, with a name, a note, a switch and backups.");
+          const says = new Set(g.map((x) => x.stated).filter(Boolean));
           const open = shown === f.path;
           return (
             <li key={f.path} className={`mod loose ${open ? "open" : ""} ${on ? "" : "dim"}`}>
@@ -681,7 +682,7 @@ export function Unmanaged({ list }: { list: Loose[] }) {
                 <div className="who">
                   <b>{k ? t("{name}, installed by hand", { name: k.name }) : f.name.replace(/\.[^.]+$/, "")}</b>
                   <small>
-                    {[about, g.map((x) => x.name).join(", "), size(g.reduce((n, x) => n + x.size, 0)), g.some((x) => x.shadowed) && t("Skipped, because another file has the same name")]
+                    {[about, says.size === 1 && t("Its file says version {version}", { version: [...says][0]! }), g.map((x) => x.name).join(", "), size(g.reduce((n, x) => n + x.size, 0)), g.some((x) => x.shadowed) && t("Skipped, because another file has the same name")]
                       .filter(Boolean)
                       .join(" · ")}
                   </small>
