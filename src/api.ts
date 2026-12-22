@@ -153,7 +153,11 @@ export type MoveDone = { fromDir: string; toDir: string; name: string; version: 
 /** A mod in the game's own folder. `kind`: it took the place of a library there, is a loader, or an .asi. `id` opens its settings. */
 export type GameMod = { id: string; name: string; kind: "stand-in" | "loader" | "plugin"; lib: string; original: string | null; version: string | null; settings: string[]; files: string[]; folder: string; listed: ModInfo | null };
 
+/** The Americas Launcher's list of shared save folders names one for the runner that is gone; `new` is where it is now. */
+export type SharedSaves = { file: string; name: string; old: string; new: string };
+
 export type Boot = {
+  shared: SharedSaves | null;
   moved: MoveOffer | null;
   moveDone: MoveDone | null;
   settings: Settings;
@@ -302,6 +306,7 @@ export const api = {
   moveRunner: (from: string, to: string, parts: MovePart[]) => invoke<Boot>("move_runner", { from, to, parts }),
   moveUndo: () => invoke<Boot>("move_undo"),
   moveKeep: () => invoke<Boot>("move_keep"),
+  shareSaves: () => invoke<Boot>("share_saves"),
   copyPreview: (from: string, to: string) => invoke<CopyItem[]>("copy_preview", { from, to }),
   copyMods: (from: string, to: string, ids: string[]) => invoke<Copied[]>("copy_mods", { from, to, ids }),
   runnerSaves: () => invoke<RunnerSaves[]>("runner_saves"),
