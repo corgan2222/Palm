@@ -1190,6 +1190,13 @@ export const de: Record<string, string> = {
   "1 file of a mod is in neither folder.": "1 Datei eines Mods liegt in keinem der beiden Ordner.",
   "{n} files of mods are in neither folder.": "{n} Dateien von Mods liegen in keinem der beiden Ordner.",
   "The move is done.": "Der Umzug ist fertig.",
+  "The Americas Launcher looks for {name}'s saves in a folder that is gone.": "Der Americas Launcher sucht die Spielstände von {name} in einem Ordner, den es nicht mehr gibt.",
+  "It will not start the game with shared saves until its list names the folder they are in now. Your saves are not touched, and the list as it was is kept beside it.":
+    "Mit geteilten Spielständen startet er das Spiel erst wieder, wenn seine Liste den Ordner nennt, in dem sie jetzt liegen. Deine Spielstände werden nicht angefasst, und die Liste bleibt im alten Stand daneben erhalten.",
+  "The launcher's list names the new folder now": "Die Liste des Launchers nennt jetzt den neuen Ordner",
+  "Name the new folder": "Neuen Ordner eintragen",
+  "The launcher's list of save folders is in order": "Die Liste der Speicherordner im Launcher ist in Ordnung",
+  "The launcher's list of save folders is not as expected": "Die Liste der Speicherordner im Launcher sieht anders aus als erwartet",
   "1 mod is in {name} now.": "1 Mod ist jetzt in {name}.",
   "{n} mods are in {name} now.": "{n} Mods sind jetzt in {name}.",
   "The old folder is still there.": "Der alte Ordner liegt noch da.",

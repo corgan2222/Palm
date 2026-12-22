@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -96,6 +96,51 @@ pub struct Done {
     pub before: Vec<Record>,
     pub runner_exe: Option<PathBuf>,
     pub mods_dir: Option<PathBuf>,
+}
+
+/// The Americas Launcher shares saves between runners and keeps each runner's save folder in a
+/// list. When it moved the runner's data, the list may still name the old folder, and it then
+/// refuses to start the game.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Shared {
+    /// The launcher's list.
+    pub file: PathBuf,
+    pub name: String,
+    /// The save folder the list names; it is gone.
+    pub old: PathBuf,
+    /// The same folder beside the runner, where it is now.
+    pub new: PathBuf,
+}
+
+const SHARING: &str = "shared-saves/sharing.json";
+
+/// The entry for this runner in the launcher's list, when its folder is gone and the runner has it now.
+pub fn shared(launcher: &Path, runner_dir: &Path, runner_name: &str) -> Option<Shared> {
+    let file = launcher.join(SHARING);
+    let list: serde_json::Value = serde_json::from_slice(&fs::read(&file).ok()?).ok()?;
+    let runners = list["Runners"].as_array()?;
+    let listed = |dir: &Path| runners.iter().any(|r| r["Folder"].as_str().is_some_and(|f| runner::same_path(Path::new(f), dir)));
+    runners.iter().find_map(|r| {
+        let old = PathBuf::from(r["Folder"].as_str()?);
+        let name = r["Name"].as_str()?;
+        // ...\data\<title>\saves: the title's folder is the same beside the runner
+        let title = old.parent()?.file_name()?;
+        let new = runner_dir.join("data").join(title).join("saves");
+        // A drive that is not plugged in is not a folder that is gone.
+        let gone = !old.exists() && old.ancestors().last().is_some_and(Path::exists);
+        (name.eq_ignore_ascii_case(runner_name) && old.file_name()? == "saves" && gone && new.is_dir() && !listed(&new))
+            .then(|| Shared { file: file.clone(), name: name.into(), old, new })
+    })
+}
+
+/// Name the new folder in the launcher's list. Nothing else in it changes; the list as it was is kept beside it.
+pub fn share(s: &Shared) -> Result<()> {
+    let text = fs::read_to_string(&s.file)?;
+    let (old, new) = (serde_json::to_string(&s.old)?, serde_json::to_string(&s.new)?);
+    ensure!(text.matches(&old).count() == 1, "The launcher's list of save folders is not as expected");
+    fs::copy(&s.file, s.file.with_extension("json.before-palm"))?;
+    fsx::write_atomic(&s.file, text.replace(&old, &new).as_bytes())
 }
 
 /// The path below `base`, whatever the case of the letters.
@@ -383,6 +428,35 @@ mod tests {
             fs::write(d.join("vodka.exe"), "MZ").unwrap();
         }
         (t, old, new)
+    }
+
+    #[test]
+    fn the_launchers_list_of_save_folders_follows_the_runner() {
+        let (t, _old, new) = two();
+        let al = t.path().join("AmericasLauncher");
+        let gone = t.path().join("larp").join("data").join("7952987A").join("saves");
+        let other = t.path().join("CNF").join("data").join("7952987A").join("saves");
+        fs::create_dir_all(&other).unwrap();
+        fs::create_dir_all(al.join("shared-saves")).unwrap();
+        let list = serde_json::json!({"Title": "7952987A", "Runners": [{"Id": "cnf", "Name": "Larpcity", "Folder": other}, {"Id": "vodka", "Name": "Vodka", "Folder": gone}], "Origins": {"a|B": {"Id": "vodka", "Name": "Vodka"}}});
+        fs::write(al.join(SHARING), list.to_string()).unwrap();
+        assert_eq!(shared(&al, &new, "Vodka"), None, "the runner has no such folder: nothing to point at");
+        let now = new.join("data").join("7952987A").join("saves");
+        fs::create_dir_all(&now).unwrap();
+        assert_eq!(shared(&al, &new, "Larpcity"), None, "another runner's folder is there");
+        let mut twice = list.clone();
+        twice["Runners"][0]["Folder"] = serde_json::json!(now);
+        fs::write(al.join(SHARING), twice.to_string()).unwrap();
+        assert_eq!(shared(&al, &new, "Vodka"), None, "another runner in the list uses that folder already");
+        fs::write(al.join(SHARING), list.to_string()).unwrap();
+        let s = shared(&al, &new, "vodka").expect("the folder the list names is gone and the runner has it");
+        assert_eq!((&s.old, &s.new), (&gone, &now));
+        share(&s).unwrap();
+        let after: serde_json::Value = serde_json::from_slice(&fs::read(al.join(SHARING)).unwrap()).unwrap();
+        assert_eq!(after["Runners"][1]["Folder"], serde_json::json!(now));
+        assert_eq!((&after["Runners"][0], &after["Origins"]), (&list["Runners"][0], &list["Origins"]), "the rest is untouched");
+        assert!(al.join("shared-saves/sharing.json.before-palm").is_file());
+        assert_eq!(shared(&al, &new, "Vodka"), None, "nothing left to do");
     }
 
     #[test]

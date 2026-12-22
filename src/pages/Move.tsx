@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Check, Truck } from "lucide-react";
+import { ArrowRight, Check, Save, Truck } from "lucide-react";
 import { api, size, type MovePart, type MovePreview } from "../api";
 import { Button, Modal, useStore } from "../ui";
 import { en, t, tn, tr } from "../i18n";
@@ -113,7 +113,7 @@ function MoveDialog({ onClose }: { onClose: () => void }) {
 export function MoveNote() {
   const s = useStore();
   const [asking, setAsking] = useState(false);
-  const { moved: o, moveDone: d } = s.boot;
+  const { moved: o, moveDone: d, shared: sh } = s.boot;
   return (
     <>
       {o && (
@@ -142,6 +142,20 @@ export function MoveNote() {
               {t("Keep it")}
             </Button>
           </div>
+        </div>
+      )}
+      {sh && (
+        <div className="note">
+          <p>
+            <Save size={17} aria-hidden />{" "}
+            <b>{t("The Americas Launcher looks for {name}'s saves in a folder that is gone.", { name: tr(sh.name) })}</b>{" "}
+            {t("It will not start the game with shared saves until its list names the folder they are in now. Your saves are not touched, and the list as it was is kept beside it.")}
+            <br />
+            <span className="soft path">
+              {sh.old} <ArrowRight size={13} aria-hidden /> {sh.new}
+            </span>
+          </p>
+          <Button onClick={() => void s.attempt(async () => s.setBoot(await api.shareSaves()), t("The launcher's list names the new folder now"))}>{t("Name the new folder")}</Button>
         </div>
       )}
       {asking && o && <MoveDialog onClose={() => setAsking(false)} />}
