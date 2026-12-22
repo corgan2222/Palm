@@ -2019,18 +2019,40 @@ fn start_game(s: Tauri<App>) -> Res<()> {
     Ok(())
 }
 
-#[tauri::command(async)]
-fn save_list(s: Tauri<App>) -> Vec<saves::Copy> {
-    saves::list(&s.save_store())
+#[derive(Serialize)]
+pub struct SaveCopy {
+    #[serde(flatten)]
+    copy: saves::Copy,
+    /// Whose saves these are, when that runner is still set up.
+    runner: Option<String>,
 }
 
-/// Copy the saves now. False when the newest copy is already the same.
+#[tauri::command(async)]
+fn save_list(s: Tauri<App>) -> Vec<SaveCopy> {
+    let owners = s.save_owners();
+    saves::list(&s.save_store())
+        .into_iter()
+        .map(|copy| {
+            let titles = copy.titles();
+            let runner = owners.iter().find(|(_, _, home)| titles.iter().any(|t| runner::same_path(t, home))).map(|(_, name, _)| name.clone());
+            SaveCopy { copy, runner }
+        })
+        .collect()
+}
+
+/// Copy every runner's saves now. False when the newest copies are already the same.
 #[tauri::command]
 async fn save_now(app: AppHandle) -> Res<bool> {
     work(app, "Copying the saves", |s| {
-        let titles = s.titles(&s.idle_runner()?);
-        ensure!(titles.iter().any(|t| t.join("saves").is_dir()), "Palm found no saves yet. Play and save once first.");
-        Ok(saves::keep(&s.save_store(), &titles, "Saved by you", true)?.is_some())
+        s.nothing_runs()?;
+        let (mut found, mut new) = (false, false);
+        for (exe, ..) in s.save_owners() {
+            let titles = s.titles(&s.runner_at(&exe)?);
+            found |= titles.iter().any(|t| t.join("saves").is_dir());
+            new |= saves::keep(&s.save_store(), &titles, "Saved by you", true)?.is_some();
+        }
+        ensure!(found, "Palm found no saves yet. Play and save once first.");
+        Ok(new)
     })
     .await
 }
@@ -2038,9 +2060,11 @@ async fn save_now(app: AppHandle) -> Res<bool> {
 #[tauri::command]
 async fn save_restore(app: AppHandle, id: String) -> Res<()> {
     work(app, "Restoring the saves", move |s| {
-        let r = s.idle_runner()?;
-        // Not optional here: restoring must itself be possible to undo.
-        saves::keep(&s.save_store(), &s.titles(&r), "Before restoring a save", true)?;
+        s.nothing_runs()?;
+        let copy = saves::list(&s.save_store()).into_iter().find(|c| c.id == id).context("This copy no longer exists")?;
+        // Not optional here: restoring must itself be possible to undo. The copy may belong to
+        // another runner than the one in use, so its own folders are the ones to keep.
+        saves::keep(&s.save_store(), &copy.titles(), "Before restoring a save", true)?;
         saves::restore(&s.save_store(), &id)?;
         say(&s.data, &format!("Restored saves {id}"));
         Ok(())
@@ -2062,6 +2086,10 @@ pub struct RunnerSaves {
 }
 
 impl App {
+    fn nothing_runs(&self) -> Result<()> {
+        ensure!(!self.targets().iter().any(|t| t.running), "Close the game first.");
+        Ok(())
+    }
     /// Where a runner keeps its saves, even before the game has saved there once.
     fn save_home(&self, r: &Runner) -> Option<PathBuf> {
         if r.custom {
@@ -2069,26 +2097,25 @@ impl App {
         }
         self.titles(r).into_iter().next().or_else(|| Some(r.data_dir.clone().unwrap_or_else(|| local().join("larp").join("data")).join(saves::TITLE)))
     }
+    /// Every saves folder with its runner. A stable and a test Vodka share one: it is listed
+    /// once, under both names, so it is never imported onto itself.
+    fn save_owners(&self) -> Vec<(PathBuf, String, PathBuf)> {
+        let mut out: Vec<(PathBuf, String, PathBuf)> = vec![];
+        for t in self.targets() {
+            let Some(home) = self.runner_at(&t.exe).ok().and_then(|r| self.save_home(&r)) else { continue };
+            match out.iter_mut().find(|(_, _, h)| runner::same_path(h, &home)) {
+                Some(o) => o.1 = format!("{} + {}", o.1, t.name),
+                None => out.push((t.exe, t.name, home)),
+            }
+        }
+        out
+    }
 }
 
 /// Saves in every runner set up, except a custom folder.
 #[tauri::command(async)]
 fn runner_saves(s: Tauri<App>) -> Vec<RunnerSaves> {
-    // A stable and a test Vodka share one saves folder: list it once, so it is never imported onto itself.
-    let mut seen: Vec<PathBuf> = vec![];
-    s.targets()
-        .into_iter()
-        .filter_map(|t| {
-            let r = s.runner_at(&t.exe).ok().filter(|r| !r.custom)?;
-            let home = s.save_home(&r)?;
-            if seen.iter().any(|h| runner::same_path(h, &home)) {
-                return None;
-            }
-            seen.push(home.clone());
-            let saves = saves::summary(&home);
-            Some(RunnerSaves { exe: t.exe, name: t.name, saves })
-        })
-        .collect()
+    s.save_owners().into_iter().map(|(exe, name, home)| RunnerSaves { exe, name, saves: saves::summary(&home) }).collect()
 }
 
 #[derive(Serialize)]

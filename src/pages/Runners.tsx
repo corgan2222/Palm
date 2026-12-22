@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
-import { ArrowRight, Copy, FolderOpen, FolderSearch, Search, TriangleAlert } from "lucide-react";
-import { ago, api, pickFolder, pickRunner, type RunnerSaves, type RunnerTarget } from "../api";
-import { Button, Head, Modal, Tabs, useStore } from "../ui";
+import { useState } from "react";
+import { Copy, FolderOpen, FolderSearch, Search, TriangleAlert } from "lucide-react";
+import { api, pickFolder, pickRunner, type RunnerTarget } from "../api";
+import { Button, Head, Tabs, useStore } from "../ui";
+import { Saves } from "./Saves";
 import { Transfer } from "./Transfer";
 import { en, t, tn, tr } from "../i18n";
 
@@ -263,111 +264,6 @@ function Custom() {
         </>
       )}
     </section>
-  );
-}
-
-/** Each runner's saves, and importing one runner's saves into another, with a warning about mods. */
-function Saves() {
-  const s = useStore();
-  const [list, setList] = useState<RunnerSaves[] | null>(null);
-  const [ask, setAsk] = useState<{ from: RunnerSaves; to: RunnerSaves; mods: { id: string; name: string }[] } | null>(null);
-  const [copy, setCopy] = useState<{ from: RunnerSaves; to: RunnerSaves } | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => void api.runnerSaves().then(setList, () => setList([])), [s.tick]);
-  const check = (from: RunnerSaves, to: RunnerSaves) =>
-    void s.attempt(async () => setAsk({ from, to, mods: await api.savesMissingMods(from.exe, to.exe) }));
-  const run = async () => {
-    if (!ask) return;
-    setBusy(true);
-    const ok = await s.attempt(() => api.importSaves(ask.from.exe, ask.to.exe), t("{from} saves are now in {to}", { from: ask.from.name, to: ask.to.name }));
-    setBusy(false);
-    if (ok) {
-      setAsk(null);
-      setList(await api.runnerSaves().catch(() => list));
-    }
-  };
-  const running = s.boot.targets.some((x) => x.running);
-  if (!list) return <section className="panel"><p className="soft">{t("Looking for saves…")}</p></section>;
-  if (list.length < 2) return <section className="panel"><p className="soft">{t("Set up two runners to move saves between them.")}</p></section>;
-  return (
-    <>
-      <section className="panel">
-        <p className="soft">{t("Import saves to keep playing the same game in another runner. The saves already there are backed up first (Settings, Game saves).")}</p>
-        <ul className="save-list">
-          {list.map((r) => (
-            <li key={r.exe}>
-              <span className={`dot ${r.saves ? "ok" : ""}`} />
-              <b>{r.name}</b>
-              <span className="soft num grow">
-                {r.saves ? `${r.saves.slots ? tn(r.saves.slots, "1 slot", "{n} slots") : t("Saves found")}${r.saves.last ? ` · ${t("saved {when}", { when: ago(r.saves.last) })}` : ""}` : t("No saves yet")}
-              </span>
-              {r.saves &&
-                list
-                  .filter((o) => o.exe !== r.exe)
-                  .map((o) => (
-                    <Button key={o.exe} icon={<ArrowRight size={15} />} disabled={running} onClick={() => check(r, o)}>
-                      {t("Import into {name}", { name: o.name })}
-                    </Button>
-                  ))}
-            </li>
-          ))}
-        </ul>
-      </section>
-      {ask && (
-        <Modal
-          title={t("Import {from} saves into {to}?", { from: ask.from.name, to: ask.to.name })}
-          onClose={() => !busy && setAsk(null)}
-          locked={busy}
-          foot={
-            <>
-              <Button onClick={() => setAsk(null)} disabled={busy}>
-                {t("Cancel")}
-              </Button>
-              {ask.mods.length > 0 && (
-                <Button
-                  kind="main"
-                  disabled={busy}
-                  onClick={() => {
-                    setCopy({ from: ask.from, to: ask.to });
-                    setAsk(null);
-                  }}
-                >
-                  {t("Copy the mods to {name}", { name: ask.to.name })}
-                </Button>
-              )}
-              <Button kind={ask.mods.length ? "danger" : "main"} busy={busy} onClick={() => void run()}>
-                {ask.mods.length ? t("Import anyway") : t("Import saves")}
-              </Button>
-            </>
-          }
-        >
-          <p>
-            {ask.to.saves
-              ? t("{name}'s own saves are replaced. Palm copies them to your save backups first, so you can restore them from Settings, Game saves.", { name: ask.to.name })
-              : t("{name} has no saves yet, so nothing is replaced.", { name: ask.to.name })}
-          </p>
-          {ask.mods.length > 0 && (
-            <div className="note stack">
-              <p>
-                <b>{tn(ask.mods.length, "{from} has 1 mod on that {to} does not have.", "{from} has {n} mods on that {to} does not have.", { from: ask.from.name, to: ask.to.name })}</b>{" "}
-                {t("A save made with mods may rely on them, so some things might not work in {name}. Copying the mods over first is recommended.", { name: ask.to.name })}
-              </p>
-              <p className="soft">{ask.mods.map((m) => m.name).join(", ")}</p>
-            </div>
-          )}
-        </Modal>
-      )}
-      {copy && (
-        <Transfer
-          start={{ from: copy.from.exe, to: copy.to.exe }}
-          onClose={() => {
-            const back = copy;
-            setCopy(null);
-            check(back.from, back.to); // comes back to the import, with the mods that are still missing
-          }}
-        />
-      )}
-    </>
   );
 }
 

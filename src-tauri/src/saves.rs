@@ -94,7 +94,8 @@ pub fn keep(store: &Path, titles: &[PathBuf], why: &str, by_hand: bool) -> Resul
     };
     let (sha, size) = read()?;
     let old = list(store);
-    if let Some(c) = old.first().filter(|c| c.sha == sha && c.from == from) {
+    // The newest copy of these same folders: copies of another runner's saves may lie between.
+    if let Some(c) = old.iter().find(|c| c.from == from).filter(|c| c.sha == sha) {
         if !by_hand || c.by_hand {
             return Ok(None);
         }
@@ -128,6 +129,13 @@ pub fn keep(store: &Path, titles: &[PathBuf], why: &str, by_hand: bool) -> Resul
 pub fn forget(store: &Path, id: &str) -> Result<()> {
     ensure!(list(store).iter().any(|c| c.id == id), "This copy no longer exists");
     Ok(fs::remove_dir_all(store.join(id))?)
+}
+
+impl Copy {
+    /// The title folders this copy came from, and goes back to.
+    pub fn titles(&self) -> Vec<PathBuf> {
+        self.from.iter().filter_map(|d| d.parent()).map(Into::into).collect()
+    }
 }
 
 /// Put a copy back where it came from. The caller copies the present saves first.
@@ -310,6 +318,17 @@ mod tests {
         assert_eq!(list(&store).len(), 2);
         forget(&store, &first.id).unwrap();
         assert!(restore(&store, &first.id).is_err() && forget(&store, "../x").is_err());
+    }
+
+    #[test]
+    fn a_copy_knows_its_own_folders_and_other_runners_do_not_cause_repeats() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b, store) = (title(&t.path().join("a")), title(&t.path().join("b")), t.path().join("store"));
+        let first = keep(&store, &[a.clone()], "x", true).unwrap().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        let other = keep(&store, &[b.clone()], "x", true).unwrap().unwrap();
+        assert_eq!((first.titles(), other.titles()), (vec![a.clone()], vec![b]));
+        assert!(keep(&store, &[a], "x", true).unwrap().is_none(), "unchanged since its own newest copy");
     }
 
     #[test]

@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Copy, ExternalLink, FolderOpen } from "lucide-react";
-import { ago, api, day, versionText, pickFolder, pickLauncher, pickRunner, size, type Backup, type GitHub, type SaveCopy, type Settings } from "../api";
+import { ago, api, day, versionText, pickFolder, pickLauncher, pickRunner, type Backup, type GitHub, type Settings } from "../api";
 import { Button, Head, Link, Modal, Restart, Switch, Tabs, useStore } from "../ui";
-import { en, locale, t, tn, tr } from "../i18n";
+import { en, t, tn, tr } from "../i18n";
 import { Faq } from "./Faq";
 import { Loaders } from "./Loaders";
+import { Saves } from "./Saves";
 
 const Line = ({ name, text, children }: { name: string; text?: ReactNode; children?: ReactNode }) => (
   <div className="set">
@@ -145,13 +146,11 @@ export function SettingsPage() {
   const set = s.boot.settings;
   const view = s.views.settings ?? "folders";
   const [backups, setBackups] = useState<Backup[]>([]);
-  const [saves, setSaves] = useState<SaveCopy[]>([]);
   const [log, setLog] = useState<string | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     void api.backups().then(setBackups);
-    void api.saves().then(setSaves);
   }, [s.tick]);
 
   const save = async (p: Partial<Settings>) => {
@@ -163,7 +162,7 @@ export function SettingsPage() {
     const p = await pickFolder(title);
     if (p) await save({ [k]: p });
   };
-  const toggle = (k: "reduceMotion" | "sounds" | "refreshOnStart" | "deleteAfterInstall" | "saveCopies" | "startupNotice" | "loadersByHand" | "fetchLoaders" | "classicLayout", name: string, text?: string) => (
+  const toggle = (k: "reduceMotion" | "sounds" | "refreshOnStart" | "deleteAfterInstall" | "startupNotice" | "loadersByHand" | "fetchLoaders" | "classicLayout", name: string, text?: string) => (
     <Line name={name} text={text}>
       <Switch on={set[k]} label={name} onChange={(v) => void save({ [k]: v })} />
     </Line>
@@ -353,73 +352,7 @@ export function SettingsPage() {
         </section>
       )}
 
-      {view === "saves" && (
-        <section className="panel">
-          <h2>{t("Game saves")}</h2>
-          {toggle("saveCopies", t("Copy my saves before mods change"), t("Palm keeps the last 20 of these copies, and every copy you make yourself."))}
-          <Line name={t("Copy my saves now")}>
-            <Button
-              disabled={s.boot.runner?.running}
-              onClick={() =>
-                void s.attempt(async () => {
-                  s.toast((await api.saveNow()) ? t("Saves copied") : t("The newest copy is already the same"));
-                  await s.reload();
-                })
-              }
-            >
-              {t("Copy now")}
-            </Button>
-          </Line>
-          {saves.length > 0 && (
-            <details>
-              <summary>
-                {tn(saves.length, "1 copy", "{n} copies")}
-              </summary>
-              {saves.map((c) => (
-                <Line
-                  key={c.id}
-                  name={new Date(c.at).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })}
-                  text={`${tr(c.why)}, ${size(c.size)}`}
-                >
-                  <Button
-                    disabled={s.boot.runner?.running}
-                    onClick={() =>
-                      setAsk({
-                        title: t("Go back to these saves?"),
-                        text: t("Your progress since then is replaced. Palm copies your present saves first, so you can return to them."),
-                        go: t("Restore saves"),
-                        run: async () => {
-                          await api.restoreSave(c.id);
-                          s.toast(t("Saves restored"));
-                          await s.reload();
-                        },
-                      })
-                    }
-                  >
-                    {t("Restore")}
-                  </Button>
-                  <Button
-                    kind="quiet"
-                    onClick={() =>
-                      setAsk({
-                        title: t("Delete this copy?"),
-                        text: t("Only Palm's copy goes. Your game's own saves stay. This cannot be undone."),
-                        go: t("Delete copy"),
-                        run: async () => {
-                          await api.forgetSave(c.id);
-                          await s.reload();
-                        },
-                      })
-                    }
-                  >
-                    {t("Delete")}
-                  </Button>
-                </Line>
-              ))}
-            </details>
-          )}
-        </section>
-      )}
+      {view === "saves" && <Saves />}
 
       {view === "backups" && (
         <section className="panel">

@@ -3505,6 +3505,17 @@ nav.rail.wide > .rail-dot {
 .move-way .path {
   overflow-wrap: anywhere;
 }
+.move-way select {
+  width: 100%;
+  margin: 4px 0;
+  font-weight: 600;
+}
+.move-way > .icon {
+  align-self: center;
+}
+.copy-all {
+  padding-left: 13px;
+}
 .move-way > svg {
   align-self: center;
   color: var(--soft);
