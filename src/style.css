@@ -3943,27 +3943,28 @@ dialog footer {
 .card .sum + .runs {
   margin-top: 2px;
 }
-.run-list {
+/* The other .run-list, a .panel, is the Runners page. */
+.run-list:not(.panel) {
   display: grid;
   gap: 10px;
   padding: 0;
   list-style: none;
 }
-.run-list li {
+.run-list:not(.panel) li {
   display: grid;
   grid-template-columns: 84px minmax(0, 1fr);
   gap: 10px;
   align-items: start;
 }
-.run-list .run {
+.run-list:not(.panel) .run {
   justify-self: start;
 }
-.run-list b {
+.run-list:not(.panel) b {
   display: block;
   font-size: 14px;
   line-height: 1.35;
 }
-.run-list small {
+.run-list:not(.panel) small {
   display: block;
   line-height: 1.4;
 }
