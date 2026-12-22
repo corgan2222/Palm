@@ -29,6 +29,8 @@ pub struct Net {
     dir: PathBuf,
     /// Host -> unix time before which it must not be asked again.
     wait: Mutex<HashMap<String, u64>>,
+    /// Questions GitHub's API still answers, and the unix time that count starts over.
+    left: Mutex<Option<(u64, u64)>>,
     /// GitHub's API and its sign-in pages. Only a test or a debug build points them elsewhere.
     api: String,
     login_page: String,
@@ -37,6 +39,9 @@ pub struct Net {
     /// GitHub turned the saved sign-in down and Palm signed out by itself.
     pub dropped: AtomicBool,
 }
+
+/// Of GitHub's 60 anonymous questions an hour, those background work leaves for the user's own clicks.
+const RESERVE: u64 = 40;
 
 /// Said when GitHub answers 401 to a signed-in request.
 pub const DROPPED: &str = "GitHub no longer accepts your sign-in, so Palm signed you out. Sign in again in Settings, Mod sources.";
@@ -76,7 +81,7 @@ impl Net {
             Some(a) => (a.clone(), a),
             None => ("https://api.github.com".into(), "https://github.com".into()),
         };
-        Ok(Self { client, dir, wait: Mutex::default(), api, login_page, auth, vault, dropped: AtomicBool::new(false) })
+        Ok(Self { client, dir, wait: Mutex::default(), left: Mutex::default(), api, login_page, auth, vault, dropped: AtomicBool::new(false) })
     }
 
     /// Error text when `host` asked us to wait.
@@ -131,6 +136,7 @@ impl Net {
         *self.auth.lock().unwrap() = Some(auth);
         self.dropped.store(false, Ordering::SeqCst);
         // A wait from the anonymous limit does not apply to the new one.
+        *self.left.lock().unwrap() = None;
         if let Some(h) = reqwest::Url::parse(&self.api).ok().and_then(|u| u.host_str().map(str::to_owned)) {
             self.wait.lock().unwrap().remove(&h);
         }
@@ -186,9 +192,20 @@ impl Net {
         }
     }
 
+    /// May work the user did not ask for put a question to GitHub's API now?
+    pub fn spare(&self) -> bool {
+        let used_up = self.left.lock().unwrap().is_some_and(|(n, reset)| n <= RESERVE && unix() < reset);
+        !used_up && reqwest::Url::parse(&self.api).is_ok_and(|u| self.waiting(u.host_str().unwrap_or_default()).is_none())
+    }
+
     /// Note a rate-limit answer. Returns true when the response was one.
     pub fn limited(&self, resp: &reqwest::Response) -> bool {
         let h = |n: &str| resp.headers().get(n).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
+        // Searches have a count of their own.
+        let core = resp.headers().get("x-ratelimit-resource").is_none_or(|v| v == "core");
+        if let (true, Some(n), Some(reset)) = (core && resp.url().host_str().is_some_and(|x| self.is_api(x)), h("x-ratelimit-remaining"), h("x-ratelimit-reset")) {
+            *self.left.lock().unwrap() = Some((n, reset));
+        }
         let code = resp.status().as_u16();
         if code != 429 && !(code == 403 && (h("x-ratelimit-remaining") == Some(0) || h("retry-after").is_some())) {
             return false;
@@ -363,6 +380,21 @@ mod tests {
         net.get(&format!("http://{api}/redirects"), 0, 1000, false).await.unwrap();
         assert!(seen_api.recv().unwrap().contains("authorization"));
         assert!(!seen_other.recv().unwrap().contains("authorization"));
+    }
+
+    #[tokio::test]
+    async fn background_work_leaves_questions_for_the_user() {
+        let t = tempfile::tempdir().unwrap();
+        let told = |left: u64, what: &str, reset: u64| format!("HTTP/1.1 200 OK\r\nX-RateLimit-Resource: {what}\r\nX-RateLimit-Remaining: {left}\r\nX-RateLimit-Reset: {reset}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}");
+        let soon = unix() + 600;
+        let (api, _seen) = stand_in(vec![told(41, "core", soon), told(3, "search", soon), told(40, "core", soon), told(40, "core", unix() - 1)]);
+        let mut net = Net::new(t.path().join("cache"), None).unwrap();
+        net.api = format!("http://{api}");
+        assert!(net.spare(), "nothing known yet");
+        for (n, spare) in [true, true, false, true].into_iter().enumerate() {
+            net.get(&format!("http://{api}/{n}"), 0, 1000, false).await.unwrap();
+            assert_eq!(net.spare(), spare, "after answer {n}");
+        }
     }
 
     #[tokio::test]

@@ -30,12 +30,14 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 | --- | --- |
 | Home | Start the game, switch mod sets, see updates, new mods and anything that needs attention |
 | Discover | Browse by type and source, search, filter and sort GTA VI mods, save favourites, keep your own lists, and install one with a click. Each tile shows its source and, where the source gives them, stars, likes and downloads |
-| Your mods (bottom left, `Ctrl I`) | Every mod as a tile, with the tabs All mods, Enabled, Disabled and Updates, a search, a type filter and sorting. Click a tile for its version, source, dependencies, settings, notes and uninstall. Tools holds mod sets, key bindings, loaders, files put there by hand, and sharing or copying your list |
+| Your mods (bottom left, `Ctrl I`) | VISE and ViceHook on top, with their menus and switches, then every mod as a tile or in a list, with the tabs All mods, Enabled, Disabled and Updates, a search, a type filter and sorting. A tile shows the installed version, a waiting update and possible problems, and links to the mod's page and settings. Click it for everything else. The list also shows mod sets and files put there by hand. Tools holds mod sets, loaders, files put there by hand, and sharing or copying your list |
+| Key bindings (under Search) | Which mod uses which key, keys two mods share, and changing a key in place |
 | Downloads | Progress, pause, resume, cancel, retry, one by one or all at once |
 | Runners | Switch between the supported runners, Vodka, Shadder and LMB, set each one up, open its program, mods and saves folders, copy mods across. A **Custom folder** installs into any folder you choose; Palm only copies, backs up and removes files there, and cannot start the game, read saves or say whether mods work |
-| Settings | Folders, sources, launcher, colours, sounds, game save copies, backups and undo, log, and questions and answers about foundations, folders, keeping versions and own mods |
+| Settings | Folders, sources, launcher, colours, sounds, game save copies, backups and undo, and the log |
+| FAQ (under Play) | The Help Center: answers and step-by-step fixes by topic, with a search and buttons that open the page an answer talks about |
 
-**Install** downloads the best file for Vodka, verifies it, checks it against your setup and puts the files in place. Palm asks you something only when there is a real conflict, a missing dependency such as VISE, several versions to choose from, a security question, or a mod its author shares in a way that must be done by hand. Things Palm is merely unsure about are kept as notes and never stop an install.
+**Install** downloads the best file for Vodka, verifies it, checks it against your setup and puts the files in place. Palm asks you something only when there is a real conflict, a missing dependency such as VISE, several versions to choose from, a second mod menu, a security question, or a mod its author shares in a way that must be done by hand. Things Palm is merely unsure about are kept as notes and never stop an install.
 
 **Play** starts the game when Palm can ask Vodka's or LMB's own launcher to do so. With any other launcher, Palm only opens it and you press play there.
 
@@ -43,7 +45,7 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 
 **Enabled means loaded:** a mod counts as enabled only while your runner will load it: its files are switched on, in a folder the runner reads, and its loader is on. One that is switched on but cannot load is under Disabled as "Not loading", with the reason.
 
-**Loaders:** VISE and ViceHook are the loaders other mods run on. Your mods > Tools > Loaders shows them with their version, updates and the mods that need them, whether Palm installed them or you did. Turning one off first names the mods that stop working, and installing a mod that needs one offers to bring it along.
+**Loaders:** VISE and ViceHook are the loaders other mods run on. They stand at the top of Your mods with their version, updates and the mods that need them, whether Palm installed them or you did. Turning one off first names the mods that stop working, and installing a mod that needs one offers to bring it along.
 
 **One place per file:** which loader picks up a file depends on its folder. `mods\*.dll` is loaded by the runner, `mods\*.asi` by ViceHook when it sits there and otherwise by the runner, `plugins\*.asi` and `scripts\*.luau` by VISE. Palm checks these folders all the time and names two problems, each with one button: a file that loads twice because it is in mods and in plugins (turn one copy off), and a file that lies where nothing loads it (move it, or get VISE). VISE and ViceHook run side by side: VISE leaves its own ViceHook bridge out when ViceHook is there.
 

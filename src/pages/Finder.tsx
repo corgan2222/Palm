@@ -23,6 +23,8 @@ export function Finder({ onClose }: { onClose: () => void }) {
     { name: t("Discover"), kind: t("Page"), go: () => s.go("discover") },
     { name: t("Your mods (Installed)"), kind: t("Page"), go: () => s.go("installed") },
     { name: t("Downloads"), kind: t("Page"), go: () => s.go("downloads") },
+    { name: t("Key bindings"), kind: t("Page"), go: () => s.go("keys") },
+    { name: t("Help Center"), kind: t("Page"), go: () => s.go("help") },
     ...SETTINGS.map(([id, name]) => ({ name: t(name), kind: t("Settings"), go: () => s.go("settings", id) })),
     { name: t("Check for updates"), kind: t("Action"), go: () => void s.checkUpdates() },
     ...s.installed.map((i) => ({

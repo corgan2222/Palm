@@ -3,7 +3,6 @@ import { Copy, ExternalLink, FolderOpen } from "lucide-react";
 import { ago, api, day, versionText, pickFolder, pickLauncher, pickRunner, type Backup, type GitHub, type Settings } from "../api";
 import { Button, Head, Link, Modal, Restart, Switch, Tabs, useStore } from "../ui";
 import { en, t, tn, tr } from "../i18n";
-import { Faq } from "./Faq";
 import { Loaders } from "./Loaders";
 import { Saves } from "./Saves";
 
@@ -26,7 +25,6 @@ export const SETTINGS: [id: string, name: string][] = [
   ["behaviour", en("Behaviour")],
   ["saves", en("Game saves")],
   ["backups", en("Backups")],
-  ["questions", en("Questions")],
   ["about", en("About Palm")],
 ];
 export const COLOURS = [
@@ -413,8 +411,6 @@ export function SettingsPage() {
           ))}
         </section>
       )}
-
-      {view === "questions" && <Faq />}
 
       {view === "about" && (
         <section className="panel">

@@ -5,7 +5,7 @@ import type { Job, Target } from "./install";
 import type { AiCase } from "./pages/AskAi";
 import { en, locale, t, tn, tr } from "./i18n";
 
-export type Page = "home" | "discover" | "installed" | "downloads" | "runners" | "settings";
+export type Page = "home" | "discover" | "installed" | "downloads" | "runners" | "keys" | "help" | "settings";
 
 export type Store = {
   boot: Boot;

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pencil } from "lucide-react";
 import { api, type KeyUse, type ModKeys } from "../api";
-import { Button, Modal, useStore } from "../ui";
+import { Button, Head, Modal, useStore } from "../ui";
 import { fields, setValue } from "../ini";
 import { keyText } from "../keyname";
 import { Options } from "./Installed";
@@ -103,13 +103,23 @@ function KeyEdit({ mod, use, onClose }: { mod: ModKeys; use: KeyUse; onClose: ()
 const MOST = 12;
 
 /** The keys two switched-on mods both state. A loader's menu that is off does not count. */
-export function clashes(all: ModKeys[]): { key: string; names: string[] }[] {
+function clashes(all: ModKeys[]): { key: string; names: string[] }[] {
   const uses = all.filter((m) => m.on).flatMap((m) => [...new Set(m.keys.filter((k) => !k.off).map((k) => k.key))].map((key) => ({ key, name: m.name })));
   return [...new Set(uses.map((u) => u.key))].map((key) => ({ key, names: uses.filter((u) => u.key === key).map((u) => u.name) })).filter((c) => c.names.length > 1);
 }
 
+/** The page: opened from the main menu, under Search. */
+export function KeysPage() {
+  return (
+    <>
+      <Head title={t("Key bindings")} text={t("Which key opens what, and keys two mods share.")} />
+      <Keys />
+    </>
+  );
+}
+
 /** Which mod uses which key. Read from each installed mod, so a new mod shows up by itself. */
-export function Keys() {
+function Keys() {
   const s = useStore();
   const [all, setAll] = useState<ModKeys[] | null>(null);
   const [edit, setEdit] = useState<{ mod: ModKeys; use: KeyUse } | null>(null);

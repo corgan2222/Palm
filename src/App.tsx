@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ArrowUpCircle, Check, Compass, Cpu, Download, House, ScrollText, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
+import { ArrowUpCircle, Check, CircleHelp, Compass, Cpu, Download, House, Keyboard, ScrollText, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
 import { api, MOD_FILES, pickLauncher, versionText, type Boot, type Catalogue, type Installed, type Item, type Updates } from "./api";
 import { useInstaller, type Failed } from "./install";
 import { en, resolve, setLang, t, tn, tr } from "./i18n";
@@ -16,6 +16,8 @@ import { Downloads } from "./pages/Downloads";
 import { SettingsPage } from "./pages/Settings";
 import { Setup } from "./pages/Setup";
 import { AskDialog } from "./pages/Ask";
+import { Faq } from "./pages/Faq";
+import { KeysPage } from "./pages/Keys";
 import { Finder } from "./pages/Finder";
 import { Notes } from "./pages/Notes";
 import { Legal } from "./pages/Legal";
@@ -59,6 +61,12 @@ function Titlebar() {
   );
 }
 
+/** Says what the number on a menu button counts. */
+const waits = (id: Page, n: number) => (id === "installed" ? tn(n, "1 update waiting", "{n} updates waiting") : t("{n} waiting", { n }));
+
+/** Palm checks the mods of every runner. Only those of the one in use can be seen and updated, so only they count. */
+const here = (id: string, installed: Installed[]) => id.startsWith("foundation:") || installed.some((i) => i.record.id === id);
+
 export function App() {
   const [boot, setBoot] = useState<Boot | null>(null);
   const [fatal, setFatal] = useState("");
@@ -100,6 +108,17 @@ export function App() {
     const id = Date.now() + Math.random();
     // The user decides in Windows Security itself; Palm never changes it.
     if (bad && /Windows[ -]S(ecurity|icherheit)/.test(text)) action = { label: t("Open Protection history"), run: () => void api.openProtectionHistory().catch(() => {}) };
+    // Signed in, GitHub answers 5,000 questions an hour instead of 60.
+    if (bad && /(Signing in to|Anmeldung bei) GitHub/.test(text))
+      action = {
+        label: t("Sign in to GitHub"),
+        run: () => {
+          near.current = [];
+          setTrail([]);
+          setViews((all) => ({ ...all, settings: "sources" }));
+          setPage("settings");
+        },
+      };
     setToasts((all) => [...all.slice(-2), { id, text, bad, action }]);
     if (!action) setTimeout(() => dismiss(id), bad ? 9000 : 4000);
   }, []);
@@ -181,7 +200,7 @@ export function App() {
         if (b.showNotes) setNotes("update");
         if (b.settings.startPage === "installed" || NAV.some(([id]) => id === b.settings.startPage)) setPage(b.settings.startPage as Page);
         void refreshCatalogue(false).then(() => {
-          if (b.settings.refreshOnStart && b.settings.onboarded) void api.checkUpdates().then(setUpdates, () => {});
+          if (b.settings.refreshOnStart && b.settings.onboarded) void api.checkUpdates(false).then(setUpdates, () => {});
         });
       })
       .catch((e) => setFatal(String(e)));
@@ -249,11 +268,20 @@ export function App() {
     }, ok ? 6000 : 0);
   }, [boot, attempt, reload]);
 
+  // Another runner has its own VISE and ViceHook, so what was found for the last one no longer holds.
+  const checked = useRef(false);
+  checked.current = !!updates;
+  const runnerDir = boot?.runner?.dir;
+  useEffect(() => {
+    if (runnerDir && checked.current) void api.checkUpdates(false).then(setUpdates, () => {});
+  }, [runnerDir]);
+
   // An update found earlier no longer counts once the mod is at that version, however it got there.
   const live = useMemo(() => {
     if (!updates) return null;
     const bare = (v: string | null) => (v ?? "").replace(/^v/i, "");
     const left = Object.entries(updates.updates)
+      .filter(([id]) => here(id, installed))
       // A loader that was there by hand has a record once Palm manages it: its update moves to that record.
       .map(([id, u]) => [installed.find((i) => `foundation:${i.record.framework}` === id)?.record.id ?? id, u] as const)
       .filter(([id, u]) => !installed.some((i) => i.record.id === id && bare(i.record.version) === bare(u.tag)));
@@ -270,10 +298,11 @@ export function App() {
         install: (t) => void install(t),
         checkUpdates: async () => {
           await attempt(async () => {
-            const u = await api.checkUpdates();
+            const u = await api.checkUpdates(true);
             setUpdates(u);
-            const n = Object.values(u.updates).filter((x) => !x.kept).length;
-            const kept = Object.keys(u.updates).length - n;
+            const mine = Object.entries(u.updates).filter(([id]) => here(id, installed));
+            const n = mine.filter(([, x]) => !x.kept).length;
+            const kept = mine.length - n;
             toast(
               u.errors.length
                 ? t("Could not check: {why}", { why: u.errors.map(tr).join("; ") })
@@ -393,19 +422,26 @@ export function App() {
               {RAIL.map(([id, name, Icon]) => {
                 const n = count[id];
                 return (
-                  <button key={id} type="button" aria-label={t(name)} title={t(name)} aria-current={page === id && !mod ? "page" : undefined} onClick={() => {
+                  <button key={id} type="button" aria-label={t(name)} title={n ? `${t(name)}: ${waits(id, n)}` : t(name)} aria-current={page === id && !mod ? "page" : undefined} onClick={() => {
                       if (page !== id || mod) play("nav");
                       store.go(id);
                     }}>
                     <Icon size={21} />
                     {wide && <span>{t(name)}</span>}
-                    {!!n && <i aria-label={t("{n} waiting", { n })}>{n}</i>}
+                    {!!n && <i aria-label={waits(id, n)}>{n}</i>}
                   </button>
                 );
               })}
               <button type="button" aria-label={t("Search")} title={`${t("Search")} (${t("Ctrl K")})`} onClick={() => setFinding(true)}>
                 <Search size={21} />
                 {wide && <span>{t("Search")}</span>}
+              </button>
+              <button type="button" aria-label={t("Key bindings")} title={t("Key bindings")} aria-current={page === "keys" && !mod ? "page" : undefined} onClick={() => {
+                  if (page !== "keys" || mod) play("nav");
+                  store.go("keys");
+                }}>
+                <Keyboard size={21} />
+                {wide && <span>{t("Key bindings")}</span>}
               </button>
               <div className="push" />
               {palmUpdate && !updating && (
@@ -420,6 +456,13 @@ export function App() {
                   {wide && <span>{playLabel(boot)}</span>}
                 </button>
               )}
+              <button type="button" aria-label={t("FAQ")} title={`${t("FAQ")}: ${t("Help and answers to common questions")}`} aria-current={page === "help" && !mod ? "page" : undefined} onClick={() => {
+                  if (page !== "help" || mod) play("nav");
+                  store.go("help");
+                }}>
+                <CircleHelp size={21} />
+                {wide && <span>{t("FAQ")}</span>}
+              </button>
               <button type="button" aria-label={t("Release notes")} title={t("Release notes")} onClick={() => setNotes("asked")}>
                 <ScrollText size={21} />
                 {wide && <span>{t("Release notes")}</span>}
@@ -449,13 +492,20 @@ export function App() {
                 }}>
                 <Icon size={19} />
                 <span>{t(name)}</span>
-                {!!count[id] && <i aria-label={t("{n} waiting", { n: count[id]! })}>{count[id]}</i>}
+                {!!count[id] && <i aria-label={waits(id, count[id]!)}>{count[id]}</i>}
               </button>
             ))}
             <button type="button" onClick={() => setFinding(true)}>
               <Search size={19} />
               <span>{t("Search")}</span>
               <kbd>{t("Ctrl K")}</kbd>
+            </button>
+            <button type="button" aria-current={page === "keys" && !mod ? "page" : undefined} onClick={() => {
+                if (page !== "keys" || mod) play("nav");
+                store.go("keys");
+              }}>
+              <Keyboard size={19} />
+              <span>{t("Key bindings")}</span>
             </button>
             <div className="push" />
             {palmUpdate && !updating && (
@@ -469,6 +519,13 @@ export function App() {
                 <span>{playLabel(boot)}</span>
               </Button>
             )}
+            <button type="button" title={t("Help and answers to common questions")} aria-current={page === "help" && !mod ? "page" : undefined} onClick={() => {
+                if (page !== "help" || mod) play("nav");
+                store.go("help");
+              }}>
+              <CircleHelp size={19} />
+              <span>{t("FAQ")}</span>
+            </button>
             <button
               type="button"
               className={`mine-btn ${count.installed ? "waiting" : ""}`}
@@ -530,6 +587,10 @@ export function App() {
               <Downloads />
             ) : page === "runners" ? (
               <Runners />
+            ) : page === "keys" ? (
+              <KeysPage />
+            ) : page === "help" ? (
+              <Faq />
             ) : (
               <SettingsPage />
             )}

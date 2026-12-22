@@ -1165,7 +1165,7 @@ h2 + .mods {
 .line .icon svg {
   transition: rotate 0.15s;
 }
-.open .line .icon svg {
+.open .line .icon[aria-expanded] svg {
   rotate: 180deg;
 }
 .more {
@@ -2412,6 +2412,12 @@ nav.rail > button {
   padding: 0;
   border-radius: 12px;
 }
+/* Room for the update button in the smallest window. */
+@media (max-height: 700px) {
+  nav.rail > button:not(.rail-logo) {
+    height: 36px;
+  }
+}
 nav.rail > button[aria-current] {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent);
@@ -2736,17 +2742,100 @@ nav.rail > .rail-play:not(:disabled):hover {
   .mrow .art {
     width: 96px;
   }
-}.faq details {
-  padding: 10px 0;
+}/* Help Center: one readable column. Answers unfold by themselves, without script. */
+main > .help {
+  max-width: 940px;
+  interpolate-size: allow-keywords;
+}
+.help > * + * {
+  margin-top: 14px;
+}
+.help h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.help h2 svg {
+  color: var(--accent);
+}
+.help .panel > details {
+  margin: 0;
   border-top: 1px solid var(--line);
 }
-.faq summary {
-  cursor: pointer;
+.help .panel > h2 + details {
+  margin-top: 8px;
+}
+.help summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: auto;
+  padding: 11px 8px;
+  border-radius: 8px;
+  color: var(--text);
+  font-weight: 600;
+  list-style: none;
+  transition: color var(--fast), background var(--fast);
+}
+.help summary:hover {
+  background: var(--raised);
+}
+.help summary svg {
+  flex: none;
+  color: var(--soft);
+  transition: rotate var(--med) var(--ease);
+}
+.help details[open] > summary svg {
+  rotate: 180deg;
+  color: var(--accent);
+}
+.help details::details-content {
+  height: 0;
+  overflow: clip;
+  opacity: 0;
+  transition: height var(--med) var(--ease), opacity var(--med), content-visibility var(--med) allow-discrete;
+}
+.help details[open]::details-content {
+  height: auto;
+  opacity: 1;
+}
+[data-still="true"] .help details::details-content {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .help details::details-content {
+    transition: none;
+  }
+}
+.answer {
+  max-width: 76ch;
+  padding: 2px 8px 16px;
+  user-select: text;
+}
+.answer > * + * {
+  margin-top: 10px;
+}
+.answer ol {
+  display: grid;
+  gap: 5px;
+  padding-left: 22px;
+}
+.answer li::marker {
+  color: var(--accent);
   font-weight: 600;
 }
-.faq p {
-  margin: 8px 0 0;
-  max-width: 75ch;
+.answer .hint {
+  display: flex;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgb(245 198 90 / 0.08);
+  color: #f7dfa6;
+}
+.answer .hint svg {
+  flex: none;
+  margin-top: 3px;
 }
 .src {
   display: inline-flex;
@@ -3184,12 +3273,6 @@ button.pill:not(:disabled):hover {
 .health.as-btn:hover {
   background: color-mix(in srgb, currentColor 20%, transparent);
 }
-.health.as-btn svg {
-  transition: rotate 0.15s;
-}
-.health.as-btn[aria-expanded="true"] svg {
-  rotate: 180deg;
-}
 .match {
   padding: 12px 14px;
   border: 1px solid color-mix(in srgb, var(--green) 40%, transparent);
@@ -3202,9 +3285,6 @@ button.pill:not(:disabled):hover {
 
 .health.as-btn.found {
   color: var(--green);
-}
-.health.as-btn.found > svg:first-child {
-  rotate: none;
 }
 
 /* A Vodka test build, beside its name on Runners. */
@@ -3559,6 +3639,37 @@ nav.rail.wide > .rail-dot {
 .card.own h3 {
   margin: 3px 0 0;
 }
+.quick {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+.card.own .quick .icon {
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  margin: -4px 0;
+}
+.flags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.flags .pill {
+  margin: 0;
+  padding: 4px 10px;
+}
+.flags .health {
+  padding: 3px 10px;
+  font-size: 13px;
+}
+.card.own .flags {
+  margin-top: 6px;
+}
+.grounds > * + * {
+  margin-top: 8px;
+}
 .card.own .author {
   display: block;
   min-height: 1.5em;
@@ -3567,8 +3678,18 @@ nav.rail.wide > .rail-dot {
   white-space: nowrap;
   color: var(--soft);
 }
+/* The switches of a row line up, also beside a tile with an update or a problem. */
+.card.own,
+.card.own .info {
+  display: flex;
+  flex-direction: column;
+}
+.card.own .info {
+  flex: 1;
+}
 .card.own .by {
-  margin-top: 8px;
+  margin-top: auto;
+  padding-top: 8px;
 }
 .card.own .by > .row {
   flex-wrap: nowrap;
@@ -3576,15 +3697,11 @@ nav.rail.wide > .rail-dot {
 }
 /* Above the name's click area, which covers the tile. */
 .card.own .switch,
+.card.own .quick,
+.card.own .flags > button,
 .card.own .by .btn {
   position: relative;
   z-index: 1;
-}
-.by svg.yellow {
-  color: var(--yellow);
-}
-.by svg.red {
-  color: var(--red);
 }
 .mod-status {
   display: inline-flex;
@@ -3657,7 +3774,7 @@ dialog.side .art {
     translate: 24px 0;
   }
 }
-.side .state {
+:is(.side, .more) .state {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -3666,32 +3783,32 @@ dialog.side .art {
   border-radius: 12px;
   background: var(--raised);
 }
-.side .state > div {
+:is(.side, .more) .state > div {
   flex: 1;
   min-width: 0;
 }
-.side .state.update {
+:is(.side, .more) .state.update {
   border-color: color-mix(in srgb, var(--accent) 40%, transparent);
 }
-.side .facts {
+:is(.side, .more) .facts {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 7px 18px;
 }
-.side .facts dt {
+:is(.side, .more) .facts dt {
   color: var(--soft);
 }
-.side .facts dd {
+:is(.side, .more) .facts dd {
   margin: 0;
   overflow-wrap: anywhere;
 }
-.side .facts .src-link {
+:is(.side, .more) .facts .src-link {
   padding: 0;
   border: 0;
   background: none;
   color: var(--accent);
 }
-.side .advanced > * + * {
+:is(.side, .more) .advanced > * + * {
   margin-top: 14px;
 }
 .side dialog {

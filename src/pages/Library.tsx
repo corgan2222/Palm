@@ -1,10 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Boxes, Check, Copy, Download, ExternalLink, FolderOpen, FolderSearch, Gamepad2, Keyboard, Layers, Package, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, TriangleAlert, Wrench, X } from "lucide-react";
+import { ArrowUpCircle, Boxes, Check, ChevronDown, Copy, Download, ExternalLink, FolderOpen, FolderSearch, Gamepad2, Layers, LayoutGrid, List, Package, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, TriangleAlert, Wrench, X } from "lucide-react";
 import { api, CATEGORIES, day, pickMod, SOURCES, VICEHOOK, VISE, type Foundation, type Installed, type Loose, type ModInfo, type Spot } from "../api";
 import { Art, Button, Category, Empty, Findings, gameMoved, Get, Head, Modal, Switch, Tabs, useStore, verdictText, VodkaTag } from "../ui";
 import { GameMods } from "./GameMods";
 import { Base, Keep, Note, Options, Own, Places, Remove, Sets, Unmanaged, WhatsNew } from "./Installed";
-import { clashes, Keys } from "./Keys";
 import { KeyClash } from "./Loaders";
 import { Share } from "./Share";
 import { Transfer } from "./Transfer";
@@ -14,7 +13,13 @@ const NEEDS: Record<string, string> = { vise: "VISE", vicehook: "ViceHook", "scr
 const SORTS: Record<string, string> = { name: en("Name"), changed: en("Last changed"), type: en("Type of mod"), attention: en("Problems first") };
 const VERDICT = { red: 0, yellow: 1, green: 2 };
 const TABS = ["all", "enabled", "disabled", "updates"];
-const TOOLS = ["tools", "sets", "keys", "loaders", "folders", "game", "share", "copy"];
+const TOOLS = ["tools", "sets", "loaders", "folders", "game", "share", "copy"];
+/** Tiles, or a list whose rows unfold. Kept across starts, like the view of Discover. */
+const VIEWS = [
+  ["tiles", en("Tiles"), LayoutGrid],
+  ["rows", en("List"), List],
+] as const;
+const VIEW_KEY = "palm.installed.view";
 // Kept while the app runs.
 const kept = { sort: "name", tab: "all" };
 
@@ -74,6 +79,80 @@ function useSwitch(mod: Installed) {
   };
 }
 
+/** The listed mods an own mod may be: Palm looks for a listing by its name. */
+function useMatches({ record: r }: Installed) {
+  const s = useStore();
+  const own = r.info.source === "file";
+  const [matches, setMatches] = useState<ModInfo[]>([]);
+  useEffect(() => {
+    // Once it is linked it is no longer an own mod, and the offer goes with that.
+    if (own) void api.ownMatches(r.id).then(setMatches, () => setMatches([]));
+    else setMatches([]);
+  }, [own, r.id, s.catalogue]);
+  return matches;
+}
+
+/** The mod's own page and its settings, one click away on a tile or row. */
+function Quick({ mod }: { mod: Installed }) {
+  const s = useStore();
+  const { record: r, options } = mod;
+  const [editing, setEditing] = useState(false);
+  const page = r.info.repoUrl || r.info.page;
+  return (
+    <span className="quick">
+      {page && (
+        <button type="button" className="icon box" title={t("Original page")} aria-label={t("Original page of {name}", { name: r.info.name })} onClick={() => void s.attempt(() => api.openUrl(page))}>
+          <ExternalLink size={16} />
+        </button>
+      )}
+      {options.length > 0 && (
+        <button type="button" className="icon box" title={t("Mod settings")} aria-label={t("Settings of {name}", { name: r.info.name })} onClick={() => setEditing(true)}>
+          <SlidersHorizontal size={16} />
+        </button>
+      )}
+      {editing && <Options id={r.id} name={r.info.name} paths={options} onClose={() => setEditing(false)} />}
+    </span>
+  );
+}
+
+/** What Palm found about a mod, in words. */
+function Problems({ mod, open, onOpen }: { mod: Installed; open?: boolean; onOpen: () => void }) {
+  return (
+    <button type="button" className={`health as-btn ${mod.health.verdict}`} aria-expanded={open} title={open ? t("Hide what Palm found") : t("Show what Palm found")} onClick={onOpen}>
+      <TriangleAlert size={14} aria-hidden /> {verdictText(mod.health)}
+    </button>
+  );
+}
+
+/** What waits for the user on a tile or row: an update, a problem, a listing that fits. */
+function Flags({ mod, on, open, update = true, onOpen }: { mod: Installed; on: boolean; open?: boolean; update?: boolean; onOpen: () => void }) {
+  const s = useStore();
+  const { record: r } = mod;
+  const matches = useMatches(mod);
+  const fresh = update && !s.jobs[r.info.uid] ? (s.updates?.updates[r.id] ?? s.updates?.kept?.[r.id]) : undefined;
+  const trouble = on && asks(mod);
+  if (!fresh && !trouble && !matches.length) return null;
+  return (
+    <div className="flags">
+      {fresh && (
+        <button type="button" className="pill" disabled={s.boot.runner?.running} title={t("Update {name}", { name: r.info.name })} onClick={() => s.install({ key: r.info.uid, name: r.info.name })}>
+          <ArrowUpCircle size={13} aria-hidden /> {t("Update: {version}", { version: fresh.tag })}
+        </button>
+      )}
+      {trouble && <Problems mod={mod} open={open} onOpen={onOpen} />}
+      {matches.length > 0 && (
+        <button type="button" className="health as-btn found" aria-expanded={open} title={t("Palm lists a mod by this name. Open to link them.")} onClick={onOpen}>
+          <Wrench size={14} aria-hidden /> {t("Mod recognised")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The installed version and the author. A listed mod whose version nobody knows says so. */
+const about = ({ record: r }: Installed) =>
+  [r.version ?? (r.info.repo ? t("version unknown") : ""), r.info.author || (r.info.source === "file" ? t("Own mod") : t("Unknown author"))].filter(Boolean).join(" · ");
+
 /** Enabled only when the runner loads it. One that is switched on but not loaded says so. */
 function Status({ mod, on }: { mod: Installed; on: boolean }) {
   const [look, word] = mod.active ? ["on", t("Enabled")] : on ? ["idle", t("Not loading")] : ["", t("Disabled")];
@@ -92,18 +171,21 @@ function Tile({ mod, update, onOpen }: { mod: Installed; update: boolean; onOpen
     <article className={`card own ${mod.active ? "" : "dim"}`}>
       <Art mod={r.info} />
       <div className="info">
-        <Category id={r.info.category} />
+        <div className="top">
+          <Category id={r.info.category} />
+          <Quick mod={mod} />
+        </div>
         <h3>
           <button type="button" title={r.info.name} onClick={onOpen}>
             {r.info.name}
           </button>
         </h3>
-        <small className="author">{r.info.author || (r.info.source === "file" ? t("Own mod") : t("Unknown author"))}</small>
+        <small className="author" title={about(mod)}>
+          {about(mod)}
+        </small>
+        <Flags mod={mod} on={sw.on} update={!update} onOpen={onOpen} />
         <div className="by">
-          <span className="row">
-            <Status mod={mod} on={sw.on} />
-            {sw.on && asks(mod) && <TriangleAlert size={15} className={mod.health.verdict} aria-label={verdictText(mod.health)} />}
-          </span>
+          <Status mod={mod} on={sw.on} />
           {s.jobs[r.info.uid] ? (
             <Get mod={r.info} />
           ) : update ? (
@@ -120,20 +202,57 @@ function Tile({ mod, update, onOpen }: { mod: Installed; update: boolean; onOpen
   );
 }
 
-/** Everything about one mod: what people look for first, the rest under Advanced. */
-function Panel({ mod, onClose }: { mod: Installed; onClose: () => void }) {
+/** One mod in the list view. It unfolds in place. */
+function Row({ mod }: { mod: Installed }) {
   const s = useStore();
-  const { record: r, health, options, state } = mod;
-  const sw = useSwitch(mod);
-  const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const { record: r } = mod;
+  const sw = useSwitch(mod);
+  const flip = () => setOpen(!open);
+  const note = s.boot.settings.notes[r.info.uid];
+  const more = [about(mod), r.selfBuilt ? t("Changed or self-built") : r.keep && t("Version kept"), sw.on && mod.vodka.kind === "none" && t("Not tested on Vodka")];
+  return (
+    <li className={`mod ${open ? "open" : ""} ${sw.on ? "" : "dim"} ${s.updates?.updates[r.id] ? "has-update" : ""}`}>
+      <div className="line">
+        <button type="button" className="art-btn" title={t("Details of {name}", { name: r.info.name })} aria-label={t("Details of {name}", { name: r.info.name })} onClick={r.info.repo ? () => s.openMod(r.info.uid) : flip}>
+          <Art mod={r.info} />
+        </button>
+        <div className="who">
+          <b>{r.info.name}</b>
+          <small>{more.filter(Boolean).join(" · ")}</small>
+          {note && <small className="mine">{note}</small>}
+        </div>
+        <Flags mod={mod} on={sw.on} open={open} onOpen={flip} />
+        {s.jobs[r.info.uid] && <Get mod={r.info} />}
+        {(!sw.on || !mod.active || !sw.can) && <Status mod={mod} on={sw.on} />}
+        <WhatsNew mod={mod} />
+        <Quick mod={mod} />
+        {sw.control}
+        <button type="button" className="icon" aria-expanded={open} aria-label={t("Details of {name}", { name: r.info.name })} onClick={flip}>
+          <ChevronDown size={18} />
+        </button>
+      </div>
+      {open && (
+        <div className="more">
+          <Inside row mod={mod} sw={sw} />
+          <Button kind="danger" icon={<Trash2 size={15} />} disabled={s.boot.runner?.running} onClick={() => setRemoving(true)}>
+            {t("Uninstall")}
+          </Button>
+        </div>
+      )}
+      {sw.confirm}
+      {removing && <Remove mod={mod} onClose={() => setRemoving(false)} />}
+    </li>
+  );
+}
+
+/** Everything about one mod: what people look for first, the rest under Advanced. */
+function Inside({ mod, sw, row }: { mod: Installed; sw: ReturnType<typeof useSwitch>; row?: boolean }) {
+  const s = useStore();
+  const { record: r, health, state } = mod;
   const own = r.info.source === "file";
-  // An own mod may be a listed one: Palm looks for a listing by its name.
-  const [matches, setMatches] = useState<ModInfo[]>([]);
-  useEffect(() => {
-    if (own) void api.ownMatches(r.id).then(setMatches, () => setMatches([]));
-    else setMatches([]);
-  }, [own, r.id, s.catalogue]);
+  const matches = useMatches(mod);
   const running = s.boot.runner?.running;
   const fresh = s.updates?.updates[r.id] ?? s.updates?.kept?.[r.id];
   const page = r.info.page || r.info.repoUrl;
@@ -153,44 +272,29 @@ function Panel({ mod, onClose }: { mod: Installed; onClose: () => void }) {
   const moved = problems.some((f) => f.fix === "seen");
   const folder = r.files[0]?.path.replace(/[\\/][^\\/]+$/, "");
   return (
-    <Modal
-      side
-      glass
-      title={r.info.name}
-      onClose={onClose}
-      foot={
-        <>
-          <Button kind="danger" icon={<Trash2 size={15} />} disabled={running} onClick={() => setRemoving(true)}>
-            {t("Uninstall")}
-          </Button>
-          {options.length > 0 && (
-            <Button icon={<SlidersHorizontal size={15} />} onClick={() => setEditing(true)}>
-              {t("Mod settings")}
-            </Button>
-          )}
-        </>
-      }
-    >
-      <Art mod={r.info} />
-      <div className="state">
-        <div>
-          <Status mod={mod} on={sw.on} />
-          <p className="soft">
-            {mod.active
-              ? state === "fixed"
-                ? t("It has no switch: it is active while it is installed.")
-                : state === "partly"
-                  ? t("Part of it is switched off.")
-                  : s.boot.runner?.custom
-                    ? t("Its files are in place and switched on in your folder.")
-                    : t("{name} loads it when the game starts.", { name: s.boot.runner?.name ?? "" })
-              : sw.on
-                ? t("It is switched on, but it does not load: {why}.", { why: tr(mod.idle) })
-                : t("It stays installed and does nothing until you turn it on.")}
-          </p>
+    <>
+      {/* A row has its switch in the line above and only says why it does not load. */}
+      {!(row && mod.active) && (
+        <div className="state">
+          <div>
+            <Status mod={mod} on={sw.on} />
+            <p className="soft">
+              {mod.active
+                ? state === "fixed"
+                  ? t("It has no switch: it is active while it is installed.")
+                  : state === "partly"
+                    ? t("Part of it is switched off.")
+                    : s.boot.runner?.custom
+                      ? t("Its files are in place and switched on in your folder.")
+                      : t("{name} loads it when the game starts.", { name: s.boot.runner?.name ?? "" })
+                : sw.on
+                  ? t("It is switched on, but it does not load: {why}.", { why: tr(mod.idle) })
+                  : t("It stays installed and does nothing until you turn it on.")}
+            </p>
+          </div>
+          {!row && sw.control}
         </div>
-        {sw.control}
-      </div>
+      )}
       {fresh && (
         <div className="state update">
           <div>
@@ -222,6 +326,7 @@ function Panel({ mod, onClose }: { mod: Installed; onClose: () => void }) {
           </div>
         </>
       )}
+      {matches.length > 0 && <Own rec={r} matches={matches} />}
       {r.info.summary && <p>{r.info.summary}</p>}
       <dl className="facts">
         <dt>{t("Version")}</dt>
@@ -251,7 +356,6 @@ function Panel({ mod, onClose }: { mod: Installed; onClose: () => void }) {
         <dd>{typeOf(mod)}</dd>
       </dl>
       <Note uid={r.info.uid} name={r.info.name} />
-      {matches.length > 0 && <Own rec={r} matches={matches} />}
       <details>
         <summary>{t("Advanced")}</summary>
         <div className="advanced">
@@ -286,6 +390,38 @@ function Panel({ mod, onClose }: { mod: Installed; onClose: () => void }) {
           )}
         </div>
       </details>
+    </>
+  );
+}
+
+/** One mod in a panel along the right edge, opened from its tile. */
+function Panel({ mod, onClose }: { mod: Installed; onClose: () => void }) {
+  const s = useStore();
+  const { record: r, options } = mod;
+  const sw = useSwitch(mod);
+  const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  return (
+    <Modal
+      side
+      glass
+      title={r.info.name}
+      onClose={onClose}
+      foot={
+        <>
+          <Button kind="danger" icon={<Trash2 size={15} />} disabled={s.boot.runner?.running} onClick={() => setRemoving(true)}>
+            {t("Uninstall")}
+          </Button>
+          {options.length > 0 && (
+            <Button icon={<SlidersHorizontal size={15} />} onClick={() => setEditing(true)}>
+              {t("Mod settings")}
+            </Button>
+          )}
+        </>
+      }
+    >
+      <Art mod={r.info} />
+      <Inside mod={mod} sw={sw} />
       {sw.confirm}
       {editing && <Options id={r.id} name={r.info.name} paths={options} onClose={() => setEditing(false)} />}
       {removing && <Remove mod={mod} onClose={() => setRemoving(false)} />}
@@ -303,12 +439,10 @@ export function Library() {
   const [loose, setLoose] = useState<Loose[]>([]);
   const [bases, setBases] = useState<Foundation[]>([]);
   const [spots, setSpots] = useState<Spot[]>([]);
-  // Keys two mods share.
-  const [shared, setShared] = useState(0);
+  const [look, setLook] = useState(localStorage.getItem(VIEW_KEY) === "rows" ? "rows" : "tiles");
   useEffect(() => void api.placeCheck().then(setSpots, () => setSpots([])), [s.tick]);
   useEffect(() => void api.modFiles().then((f) => setLoose(f.filter((x) => !x.owner)), () => setLoose([])), [s.tick]);
   useEffect(() => void api.foundations().then(setBases, () => setBases([])), [s.tick]);
-  useEffect(() => void api.keybindings().then((k) => setShared(clashes(k).length), () => setShared(0)), [s.tick, s.catalogue]);
   // An own mod may be a listed one. Finding that out needs the catalogue, which Discover loads; here it is asked for.
   const anyOwn = s.installed.some((m) => m.record.info.source === "file");
   useEffect(() => {
@@ -343,7 +477,11 @@ export function Library() {
     type: (a, b) => typeOf(a).localeCompare(typeOf(b)),
     attention: (a, b) => VERDICT[a.health.verdict] - VERDICT[b.health.verdict],
   };
+  // VISE and ViceHook carry most other mods, so they stand above the list, not in it. A search or a type looks through everything.
+  const top = view === "all" && !words.length && !kind && !!s.boot.runner && !s.boot.runner.custom;
+  const grounds = bases.filter((f) => f.present || f.neededBy.length > 0 || f.id === "vise");
   const list = tabs[view]
+    .filter((m) => !top || !grounds.some((f) => f.record === m.record.id))
     .filter((m) => (!kind || typeOf(m) === kind) && words.every((w) => text(m).includes(w)))
     .sort((a, b) => by[order](a, b) || a.record.info.name.localeCompare(b.record.info.name));
   const waiting = s.installed.filter((m) => s.updates?.updates[m.record.id] && !s.jobs[m.record.info.uid] && !(s.boot.settings.loadersByHand && m.record.framework));
@@ -361,13 +499,23 @@ export function Library() {
   const other = s.boot.targets.length > 2 ? t("Copy to another runner") : t("Copy to {name}", { name: s.boot.targets.find((x) => !x.current)?.name ?? "" });
   const tools: [id: string, name: string, about: string, icon: ReactNode, count?: number][] = [
     ["sets", t("Mod sets"), t("Switch a whole selection of mods at once."), <Layers size={18} />],
-    ["keys", t("Key bindings"), t("Which key opens what, and keys two mods share."), <Keyboard size={18} />, shared],
     ["loaders", t("Loaders"), t("VISE and ViceHook, which other mods run on."), <Boxes size={18} />, baseUpdates.length],
     ["folders", t("Files in your folders"), t("Mods put there by hand and files in the wrong place."), <FolderSearch size={18} />, strays],
     ["game", t("In the game's folder"), t("Mods with their own installer, such as graphics add-ons."), <Gamepad2 size={18} />],
     ["share", t("Share list"), t("Your mods as a list for a friend."), <Share2 size={18} />],
     ...(s.boot.targets.length > 1 ? [["copy", other, t("Take your mods along to another runner."), <Copy size={18} />] as [string, string, string, ReactNode]] : []),
   ];
+  const foundations = (
+    <>
+      <ul className="mods">
+        {grounds.map((f) => {
+          const m = s.installed.find((x) => x.record.id === f.record);
+          return <Base key={f.id} f={f} flag={m && f.enabled && asks(m) && <Problems mod={m} onOpen={() => setShown(m.record.id)} />} />;
+        })}
+      </ul>
+      <KeyClash list={bases} />
+    </>
+  );
   return (
     <>
       <Head
@@ -434,6 +582,23 @@ export function Library() {
               </option>
             ))}
           </select>
+          <div className="views" role="group" aria-label={t("View")}>
+            {VIEWS.map(([id, name, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={look === id}
+                aria-label={t(name)}
+                title={t(name)}
+                onClick={() => {
+                  localStorage.setItem(VIEW_KEY, id);
+                  setLook(id);
+                }}
+              >
+                <Icon size={18} />
+              </button>
+            ))}
+          </div>
         </div>
       )}
       <div key={view} className="page-swap">
@@ -465,18 +630,33 @@ export function Library() {
             ))}
           </ul>
         )}
-        {view === "all" && strays > 0 && !words.length && !kind && (
+        {top && look === "rows" && <Places list={spots} />}
+        {top && grounds.length > 0 && (
+          <section className="grounds">
+            <h2>{t("Foundations")}</h2>
+            {foundations}
+          </section>
+        )}
+        {top && look === "rows" && <Sets />}
+        {top && look === "rows" && <Unmanaged list={loose} />}
+        {view === "all" && strays > 0 && !words.length && !kind && !(top && look === "rows") && (
           <button type="button" className="strays" onClick={() => show("folders")}>
             <FolderSearch size={16} aria-hidden /> {tn(strays, "1 file in your mod folders is not managed by Palm yet", "{n} files in your mod folders are not managed by Palm yet")}
           </button>
         )}
-        {list.length > 0 ? (
+        {list.length > 0 && look === "rows" ? (
+          <ul className="mods">
+            {list.map((m) => (
+              <Row key={m.record.id} mod={m} />
+            ))}
+          </ul>
+        ) : list.length > 0 ? (
           <div className="grid">
             {list.map((m) => (
               <Tile key={m.record.id} mod={m} update={view === "updates"} onOpen={() => setShown(m.record.id)} />
             ))}
           </div>
-        ) : tabs[view].length ? (
+        ) : tabs[view].length && !top ? (
           <Empty title={t("No mods match")} text={t("Try fewer words, another type or another tab.")}>
             <Button
               onClick={() => {
@@ -522,19 +702,7 @@ export function Library() {
               </ul>
             )}
             {tool === "sets" && <Sets />}
-            {tool === "keys" && <Keys />}
-            {tool === "loaders" && (
-              <>
-                <ul className="mods">
-                  {bases
-                    .filter((f) => f.present || f.neededBy.length > 0 || f.id === "vise")
-                    .map((f) => (
-                      <Base key={f.id} f={f} />
-                    ))}
-                </ul>
-                <KeyClash list={bases} />
-              </>
-            )}
+            {tool === "loaders" && foundations}
             {tool === "folders" &&
               (strays ? (
                 <>

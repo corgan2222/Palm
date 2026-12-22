@@ -16,7 +16,7 @@ use crate::{
 };
 
 const KEEP: u64 = 7 * 86_400;
-/// GitHub allows 60 anonymous questions an hour. The rest is left for the user's own clicks.
+/// The most to look up in one go. `Net::spare` ends it sooner, to leave questions for the user's own clicks.
 const LOOKUPS: usize = 25;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -115,7 +115,7 @@ pub async fn learn(net: &Net, mods: &[ModInfo], known: &Facts) -> Facts {
             f.vi = names_gta_vi(&readme);
             f.image = picture(net, m, &readme).await;
         }
-        let ask = n < LOOKUPS && (m.forge != "github" || net.waiting("api.github.com").is_none());
+        let ask = n < LOOKUPS && (m.forge != "github" || net.spare());
         f.files = match ask {
             true => forge::releases(net, m, false).await.ok().map(|r| f.usable(&r)),
             false => f.files.filter(|_| same_release),

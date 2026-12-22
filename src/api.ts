@@ -345,7 +345,8 @@ export const api = {
   uninstallPreview: (id: string) => invoke<Preview>("uninstall_preview", { id }),
   uninstall: (id: string, removeChanged: boolean) => invoke<string[]>("uninstall", { id, removeChanged }),
   setEnabled: (id: string, on: boolean) => invoke<void>("set_enabled", { id, on }),
-  checkUpdates: () => invoke<Updates>("check_updates"),
+  /** Without `fresh`, answers up to half an hour old will do: GitHub answers only so many questions an hour. */
+  checkUpdates: (fresh: boolean) => invoke<Updates>("check_updates", { fresh }),
   setKeep: (id: string, keep: boolean) => invoke<Rec>("set_keep", { id, keep }),
   renameMod: (id: string, name: string) => invoke<Rec>("rename_mod", { id, name }),
   mergeMods: (into: string, from: string[]) => invoke<Rec>("merge_mods", { into, from }),

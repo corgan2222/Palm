@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowUpCircle, ChevronDown, Download, ExternalLink, FolderOpen, Info, Wrench, X } from "lucide-react";
 import { api, day, size, SOURCES, type ModInfo, type Foundation, type Installed, type Loose, type ModSets, type Preview, type Rec, type Release, type Spot } from "../api";
 import { Button, Get, Modal, Switch, useStore } from "../ui";
@@ -465,7 +465,7 @@ export function Note({ uid, name }: { uid: string; name: string }) {
 }
 
 /** VISE or ViceHook as one package: version, update, on or off, and which mods need it. */
-export function Base({ f }: { f: Foundation }) {
+export function Base({ f, flag }: { f: Foundation; flag?: ReactNode }) {
   const s = useStore();
   const [open, setOpen] = useState(false);
   const [ask, setAsk] = useState(false);
@@ -514,6 +514,7 @@ export function Base({ f }: { f: Foundation }) {
           <small>{needed ? t("Needed by: {list}", { list: f.neededBy.join(", ") }) : t("No installed mod names it as needed.")}</small>
           {f.id === "vicehook" && f.present && f.enabled && f.viaVise && <small>{t("Runs side by side with VISE: VISE notices this ViceHook and leaves its own bridge out.")}</small>}
         </div>
+        {flag}
         {update && f.present && (
           <Button kind="main" icon={<Download size={15} />} disabled={running || !!s.jobs[f.uid]} onClick={() => s.install({ key: f.uid, name: f.name })}>
             {t("Update to {version}", { version: update.tag })}

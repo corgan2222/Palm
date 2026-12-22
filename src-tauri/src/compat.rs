@@ -279,7 +279,7 @@ pub fn before_download(info: &ModInfo, env: &Env) -> Report {
     }
     security::unreviewed(info, &mut out);
     vodka_finding(info, env.runner, &mut out);
-    rivals(info, env, &mut out);
+    rivals(info, env, false, &mut out);
     out.close()
 }
 
@@ -301,8 +301,9 @@ fn runner_ready(env: &Env, out: &mut Report) {
     }
 }
 
-/// Two trainers can be on together. Only a key they share is a clash, and `hotkeys` finds that.
-fn rivals(info: &ModInfo, env: &Env, out: &mut Report) {
+/// Two trainers can be on together, so a listing only mentions it. `installing`: the user is asked,
+/// and can switch the other menu off right there.
+fn rivals(info: &ModInfo, env: &Env, installing: bool, out: &mut Report) {
     if info.category != "menus" {
         return;
     }
@@ -327,11 +328,12 @@ fn rivals(info: &ModInfo, env: &Env, out: &mut Report) {
         .collect();
     others.extend(menus.iter().map(|m| format!("{} ({})", m.name, m.key)));
     if !others.is_empty() {
-        let f = out.add(Level::Unknown, Basis::Checked, "You already have a mod menu", "Mod menus often share hotkeys and change the same game values.");
+        let level = if installing { Level::Warn } else { Level::Unknown };
+        let f = out.add(level, Basis::Checked, "You already have a mod menu", "Mod menus often share hotkeys and change the same game values.");
         f.files = menus.iter().filter_map(|m| m.file.as_ref()).map(|p| p.display().to_string()).collect();
         f.mods = others;
         f.risk("Keys may open both menus, and one can undo the other's settings.")
-            .advice("Keep both, or switch one off in Your mods.");
+            .advice(if installing { "Keep both, or switch the other menu off below. You can switch it back on in Your mods." } else { "Keep both, or switch one off in Your mods." });
     }
 }
 
@@ -420,7 +422,7 @@ pub fn full(c: &Candidate, env: &Env) -> Report {
     builds(plan, env, &mut out);
     declared(plan, c.info, env, &mut out);
     vodka_finding(c.info, Some(r), &mut out);
-    rivals(c.info, env, &mut out);
+    rivals(c.info, env, true, &mut out);
     // An update keeps the settings already there, so those are the ones that count.
     let settings: Vec<PathBuf> = plan
         .files
@@ -1041,6 +1043,29 @@ mod tests {
         let h = health(&recs[1], &Env::new(Some(&r), None, &recs, &[]));
         assert!(h.findings.iter().any(|f| f.detail.contains("VISE: Insert")), "{:#?}", h.findings);
         fs::rename(dir.join("plugins/vise-menu.asi"), dir.join("plugins/.disabled/vise-menu.asi")).ok();
+    }
+
+    #[test]
+    fn a_second_menu_is_asked_about_only_while_installing() {
+        let (_t, exe) = fixture();
+        let dir = exe.parent().unwrap();
+        let r = runner::inspect(&exe, None, None).unwrap();
+        let recs = two(dir, &r, "", "");
+        let new = ModInfo { uid: "new".into(), name: "new".into(), category: "menus".into(), ..Default::default() };
+        let look = |info: &ModInfo, installing: bool| {
+            let mut out = Report::default();
+            rivals(info, &Env::new(Some(&r), None, &recs, &[]), installing, &mut out);
+            out.close()
+        };
+        let asked = look(&new, true);
+        assert!(has(&asked, Level::Warn, "already have a mod menu"));
+        assert_eq!(asked.findings[0].mods, ["one", "two"], "each menu that is on can be switched off");
+        assert_eq!(look(&new, false).verdict, Verdict::Green, "a listing only mentions it");
+        assert_eq!(look(&recs[0].info, true).verdict, Verdict::Green, "an update changes nothing");
+        for n in ["one", "two"] {
+            fs::rename(dir.join(format!("mods/{n}.asi")), dir.join(format!("mods/{n}.asi.disabled"))).unwrap();
+        }
+        assert_eq!(look(&new, true).verdict, Verdict::Green, "with the others off the install goes on");
     }
 
     #[test]

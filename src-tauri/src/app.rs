@@ -1306,11 +1306,12 @@ pub struct Updates {
 }
 
 #[tauri::command]
-async fn check_updates(s: Tauri<'_, App>) -> Res<Updates> {
-    updates_now(&s).await.map_err(text)
+async fn check_updates(s: Tauri<'_, App>, fresh: bool) -> Res<Updates> {
+    updates_now(&s, fresh).await.map_err(text)
 }
 
-pub(crate) async fn updates_now(s: &App) -> Result<Updates> {
+/// Without `fresh`, answers up to half an hour old will do.
+pub(crate) async fn updates_now(s: &App, fresh: bool) -> Result<Updates> {
     let mut out = Updates { updates: BTreeMap::new(), errors: vec![] };
     // Files changed since install, such as a translation, are kept from now on. Skipped while files are being changed.
     if let Ok(_one) = s.claim(false) {
@@ -1320,8 +1321,9 @@ pub(crate) async fn updates_now(s: &App) -> Result<Updates> {
             Err(e) => say(&s.data, &format!("Could not compare installed files: {e:#}")),
         }
     }
-    for r in s.library.load()? {
-        match newer_for(s, &r).await {
+    // A runner folder that is gone, such as an old version of it, has nothing left to update.
+    for r in s.library.load()?.into_iter().filter(|r| r.runner_dir.is_dir()) {
+        match newer_for(s, &r, fresh).await {
             Ok(Some(u)) => {
                 out.updates.insert(r.id, u);
             }
@@ -1333,7 +1335,7 @@ pub(crate) async fn updates_now(s: &App) -> Result<Updates> {
     if let Ok(Some(r)) = s.runner() {
         for f in s.bases(&r, &s.library.load()?).into_iter().filter(|f| f.present && f.record.is_none()) {
             let Some(have) = f.version.clone() else { continue };
-            match newer(s, &s.find(f.uid)?, f.uid, &have, false).await {
+            match newer(s, &s.find(f.uid)?, f.uid, &have, false, fresh).await {
                 Ok(Some(u)) => {
                     out.updates.insert(format!("foundation:{}", f.id), u);
                 }
@@ -1346,7 +1348,7 @@ pub(crate) async fn updates_now(s: &App) -> Result<Updates> {
 }
 
 /// A newer version of an installed mod, if its source has one.
-pub(crate) async fn newer_for(s: &App, r: &Record) -> Result<Option<Update>> {
+pub(crate) async fn newer_for(s: &App, r: &Record, fresh: bool) -> Result<Option<Update>> {
     // A mod with a chosen repository but no known version, such as an own mod, takes that repository's newest.
     let have = match (&r.version, &r.update_from) {
         (Some(v), _) => v.clone(),
@@ -1355,11 +1357,11 @@ pub(crate) async fn newer_for(s: &App, r: &Record) -> Result<Option<Update>> {
         (None, None) if !r.info.repo.is_empty() => String::new(),
         (None, None) => return Ok(None),
     };
-    newer(s, &r.source(), &r.info.uid, &have, r.keep).await
+    newer(s, &r.source(), &r.info.uid, &have, r.keep, fresh).await
 }
 
 /// A version newer than `have` from `src`, the place updates come from for the mod `uid`.
-async fn newer(s: &App, src: &ModInfo, uid: &str, have: &str, kept: bool) -> Result<Option<Update>> {
+async fn newer(s: &App, src: &ModInfo, uid: &str, have: &str, kept: bool, fresh: bool) -> Result<Option<Update>> {
     if src.repo.is_empty() {
         // Its site gives the version in the listing; there are no releases to ask for.
         let mut listed = lock(&s.catalogue).iter().find(|m| m.uid == uid).cloned();
@@ -1369,7 +1371,7 @@ async fn newer(s: &App, src: &ModInfo, uid: &str, have: &str, kept: bool) -> Res
         let tag = listed.as_ref().and_then(|m| m.version.clone()).filter(|v| is_newer(v, have));
         return Ok(tag.map(|tag| Update { tag, at: listed.and_then(|m| m.updated), kept }));
     }
-    let list = forge::releases(&s.net, src, true).await?;
+    let list = forge::releases(&s.net, src, fresh).await?;
     let pre = list.iter().any(|x| x.tag == *have && x.prerelease);
     let newest = list.into_iter().find(|x| (pre || !x.prerelease) && x.assets.iter().any(|a| a.unusable.is_none()));
     Ok(newest.filter(|n| is_newer(&n.tag, have)).map(|n| Update { tag: n.tag, at: n.at, kept }))
