@@ -91,6 +91,8 @@ fn convert(e: Entry) -> Option<ModInfo> {
         forge,
         repo: e.repo,
         works: e.works,
+        said: vec![],
+        spare: None,
         archived: gh.archived,
     })
 }

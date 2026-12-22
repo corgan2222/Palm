@@ -530,23 +530,6 @@ details > summary:hover {
   background: var(--raised);
   white-space: nowrap;
 }
-.v-works {
-  color: var(--green);
-  background: #15302a;
-}
-.v-mixed {
-  color: var(--yellow);
-  background: #332a17;
-}
-.v-broken {
-  color: var(--red);
-  background: #381c24;
-}
-.v-early,
-.v-author {
-  color: #8fd6e0;
-  background: #172a33;
-}
 /* The install button, its progress and its tick share one shape so they can morph. */
 .get {
   position: relative;
@@ -735,6 +718,7 @@ ul {
 /* Discover */
 .tools {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
 }
 .tools select,
@@ -754,7 +738,7 @@ ul {
 }
 .search {
   display: block;
-  flex: 1;
+  flex: 1 1 220px;
   position: relative;
 }
 .search > svg {
@@ -918,19 +902,52 @@ main > .tools + .chips {
   object-fit: contain;
   padding: 5%;
 }
-.art > span {
+/* No picture from the author: a sunset in the colour of the mod's kind, with its name on it. */
+.art .cover {
+  --c: var(--accent);
+  position: absolute;
+  inset: 0;
+  container-type: size;
   display: grid;
   place-content: center;
-  justify-items: center;
-  gap: 8px;
-  height: 100%;
-  color: #6c5f8c;
+  padding: 6%;
+  background: radial-gradient(circle at 78% 118%, color-mix(in srgb, var(--accent-2) 55%, transparent), transparent 46%), radial-gradient(circle at 12% -10%, color-mix(in srgb, var(--c) 46%, transparent), transparent 62%),
+    linear-gradient(165deg, #2a1c42, #150f22);
+  text-align: center;
 }
-.art > span small {
-  color: #8b80a6;
+.art .cover svg {
+  position: absolute;
+  right: 4%;
+  bottom: -8%;
+  width: 62cqh;
+  height: 62cqh;
+  color: rgb(255 255 255 / 0.1);
 }
-.line .art small {
-  display: none;
+.art .cover b {
+  position: relative;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  font: 700 clamp(12px, 17cqh, 44px) / 1.08 "Barlow Condensed";
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  text-shadow: 0 2px 14px rgb(0 0 0 / 0.55);
+}
+/* Too small for words: the icon alone. */
+@container (max-height: 74px) {
+  .art .cover b {
+    display: none;
+  }
+  .art .cover svg {
+    inset: 0;
+    margin: auto;
+    width: 44cqh;
+    height: 44cqh;
+    color: rgb(255 255 255 / 0.6);
+  }
 }
 
 /* One mod */
@@ -1349,7 +1366,16 @@ dialog .body > * + * {
   color: inherit;
 }
 .fatal {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
   padding: 40px;
+  text-align: center;
+}
+.fatal p {
+  max-width: 60ch;
+  overflow-wrap: anywhere;
 }
 .setup {
   flex: 1;
@@ -1403,12 +1429,16 @@ dialog .body > * + * {
     gap: 28px;
   }
 }
-[data-still="true"] * {
+[data-still="true"] *,
+[data-still="true"] *::before,
+[data-still="true"] *::after {
   animation: none !important;
   transition: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     animation: none !important;
     transition: none !important;
   }
@@ -2600,7 +2630,7 @@ nav.rail > .rail-play:not(:disabled):hover {
 .mhead,
 .mrow {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr) 150px 84px 70px 92px 34px 104px;
+  grid-template-columns: 112px minmax(0, 1fr) 140px 112px 84px 70px 92px 34px 104px;
   align-items: center;
   gap: 14px;
 }
@@ -2634,9 +2664,6 @@ nav.rail > .rail-play:not(:disabled):hover {
   width: 112px;
   aspect-ratio: 16 / 9;
   border-radius: 8px;
-}
-.mrow .art.none span small {
-  display: none;
 }
 .mrow .who {
   min-width: 0;
@@ -2731,10 +2758,10 @@ nav.rail > .rail-play:not(:disabled):hover {
 @media (max-width: 1180px) {
   .mhead,
   .mrow {
-    grid-template-columns: 96px minmax(0, 1fr) 130px 70px 34px 100px;
+    grid-template-columns: 96px minmax(0, 1fr) 120px 108px 62px 34px 100px;
   }
-  .mhead > :nth-child(4),
-  .mhead > :nth-child(6),
+  .mhead > :nth-child(5),
+  .mhead > :nth-child(7),
   .mrow .ver,
   .mrow .when {
     display: none;
@@ -3866,4 +3893,223 @@ dialog .sets > b {
 /* Up to four buttons, longer in German: they wrap instead of leaving the dialog. */
 dialog footer {
   flex-wrap: wrap;
+}
+
+/* Does a mod work on a runner: a mark and a name for each. Unknown stays quiet, it is no fault. */
+.runs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.run {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px 1px 5px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.05);
+  color: #b3a9c2;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 17px;
+  white-space: nowrap;
+}
+.run.yes {
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 13%, transparent);
+}
+.run.no {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+}
+.runs .run.now {
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+.mrow .runs {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.mrow .run {
+  gap: 3px;
+  padding: 1px 5px 1px 4px;
+}
+.card .runs {
+  margin: 0 0 10px;
+}
+.card .sum + .runs {
+  margin-top: 2px;
+}
+.run-list {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+  list-style: none;
+}
+.run-list li {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+.run-list .run {
+  justify-self: start;
+}
+.run-list b {
+  display: block;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.run-list small {
+  display: block;
+  line-height: 1.4;
+}
+.quote {
+  margin-top: 3px;
+  padding-left: 9px;
+  border-left: 2px solid var(--line-hi);
+  color: var(--soft);
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
+/* Start screen. Below the window frame, so the window can still be moved and closed. */
+.splash {
+  position: fixed;
+  inset: 34px 0 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: linear-gradient(180deg, #120c1d, #1a1029 58%, #26112c);
+  transition: opacity 0.42s var(--ease), scale 0.5s var(--ease);
+}
+.splash.out {
+  opacity: 0;
+  scale: 1.03;
+  pointer-events: none;
+}
+.splash > i {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.splash .sun {
+  bottom: -62vh;
+  width: 110vh;
+  height: 110vh;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent-2) 62%, transparent), color-mix(in srgb, var(--accent) 34%, transparent) 42%, transparent 68%);
+  opacity: 0.55;
+  animation: sun 7s ease-in-out infinite alternate;
+}
+.splash .haze {
+  top: -40vh;
+  right: -18vw;
+  width: 90vh;
+  height: 90vh;
+  background: radial-gradient(circle, color-mix(in srgb, var(--purple) 30%, transparent), transparent 66%);
+  animation: haze 11s ease-in-out infinite alternate;
+}
+@keyframes sun {
+  to {
+    translate: 0 -5vh;
+    opacity: 0.72;
+  }
+}
+@keyframes haze {
+  to {
+    translate: -9vw 6vh;
+  }
+}
+.splash-in {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  min-width: 340px;
+  padding: 38px 44px 30px;
+  border: 1px solid var(--line-hi);
+  border-radius: 26px;
+  background: var(--sheen), rgb(24 17 38 / 0.5);
+  backdrop-filter: var(--blur);
+  box-shadow: 0 40px 90px -40px #000e, var(--hi);
+  animation: arrive 0.45s var(--ease) both;
+}
+.splash-in img {
+  border-radius: 24px;
+  box-shadow: 0 0 60px -8px color-mix(in srgb, var(--accent) 70%, transparent);
+  animation: arrive 0.55s 0.05s var(--ease) both;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    scale: 0.94;
+    translate: 0 8px;
+  }
+}
+.splash-in > b {
+  margin-top: 18px;
+  font: 700 44px/1 "Barlow Condensed";
+  letter-spacing: 0.04em;
+}
+.splash-in > small {
+  margin-top: 5px;
+  font-weight: 600;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.splash-in > p {
+  margin-top: 12px;
+  max-width: 34ch;
+  color: #cbc0d4;
+  font-size: 14px;
+  text-align: center;
+}
+/* One part for each thing Palm waits for. It fills when that is done, never on a timer. */
+.steps-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  width: 210px;
+  margin-top: 24px;
+}
+.steps-bar i {
+  position: relative;
+  height: 4px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 0.11);
+}
+.steps-bar i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.steps-bar .done::after {
+  opacity: 1;
+}
+/* Without motion the part in work is dimly lit, so it does not look half done. */
+.steps-bar .now::after {
+  opacity: 0.4;
+  animation: sweep 1.1s ease-in-out infinite;
+}
+@keyframes sweep {
+  from {
+    scale: 0.45 1;
+    translate: -75% 0;
+    opacity: 1;
+  }
+  to {
+    scale: 0.45 1;
+    translate: 75% 0;
+    opacity: 1;
+  }
 }

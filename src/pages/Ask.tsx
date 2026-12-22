@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Ban, Download, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
-import { api, pickMod, size, VICEHOOK, type NewFile, type Place, type Review, type SiteNews } from "../api";
+import { api, pickMod, size, VICEHOOK, type NewFile, type Place, type Review, type SiteNews, type Word } from "../api";
 import type { Ask } from "../install";
-import { Button, Findings, Modal, useStore } from "../ui";
+import { Button, Findings, Modal, Run, useStore } from "../ui";
 import { t, tn, tr } from "../i18n";
 
 const OVERLAP = ["Another mod uses the same files", "Would replace part of the runner"];
@@ -16,7 +16,43 @@ const onlyMenus = (r: Review) => {
 };
 
 export function AskDialog({ ask }: { ask: Ask }) {
+  if (ask.word) return <Doubt ask={ask} word={ask.word} />;
   return ask.review ? <Problem ask={ask} first={ask.review} /> : <ByHand ask={ask} />;
+}
+
+/** Nobody has confirmed the mod on the runner in use, or somebody confirmed that it fails there. */
+function Doubt({ ask, word }: { ask: Ask; word: Word }) {
+  const s = useStore();
+  const { runner } = word;
+  const no = word.status === "no";
+  const others = s.catalogue?.mods.find((m) => m.uid === ask.uid)?.runners.filter((w) => w.runner !== runner && w.status === "yes") ?? [];
+  return (
+    <Modal
+      title={no ? t("Not supported on {runner}", { runner }) : t("Runner compatibility unknown")}
+      onClose={() => ask.answer(null)}
+      foot={
+        <>
+          <Button onClick={() => ask.answer(null)}>{t("Cancel")}</Button>
+          <Button kind={no ? "danger" : "main"} onClick={() => ask.answer("go")}>
+            {t("Continue Anyway")}
+          </Button>
+        </>
+      }
+    >
+      <p>
+        {no
+          ? t("{name} is reported not to work with {runner}. It may do nothing, or crash the game at start.", { name: ask.name, runner })
+          : t("Palm could not verify whether {name} works with {runner}. It may still work, but compatibility has not been confirmed.", { name: ask.name, runner })}
+      </p>
+      {word.kind !== "none" && <p className="soft">{tr(word.text)}.</p>}
+      {word.quote && <p className="quote">“{word.quote}”</p>}
+      {others.length > 0 && (
+        <p className="row soft">
+          {t("Confirmed on:")} {others.map((w) => <Run key={w.runner} word={w} />)}
+        </p>
+      )}
+    </Modal>
+  );
 }
 
 /** The author shares the mod in a way Palm must not automate, so the user takes over. */

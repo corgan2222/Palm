@@ -1,32 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  Car,
-  Gamepad2,
-  Grid2x2,
-  LayoutGrid,
-  Link2,
-  List,
-  type LucideIcon,
-  Map as MapIcon,
-  Plug,
-  Radio,
-  RefreshCw,
-  Rows3,
-  Search,
-  Shapes,
-  Shirt,
-  SlidersHorizontal,
-  Sparkles,
-  Users,
-  Wrench,
-  X,
-} from "lucide-react";
+import { Grid2x2, LayoutGrid, Link2, List, type LucideIcon, RefreshCw, Rows3, Search, Shapes, X } from "lucide-react";
 import { ago, api, CATEGORIES, SOURCES, type Listed } from "../api";
-import { Button, Empty, Ghosts, isNew, isToday, markSeen, Modal, ModCard, ModRow, ModWide, RunnerPick, shownList, Tabs, useStore } from "../ui";
+import { Button, Empty, Ghosts, ICONS, isNew, isToday, markSeen, Modal, ModCard, ModRow, ModWide, RunnerPick, shownList, Tabs, useStore, wordNow } from "../ui";
 import { en, t, tn, tr } from "../i18n";
 
-const proof = (m: Listed) => ({ works: 6, early: 3, author: 2, none: 1, mixed: 0, broken: -6 })[m.vodka.kind];
-const score = (m: Listed) => (m.image ? 8 : 0) + proof(m) + Math.log2(1 + m.stars + m.likes * 2 + m.vodka.yes);
+const proof = (m: Listed) => ({ works: 6, author: 4, early: 3, none: 1, mixed: 0, broken: -6 })[wordNow(m).kind];
+const score = (m: Listed) => (m.image ? 8 : 0) + proof(m) + Math.log2(1 + m.stars + m.likes * 2 + wordNow(m).yes);
 export const byFeatured = (a: Listed, b: Listed) => score(b) - score(a);
 
 const liked = (m: Listed) => m.stars + m.likes;
@@ -40,21 +19,6 @@ const SORTS: Record<string, [string, (a: Listed, b: Listed) => number]> = {
   name: [en("Name"), (a, b) => a.name.localeCompare(b.name)],
 };
 const group = (c: string) => (c === "unsorted" ? "other" : c);
-const ICONS: Record<string, LucideIcon> = {
-  "": LayoutGrid,
-  fun: Gamepad2,
-  graphics: Sparkles,
-  vehicles: Car,
-  characters: Shirt,
-  audio: Radio,
-  maps: MapIcon,
-  menus: SlidersHorizontal,
-  hooks: Plug,
-  fixes: Wrench,
-  multiplayer: Users,
-  other: Shapes,
-};
-
 /** How Discover lays its mods out. Kept across starts: it is a matter of taste, not of the moment. */
 type View = "rows" | "tiles" | "wide" | "big";
 const VIEWS: [View, string, LucideIcon][] = [
@@ -99,7 +63,7 @@ export function Discover() {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const here = new Set(s.installed.map((i) => i.record.info.uid));
     return all
-      .filter((m) => !works || m.vodka.kind === "works")
+      .filter((m) => !works || wordNow(m).status === "yes")
       .filter((m) => !saved || favs.includes(m.uid))
       .filter((m) => !fresh || isNew(m))
       .filter((m) => !today || isToday(m))
@@ -108,17 +72,18 @@ export function Discover() {
       .filter((m) => !source || m.source === source)
       .filter((m) => words.every((w) => `${m.name} ${m.summary} ${m.author}`.toLowerCase().includes(w)))
       .sort(SORTS[sort][1]);
-  }, [all, q, sort, works, saved, fresh, today, hide, list, lists, source, favs, s.installed]);
+  }, [all, q, sort, works, saved, fresh, today, hide, list, lists, source, favs, s.installed, s.boot.runner?.name]);
   const shown = matching.filter((m) => !cat || group(m.category) === cat);
   shownList.uids = shown.map((m) => m.uid);
   useEffect(() => () => void (shownList.uids = []), []);
   // What is listed from now on counts as new the next time Palm starts.
   useEffect(() => markSeen, []);
   const cats = Object.keys(CATEGORIES).filter((c) => c !== "unsorted" && all.some((m) => group(m.category) === c));
+  const known = settings.runnerExe && s.boot.runner && !s.boot.runner.custom ? s.boot.runner.name : "Vodka";
   const filters: [name: string, on: boolean, set: (v: boolean) => void, title: string][] = [
     [t("New in 24 h"), today, setToday, t("First listed in the last 24 hours")],
     [t("New this week"), fresh, setFresh, t("First listed in the last seven days")],
-    [t("Proven on Vodka"), works, setWorks, t("At least three testers, three in four say it works")],
+    [t("Works on {runner}", { runner: known }), works, setWorks, t("Confirmed by testers or by its author")],
     [t("Saved"), saved, setSaved, t("Mods you marked with the heart")],
     [t("Hide installed"), hide, setHide, t("Leave out mods you already have")],
   ];
@@ -248,6 +213,7 @@ export function Discover() {
           <span />
           <span>{t("Mod")}</span>
           <span>{t("Type")}</span>
+          <span>{t("Runners")}</span>
           <span>{t("Version")}</span>
           <span>{t("Popularity")}</span>
           <span>{t("Updated")}</span>
@@ -295,7 +261,7 @@ export function Discover() {
             {tools}
             <div className="cats" role="group" aria-label={t("Type of mod")}>
               {["", ...cats].map((c) => {
-                const Icon = ICONS[c] ?? Shapes;
+                const Icon = (c ? ICONS[c] : LayoutGrid) ?? Shapes;
                 return (
                   <button key={c || "all"} type="button" aria-pressed={cat === c} className={c ? `c-${c}` : ""} onClick={() => setCat(c)}>
                     <Icon size={17} aria-hidden />

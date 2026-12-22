@@ -5,7 +5,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink } from "lucide-react
 import { ago, api, day, size, SOURCES, thumb, type ModInfo, type Release, type Report } from "../api";
 import { byFeatured } from "./Discover";
 import { t, tr } from "../i18n";
-import { Art, Button, Category, Empty, Fav, Findings, Get, Link, Lists, ModCard, Tabs, useStore, verdictLook, verdictText, VodkaTag } from "../ui";
+import { Art, Button, Category, Empty, Fav, Findings, Get, Link, Lists, ModCard, Tabs, useStore, verdictLook, verdictText, RunList } from "../ui";
 
 const RAW: Record<string, (r: string) => string> = {
   github: (r) => `https://raw.githubusercontent.com/${r}/HEAD/`,
@@ -51,6 +51,7 @@ export function Details({ uid, near, onBack }: { uid: string; near: string[] | n
   const here = s.installed.find((i) => i.record.info.uid === uid);
   const listed = s.catalogue?.mods.find((m) => m.uid === uid);
   const mod = listed ?? here?.record.info;
+  const words = listed?.runners ?? here?.runners;
   const repo = mod?.repo;
   /** Its page lists versions, but only a person may download there. */
   const byHand = !repo && (mod?.source === "gta6mods" || mod?.source === "gta6modsfr");
@@ -276,8 +277,13 @@ export function Details({ uid, near, onBack }: { uid: string; near: string[] | n
             <dt>{t("Listed by")}</dt>
             <dd>{t(SOURCES[mod.source] ?? mod.source)}</dd>
           </dl>
+          {words && (
+            <>
+              <h3>{t("Works on your runner?")}</h3>
+              <RunList words={words} />
+            </>
+          )}
           <div className="row">
-            {listed && <VodkaTag word={listed.vodka} />}
             {mod.archived && <span className="tag">{t("No longer maintained")}</span>}
           </div>
           <div className="row">

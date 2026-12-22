@@ -184,16 +184,26 @@ pub fn drop_known(mods: &mut Vec<ModInfo>) {
     let others: Vec<_> = mods
         .iter()
         .filter(|m| m.source != ID)
-        .flat_map(|m| [keys(&m.name), keys(m.repo.rsplit('/').next().unwrap_or_default())])
-        .filter(|(whole, _)| !whole.is_empty())
+        .flat_map(|m| [keys(&m.name), keys(m.repo.rsplit('/').next().unwrap_or_default())].map(|k| (m.uid.clone(), k)))
+        .filter(|(_, (whole, _))| !whole.is_empty())
         .collect();
+    let mut spares: Vec<(String, String)> = vec![];
     mods.retain(|m| {
         let (a, head) = if m.source == ID { keys(&m.name) } else { return true };
-        !others.iter().any(|(b, b_head)| {
+        let twin = others.iter().find(|(_, (b, b_head))| {
             let continues = a.len().min(b.len()) >= 8 && (a.starts_with(b.as_str()) || b.starts_with(&a));
             a == *b || continues || head.len() >= 4 && head == *b_head
-        })
+        });
+        if let (Some((uid, _)), Some(image)) = (twin, &m.image) {
+            spares.push((uid.clone(), image.clone()));
+        }
+        twin.is_none()
     });
+    for (uid, image) in spares {
+        if let Some(m) = mods.iter_mut().find(|m| m.uid == uid) {
+            m.spare.get_or_insert(image);
+        }
+    }
 }
 
 impl Source for Gta6ModsFr {

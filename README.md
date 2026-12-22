@@ -169,12 +169,20 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 <summary><b>What the colours mean</b></summary>
 <br>
 
-- **Green, "Works for testers, no known conflicts":** nothing Palm can check is wrong, and PortWatch testers got it running on Vodka.
-- **Grey, "No conflicts found, but not proven on Vodka":** nothing Palm can check is wrong, but too few people have reported that it works.
+- **Green, "Works for testers, no known conflicts":** nothing Palm can check is wrong, and PortWatch testers got it running on the runner you use.
+- **Grey, "No conflicts found, but not proven by testers":** nothing Palm can check is wrong, but too few people have reported that it works.
 - **Yellow, "Potential issues":** Palm stops and asks before installing.
 - **Red, "Conflict found":** Palm will not install until it is solved. Only a missing dependency can be skipped, with "Install without it".
 
-Each point shows how Palm knows: checked on your PC, stated by the author, reported by testers, or no information. "Works on Vodka" comes only from PortWatch tester reports. Their versions may differ from yours.
+Each point shows how Palm knows: checked on your PC, stated by the author, reported by testers, or no information. The versions of testers and authors may differ from yours.
+
+Every mod also shows a mark for each runner, Vodka, Shadder and LMB, each from its own evidence:
+
+- **Tick, supported:** at least three PortWatch testers with three in four successes, or the author says it works there.
+- **Cross, not supported:** testers or the author report that it does not work there.
+- **Question mark, unknown:** nobody has said, or too few have. Palm asks once before it installs such a mod on that runner.
+
+Palm never takes one runner's result for another, and never calls a mod supported because its files can be installed.
 
 </details>
 
@@ -208,7 +216,7 @@ When an install runs into a problem, "Ask an AI" prepares a request with what yo
 - A mod that replaces the game's own `.rpf` archives is installed only after you agree. Palm copies the originals first and puts them back on uninstall. It replaces only archives your game already has, and needs free space for the copies. If a game update changed an archive meanwhile, Palm leaves the newer file alone.
 - Many mods don't state a game or loader version. Palm says so instead of guessing.
 - Palm does not install programs (`.exe` files) that come with a mod. When an older copy of such a program from an earlier version is still in place, the install check says so, and you replace it yourself.
-- Shadder and LMB have no published test results of their own, so Palm shows Vodka's and says they come from Vodka. Shadder's crash reports are not read yet.
+- PortWatch has few test results for LMB and none for Shadder, so many mods show as unknown there. What authors write is read by simple rules: an unclear sentence counts as nothing said. Shadder's crash reports are not read yet.
 - Keys set in LMB's launcher are shown but can only be changed there.
 - Palm compares hotkeys only when mods name them in a settings file. Keys fixed inside a mod's code, and two mods changing the same thing while the game runs, cannot be seen beforehand.
 - After your game changes version, Palm marks mods last used with the old one until you update them or confirm they still work.

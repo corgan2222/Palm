@@ -2,7 +2,7 @@
 // when the user has something to decide.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, VICEHOOK, VISE, type From, type Item, type Review } from "./api";
+import { api, VICEHOOK, VISE, type From, type Item, type Review, type Word } from "./api";
 import { play } from "./sound";
 import { t, tr } from "./i18n";
 
@@ -11,13 +11,13 @@ export type Failed = { uid: string; name: string; tag?: string; error: string };
 
 export type Job = { phase: "start" | "download" | "verify" | "ask" | "install" | "done"; pct: number };
 export type Target = { key: string; name: string; tag?: string; asset?: string; from?: From };
-export type Ask = { name: string; review?: Review; manual?: string; site?: boolean; uid?: string; answer: (a: Answer) => void };
+export type Ask = { name: string; review?: Review; manual?: string; site?: boolean; uid?: string; /** Nothing, or nothing good, is known about the runner in use. */ word?: Word; answer: (a: Answer) => void };
 /** Go on with this review, get VISE or another mod it needs first, use a file the user downloaded, or stop. */
-export type Answer = { token: string } | { path: string } | { dep: string; name: string } | "vise" | null;
+export type Answer = { token: string } | { path: string } | { dep: string; name: string } | "vise" | "go" | null;
 
 class Cancelled extends Error {}
 
-export function useInstaller(onInstalled: (name: string) => Promise<void>, fail: (text: string, failed: Failed) => void, fetchLoaders: () => boolean) {
+export function useInstaller(onInstalled: (name: string) => Promise<void>, fail: (text: string, failed: Failed) => void, fetchLoaders: () => boolean, doubt: (uid: string) => Word | null) {
   const [jobs, setJobs] = useState<Record<string, Job>>({});
   const [asks, setAsks] = useState<Ask[]>([]);
   const running = useRef(new Set<string>());
@@ -74,19 +74,26 @@ export function useInstaller(onInstalled: (name: string) => Promise<void>, fail:
   );
 
   const install = useCallback(
-    async (t: Target): Promise<boolean> => {
+    async (t: Target, asked = false): Promise<boolean> => {
       if (running.current.has(t.key)) return false;
       running.current.add(t.key);
       let token = "";
       try {
         set(t.key, { phase: "start", pct: 0 });
+        // Once per install, before anything is downloaded. What a mod needs is fetched on the same yes.
+        const word = asked ? null : doubt(t.key);
+        if (word) {
+          set(t.key, { phase: "ask", pct: 0 });
+          if ((await ask({ name: t.name, uid: t.key, word })) !== "go") return false;
+          set(t.key, { phase: "start", pct: 0 });
+        }
         let from = t.from;
         if (!from) {
           const d = await api.download(t.key, t.tag, t.asset);
           if (!d.id) {
             set(t.key, { phase: "ask", pct: 1 });
             const a = await ask({ name: t.name, manual: d.manual ?? "", site: d.site, uid: t.key });
-            if (!a || a === "vise" || !("path" in a)) return false;
+            if (!a || typeof a === "string" || !("path" in a)) return false;
             from = { page: { uid: t.key, path: a.path } };
           } else {
             const id = d.id;
@@ -112,8 +119,8 @@ export function useInstaller(onInstalled: (name: string) => Promise<void>, fail:
           if (auto) fetched.add(need);
           const a: Answer = auto ? (need === "vise" ? "vise" : { dep: VICEHOOK, name: "ViceHook" }) : await ask({ name: t.name, review });
           if (!a) return false;
-          if (a === "vise" || "dep" in a) {
-            if (!(await install(a === "vise" ? { key: VISE, name: "VISE" } : { key: a.dep, name: a.name }))) return false;
+          if (a === "vise" || (a !== "go" && "dep" in a)) {
+            if (!(await install(a === "vise" ? { key: VISE, name: "VISE" } : { key: a.dep, name: a.name }, true))) return false;
             set(t.key, { phase: "verify", pct: 1 });
             review = await api.choose(token, review.plan.variant, "auto", review.plan.replaceGame);
           } else accepted = true;
@@ -139,7 +146,7 @@ export function useInstaller(onInstalled: (name: string) => Promise<void>, fail:
         set(t.key, null);
       }
     },
-    [ask, fail, fetchLoaders, onDownloads, onInstalled, set],
+    [ask, doubt, fail, fetchLoaders, onDownloads, onInstalled, set],
   );
 
   return { jobs, ask: asks[0] as Ask | undefined, install, onDownloads };

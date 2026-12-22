@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowUpCircle, Boxes, Check, ChevronDown, Copy, Download, ExternalLink, FolderOpen, FolderSearch, Gamepad2, Layers, LayoutGrid, List, Package, RefreshCw, Search, Share2, SlidersHorizontal, Trash2, TriangleAlert, Wrench, X } from "lucide-react";
 import { api, CATEGORIES, day, pickMod, SOURCES, VICEHOOK, VISE, type Foundation, type Installed, type Loose, type ModInfo, type Spot } from "../api";
-import { Art, Button, Category, Empty, Findings, gameMoved, Get, Head, Modal, Switch, Tabs, useStore, verdictText, VodkaTag } from "../ui";
+import { Art, Button, Category, Empty, Findings, gameMoved, Get, Head, Modal, Switch, Tabs, useStore, Run, RunList, verdictText, wordNow } from "../ui";
 import { GameMods } from "./GameMods";
 import { Base, Keep, Note, Options, Own, Places, Remove, Sets, Unmanaged, WhatsNew } from "./Installed";
 import { KeyClash } from "./Loaders";
@@ -186,6 +186,7 @@ function Tile({ mod, update, onOpen }: { mod: Installed; update: boolean; onOpen
         <Flags mod={mod} on={sw.on} update={!update} onOpen={onOpen} />
         <div className="by">
           <Status mod={mod} on={sw.on} />
+          {!s.boot.runner?.custom && <Run word={wordNow(mod)} />}
           {s.jobs[r.info.uid] ? (
             <Get mod={r.info} />
           ) : update ? (
@@ -211,7 +212,7 @@ function Row({ mod }: { mod: Installed }) {
   const sw = useSwitch(mod);
   const flip = () => setOpen(!open);
   const note = s.boot.settings.notes[r.info.uid];
-  const more = [about(mod), r.selfBuilt ? t("Changed or self-built") : r.keep && t("Version kept"), sw.on && mod.vodka.kind === "none" && t("Not tested on Vodka")];
+  const more = [about(mod), r.selfBuilt ? t("Changed or self-built") : r.keep && t("Version kept")];
   return (
     <li className={`mod ${open ? "open" : ""} ${sw.on ? "" : "dim"} ${s.updates?.updates[r.id] ? "has-update" : ""}`}>
       <div className="line">
@@ -223,6 +224,7 @@ function Row({ mod }: { mod: Installed }) {
           <small>{more.filter(Boolean).join(" · ")}</small>
           {note && <small className="mine">{note}</small>}
         </div>
+        {!s.boot.runner?.custom && <Run word={wordNow(mod)} />}
         <Flags mod={mod} on={sw.on} open={open} onOpen={flip} />
         {s.jobs[r.info.uid] && <Get mod={r.info} />}
         {(!sw.on || !mod.active || !sw.can) && <Status mod={mod} on={sw.on} />}
@@ -355,12 +357,13 @@ function Inside({ mod, sw, row }: { mod: Installed; sw: ReturnType<typeof useSwi
         <dt>{t("Type of mod")}</dt>
         <dd>{typeOf(mod)}</dd>
       </dl>
+      <h3>{t("Works on your runner?")}</h3>
+      <RunList words={mod.runners} />
       <Note uid={r.info.uid} name={r.info.name} />
       <details>
         <summary>{t("Advanced")}</summary>
         <div className="advanced">
           <div className="row">
-            <VodkaTag word={mod.vodka} />
             {r.info.repo && <Button onClick={() => s.openMod(r.info.uid)}>{t("Full page")}</Button>}
             {folder && (
               <Button icon={<FolderOpen size={15} />} onClick={() => open(() => api.reveal(folder))}>

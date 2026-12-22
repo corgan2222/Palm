@@ -16,7 +16,7 @@ use tauri_plugin_updater::UpdaterExt;
 
 use crate::{
     archive, browser,
-    compat::{self, Env, Integrity, Level, Report, VodkaWord},
+    compat::{self, Env, Integrity, Level, Report, Word},
     defender,
     detect, downloads::{self, Downloads, Item},
     gamemods,
@@ -657,7 +657,8 @@ async fn find_folders() -> Res<detect::Found> {
 pub struct Listed {
     #[serde(flatten)]
     pub(crate) info: ModInfo,
-    pub(crate) vodka: VodkaWord,
+    /// One word for each runner Palm knows, each from its own evidence.
+    pub(crate) runners: Vec<Word>,
 }
 
 #[derive(Serialize)]
@@ -691,8 +692,11 @@ async fn gather(s: &App, fresh: bool) -> (Vec<ModInfo>, Vec<SourceState>) {
             Ok(l) => {
                 for m in l.mods.into_iter().filter(|m| !policy::unlisted(m)) {
                     // The first source to list a repository wins; PortWatch carries test results.
-                    if !mods.iter().any(|o| o.uid == m.uid || gta6mods::same(&m, o)) {
-                        mods.push(m);
+                    match mods.iter_mut().find(|o| o.uid == m.uid || gta6mods::same(&m, o)) {
+                        None => mods.push(m),
+                        // Its page there may show the picture the repository lacks.
+                        Some(o) if o.source != m.source && !m.page.is_empty() && sources::is_mod_site(&m.source) => o.spare = o.spare.take().or(m.image),
+                        Some(_) => {}
                     }
                 }
                 states.push(SourceState { id, count: 0, fetched_at: Some(l.fetched_at), stale: l.stale, error: None });
@@ -720,18 +724,22 @@ pub(crate) async fn catalogue_now(s: &App, fresh: bool) -> Catalogue {
         for m in &mut mods {
             if let Some(f) = facts.get(&m.uid).filter(|f| f.at > 1) {
                 m.image.clone_from(&f.image);
+                m.said.clone_from(&f.said);
             }
         }
     }
     // Compared with what is really shown, so a mod is never hidden by a listing that is not.
     gta6modsfr::drop_known(&mut mods);
+    for m in mods.iter_mut().filter(|m| m.image.is_none()) {
+        m.image = m.spare.take();
+    }
     mods.iter_mut().for_each(sources::genre);
     for st in &mut states {
         st.count = mods.iter().filter(|m| m.source == st.id).count();
     }
     lock(&s.catalogue).clone_from(&mods);
     Catalogue {
-        mods: mods.into_iter().map(|info| Listed { vodka: compat::vodka_word(&info), info }).collect(),
+        mods: mods.into_iter().map(|info| Listed { runners: compat::words(&info), info }).collect(),
         sources: states,
     }
 }
@@ -747,7 +755,7 @@ async fn verify_listings(s: Tauri<'_, App>) -> Res<bool> {
     if new.is_empty() {
         return Ok(false);
     }
-    let changed = new.iter().any(|(uid, f)| known.get(uid).is_none_or(|o| (o.vi, &o.image, o.files) != (f.vi, &f.image, f.files)));
+    let changed = new.iter().any(|(uid, f)| known.get(uid).is_none_or(|o| (o.vi, &o.image, o.files, &o.said) != (f.vi, &f.image, f.files, &f.said)));
     let mut all = lock(&s.facts);
     all.extend(new);
     fsx::write_json(&s.data.join("facts.json"), &*all).map_err(text)?;
@@ -835,7 +843,7 @@ async fn add_link(s: Tauri<'_, App>, link: String) -> Res<Listed> {
         lock(&s.catalogue).push(m.clone());
     }
     let info = s.find(&m.uid).map_err(text)?;
-    Ok(Listed { vodka: compat::vodka_word(&info), info })
+    Ok(Listed { runners: compat::words(&info), info })
 }
 
 #[tauri::command(async)]
@@ -1203,7 +1211,7 @@ pub struct InstalledMod {
     /// Why a mod that is switched on is not loaded.
     idle: Option<String>,
     pub(crate) health: Report,
-    vodka: VodkaWord,
+    runners: Vec<Word>,
     /// Its settings files, so every row can offer them without asking first.
     options: Vec<PathBuf>,
 }
@@ -1236,7 +1244,7 @@ pub(crate) fn installed_now(s: &App) -> Result<Vec<InstalledMod>> {
                 }
                 let (state, health) = (r.state(), compat::health(&r, env));
                 let idle = if state == library::State::Off { None } else { compat::not_loaded(&r, &health, env) };
-                InstalledMod { state, active: state != library::State::Off && idle.is_none(), idle, health, vodka: compat::vodka_word(&r.info), options: library::all_option_files(&r, &env.data_roots), record: r }
+                InstalledMod { state, active: state != library::State::Off && idle.is_none(), idle, health, runners: compat::words(&r.info), options: library::all_option_files(&r, &env.data_roots), record: r }
             })
             .collect())
     };
@@ -2761,6 +2769,8 @@ async fn thumb(net: &Net, url: &str) -> Result<(Vec<u8>, &'static str)> {
         [0xFF, 0xD8, ..] => "image/jpeg",
         [b'G', b'I', b'F', ..] => "image/gif",
         [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P'] => "image/webp",
+        // A drawing. Inside a picture element it runs no scripts and loads nothing.
+        _ if b[..b.len().min(4096)].windows(4).any(|w| w == b"<svg") => "image/svg+xml",
         _ => return Err(anyhow!("Not a picture")),
     };
     Ok((b, kind))
@@ -2884,7 +2894,7 @@ pub fn run() {
                 };
                 let r = tauri::http::Response::builder();
                 let r = match got {
-                    Ok((b, kind)) => r.header("Content-Type", kind).header("Cache-Control", "max-age=86400").body(b),
+                    Ok((b, kind)) => r.header("Content-Type", kind).header("Cache-Control", "max-age=86400").header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox").body(b),
                     Err(_) => r.status(404).body(vec![]),
                 };
                 reply.respond(r.expect("valid response"));

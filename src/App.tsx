@@ -2,11 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowUpCircle, Check, CircleHelp, Compass, Cpu, Download, House, Keyboard, ScrollText, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
-import { api, MOD_FILES, pickLauncher, versionText, type Boot, type Catalogue, type Installed, type Item, type Updates } from "./api";
+import { api, MOD_FILES, pickLauncher, versionText, type Boot, type Catalogue, type Installed, type Item, type Updates, type Word, VICEHOOK, VISE } from "./api";
 import { useInstaller, type Failed } from "./install";
 import { en, resolve, setLang, t, tn, tr } from "./i18n";
-import { play, setSounds } from "./sound";
-import { Button, Ctx, playLabel, shownList, type Page, type Store } from "./ui";
+import { play, press, setSounds } from "./sound";
+import { Splash, type Stage } from "./Splash";
+import { Button, Ctx, inUse, playLabel, shownList, type Page, type Store } from "./ui";
 import logo from "./logo.svg";
 import { Home } from "./pages/Home";
 import { Discover } from "./pages/Discover";
@@ -23,6 +24,14 @@ import { Notes } from "./pages/Notes";
 import { Legal } from "./pages/Legal";
 import { Runners } from "./pages/Runners";
 import { AskAi, type AiCase } from "./pages/AskAi";
+
+// The look chosen last time, so the start screen has it before the settings are read.
+const LOOK = "palm.look";
+try {
+  Object.assign(document.documentElement.dataset, JSON.parse(localStorage.getItem(LOOK) ?? "{}"));
+} catch {
+  // Only a colour is lost.
+}
 
 /** A button on a toast. */
 type Action = { label: string; run: () => void };
@@ -70,6 +79,7 @@ const here = (id: string, installed: Installed[]) => id.startsWith("foundation:"
 export function App() {
   const [boot, setBoot] = useState<Boot | null>(null);
   const [fatal, setFatal] = useState("");
+  const [stage, setStage] = useState<Stage>("setup");
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
   // Read when a toast's button is pressed, long after the toast was made.
   const catalogueRef = useRef(catalogue);
@@ -180,13 +190,23 @@ export function App() {
     [toast],
   );
   const wantLoaders = useRef(false);
-  const { jobs, ask, install, onDownloads } = useInstaller(installedNow, fail, useCallback(() => wantLoaders.current, []));
+  const { jobs, ask, install, onDownloads } = useInstaller(installedNow, fail, useCallback(() => wantLoaders.current, []), useCallback((uid: string) => doubted.current(uid), []));
+  const doubted = useRef<(uid: string) => Word | null>(() => null);
+  inUse.runner = boot?.runner?.name ?? "";
+  // Asked before an install. Loaders are left out: Palm checks itself whether they fit the runner. So is a mod that is
+  // there already, and a folder of the user's own, which is no runner anyone could report on.
+  doubted.current = (uid) => {
+    const r = boot?.runner;
+    if (!r || r.custom || uid === VISE || uid === VICEHOOK || installed.some((i) => i.record.info.uid === uid)) return null;
+    const word = catalogue?.mods.find((m) => m.uid === uid)?.runners.find((w) => w.runner === r.name);
+    if (word) return word.status === "yes" ? null : word;
+    return { runner: r.name, status: "unknown", kind: "none", yes: 0, total: 0, text: "", quote: null };
+  };
 
-  // A soft click for the buttons that matter, wherever they are.
+  // Before the press does its work: a switch still shows what it was.
   useEffect(() => {
-    const on = (e: MouseEvent) => (e.target as Element).closest?.(".btn.main:enabled, button.get, .switch:enabled") && play("click");
-    document.addEventListener("click", on);
-    return () => document.removeEventListener("click", on);
+    document.addEventListener("click", press, true);
+    return () => document.removeEventListener("click", press, true);
   }, []);
 
   useEffect(() => {
@@ -194,8 +214,10 @@ export function App() {
       .boot()
       .then(async (b) => {
         // Before the first screen, so it never claims that nothing is installed.
-        await api.installed().then(setInstalled, () => {});
+        setStage("mods");
+        await api.installed().then(setInstalled, (e) => toast(t("Your mods could not be loaded: {why}", { why: tr(String(e)) }), true));
         setBoot(b);
+        setStage("ready");
         if (b.settings.startupNotice) setLegal(true);
         if (b.showNotes) setNotes("update");
         if (b.settings.startPage === "installed" || NAV.some(([id]) => id === b.settings.startPage)) setPage(b.settings.startPage as Page);
@@ -210,7 +232,7 @@ export function App() {
       onDownloads(e.payload);
     });
     return () => void off.then((f) => f());
-  }, [refreshCatalogue, onDownloads]);
+  }, [refreshCatalogue, onDownloads, toast]);
 
   const updatePalm = useCallback(async () => {
     setUpdating(true);
@@ -247,6 +269,7 @@ export function App() {
     document.documentElement.dataset.accent = boot.settings.accent;
     setSounds(boot.settings.sounds);
     document.documentElement.dataset.still = String(boot.settings.reduceMotion);
+    localStorage.setItem(LOOK, JSON.stringify({ accent: boot.settings.accent, still: String(boot.settings.reduceMotion) }));
   }, [boot]);
 
   useLayoutEffect(() => void main.current?.scrollTo(0, scrolled.current[mod ?? page] ?? 0), [page, mod]);
@@ -260,6 +283,7 @@ export function App() {
       return;
     }
     setStarting(true);
+    play("start");
     const ok = await attempt(api.startGame, launcher.direct ? t("Starting the game") : t("Opening {name}. Press Play there.", { name: launcher.name }));
     // The launcher needs a moment before anything can be seen of it.
     setTimeout(() => {
@@ -386,8 +410,27 @@ export function App() {
   }, []);
 
   setLang(resolve(boot?.settings.language));
-  if (fatal) return <div className="fatal">{t("Palm could not start: {why}", { why: tr(fatal) })}</div>;
-  if (!store || !boot) return <Titlebar />;
+  if (fatal)
+    return (
+      <>
+        <Titlebar />
+        <div className="fatal" role="alert">
+          <img src={logo} alt="" width={64} height={64} />
+          <p>{t("Palm could not start: {why}", { why: tr(fatal) })}</p>
+          <p className="soft">{t("Your mods are not affected.")}</p>
+          <Button kind="main" onClick={() => location.reload()}>
+            {t("Try again")}
+          </Button>
+        </div>
+      </>
+    );
+  if (!store || !boot)
+    return (
+      <>
+        <Splash stage={stage} />
+        <Titlebar />
+      </>
+    );
 
   const active = items.filter((i) => i.state === "active" || i.state === "queued").length;
   const rail = !boot.settings.classicLayout;
@@ -397,6 +440,8 @@ export function App() {
   };
 
   return (
+    <>
+    <Splash stage={stage} />
     <Ctx.Provider value={store}>
       <Titlebar />
       {!boot.settings.onboarded ? (
@@ -654,5 +699,6 @@ export function App() {
         ))}
       </div>
     </Ctx.Provider>
+    </>
   );
 }

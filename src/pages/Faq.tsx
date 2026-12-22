@@ -120,7 +120,7 @@ const HELP: { id: string; name: string; icon: ReactNode; list: Entry[] }[] = [
       {
         id: "colours",
         q: en("What do the colours of the check mean?"),
-        a: en("Green: Palm found no problem, and testers got the mod running on Vodka. Grey: Palm found no problem, but too few testers have confirmed the mod. Yellow: Palm asks before it installs. Red: something must be solved first."),
+        a: en("Green: Palm found no problem, and testers got the mod running on the runner in use. Grey: Palm found no problem, but too few testers have confirmed the mod there. Yellow: Palm asks before it installs. Red: something must be solved first."),
       },
     ],
   },
@@ -136,15 +136,21 @@ const HELP: { id: string; name: string; icon: ReactNode; list: Entry[] }[] = [
         go: [[en("Runners"), "runners"]],
       },
       {
+        id: "works-on",
+        q: en("How does Palm know which runners a mod works on?"),
+        a: en("From PortWatch testers and from what the author writes, for each runner on its own. A tick means testers or the author confirmed it. A cross means they reported that it fails. A question mark means nobody has said, so Palm asks before it installs. A mod that can be installed is not a mod that is known to work."),
+        go: [[en("Discover"), "discover"]],
+      },
+      {
         id: "vodka",
         q: en("What is Vodka?"),
-        a: en("One of the supported runners. Choose vodka.exe itself, not its launcher. A test build has its own place under Runners, so its mods stay apart. The test results Palm shows come from Vodka players."),
+        a: en("One of the supported runners. Choose vodka.exe itself, not its launcher. A test build has its own place under Runners, so its mods stay apart."),
         go: [[en("Runners"), "runners"]],
       },
       {
         id: "shadder",
         q: en("What is Shadder?"),
-        a: en("Another supported runner. Choose the engine program inside its engine folder, not Shadder.exe. It has no published test results of its own, so Palm shows Vodka's and says so."),
+        a: en("Another supported runner. Choose the engine program inside its engine folder, not Shadder.exe. Few authors say whether their mods run on it, so most show as unknown there."),
         go: [[en("Runners"), "runners"]],
       },
       {

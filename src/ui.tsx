@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Check, RotateCw, CircleHelp, Download, Heart, ListPlus, Loader2, Palmtree, Star, ThumbsUp, Trash2, TriangleAlert, X } from "lucide-react";
+import { Ban, Car, Check, RotateCw, CircleHelp, Download, Gamepad2, Heart, ListPlus, Loader2, type LucideIcon, Map as MapIcon, Palmtree, Plug, Radio, Shapes, Shirt, SlidersHorizontal, Sparkles, Star, ThumbsUp, Trash2, TriangleAlert, Users, Wrench, X } from "lucide-react";
 import { ago, api, CATEGORIES, day, SOURCES, thumb, VICEHOOK, VISE, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
 import type { Job, Target } from "./install";
 import type { AiCase } from "./pages/AskAi";
 import { en, locale, t, tn, tr } from "./i18n";
+import { play } from "./sound";
 
 export type Page = "home" | "discover" | "installed" | "downloads" | "runners" | "keys" | "help" | "settings";
 
@@ -166,17 +167,33 @@ export function Get({ mod, big }: { mod: Pick<ModInfo, "uid" | "name">; big?: bo
   );
 }
 
-/** The author's own picture. Without one, a plain panel that does not pretend to be one. */
-export function Art({ mod, big }: { mod: Pick<ModInfo, "image" | "name">; big?: boolean }) {
+/** One icon per kind of mod. */
+export const ICONS: Record<string, LucideIcon> = {
+  fun: Gamepad2,
+  graphics: Sparkles,
+  vehicles: Car,
+  characters: Shirt,
+  audio: Radio,
+  maps: MapIcon,
+  menus: SlidersHorizontal,
+  hooks: Plug,
+  fixes: Wrench,
+  multiplayer: Users,
+  other: Shapes,
+};
+
+/** The author's own picture. Without one, a cover drawn from the mod's name and kind. */
+export function Art({ mod, big }: { mod: Pick<ModInfo, "image" | "name" | "category">; big?: boolean }) {
   const [state, setState] = useState<"" | "fill" | "fit" | "bad">("");
   useEffect(() => setState(""), [mod.image]);
   const none = !mod.image || state === "bad";
+  const Icon = ICONS[mod.category] ?? Palmtree;
   return (
     <div className={`art ${big ? "big" : ""} ${none ? "none" : state}`}>
       {none ? (
-        <span>
-          <Palmtree size={big ? 46 : 30} strokeWidth={1.3} aria-hidden />
-          <small>{t("No preview from the author")}</small>
+        <span className={`cover c-${mod.category}`} title={t("No preview from the author")} aria-hidden>
+          <Icon strokeWidth={1.2} />
+          <b>{mod.name}</b>
         </span>
       ) : (
         <img
@@ -198,21 +215,54 @@ export function Art({ mod, big }: { mod: Pick<ModInfo, "image" | "name">; big?: 
 
 export const Category = ({ id }: { id: string }) => <span className={`cat c-${id}`}>{t(CATEGORIES[id] ?? "Other")}</span>;
 
-const WORD_LABEL: Record<Word["kind"], string> = {
-  works: en("Works on Vodka"),
-  mixed: en("Mixed on Vodka"),
-  broken: en("Broken on Vodka"),
-  early: en("Few Vodka tests"),
-  author: en("Author tested"),
-  none: en("Not tested on Vodka"),
+const WORD_LABEL: Record<Word["status"], string> = {
+  yes: en("Supported"),
+  no: en("Not supported"),
+  unknown: en("Unknown"),
 };
+const WORD_ICON: Record<Word["status"], LucideIcon> = { yes: Check, no: X, unknown: CircleHelp };
 
-export function VodkaTag({ word }: { word: Word }) {
+/** The runner in use, for lists that are sorted and filtered outside a component. Set by the app. */
+export const inUse = { runner: "" };
+/** What is known about a mod on the runner in use. Vodka's while no known runner is. */
+export const wordNow = (m: { runners: Word[] }) => m.runners.find((w) => w.runner === inUse.runner) ?? m.runners[0];
+
+/** Does it work on this runner. The mark is never a colour alone, and the title says how Palm knows. */
+export function Run({ word, short }: { word: Word; short?: boolean }) {
+  const Icon = WORD_ICON[word.status];
+  const label = `${word.runner}: ${t(WORD_LABEL[word.status])}. ${tr(word.text)}.`;
   return (
-    <span className={`tag v-${word.kind}`} title={tr(word.text)}>
-      {t(WORD_LABEL[word.kind])}
-      {word.total > 0 && word.kind !== "author" ? ` ${word.yes}/${word.total}` : ""}
+    <span className={`run ${word.status} ${word.runner === inUse.runner ? "now" : ""}`} role="img" aria-label={label} title={label}>
+      <Icon size={12} strokeWidth={2.6} aria-hidden />
+      {short ? word.runner[0] : word.runner}
     </span>
+  );
+}
+
+/** Every runner Palm knows, each with its own mark. */
+export const Runs = ({ words, short }: { words: Word[]; short?: boolean }) => (
+  <span className="runs">
+    {words.map((w) => (
+      <Run key={w.runner} word={w} short={short} />
+    ))}
+  </span>
+);
+
+/** The same in full: what is known about each runner, and from whom. */
+export function RunList({ words }: { words: Word[] }) {
+  return (
+    <ul className="run-list">
+      {words.map((w) => (
+        <li key={w.runner}>
+          <Run word={w} />
+          <div>
+            <b>{t(WORD_LABEL[w.status])}</b>
+            <small>{tr(w.text)}</small>
+            {w.quote && <small className="quote">“{w.quote}”</small>}
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -240,7 +290,7 @@ export const verdictText = (r: Report) =>
       ? t("Potential issues")
       : proven(r)
         ? t("Works for testers, no known conflicts")
-        : t("No conflicts found, but not proven on Vodka");
+        : t("No conflicts found, but not proven by testers");
 
 export const verdictLook = (r: Report) => (r.verdict === "red" ? "bad" : r.verdict === "yellow" ? "warn" : proven(r) ? "ok" : "unsure");
 
@@ -299,11 +349,13 @@ export function Modal({ title, onClose, locked, wide, glass, side, children, foo
     if (!d.open) d.showModal();
     // The field to type in, or the dialog itself; otherwise the close button starts out highlighted.
     (d.querySelector<HTMLElement>("[data-focus]") ?? d).focus();
+    play("open");
     return () => d.close();
   }, []);
   // Fade out first, unless motion is off.
   const shut = () => {
     const d = ref.current!;
+    play("close");
     if (matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.still === "true") return onClose();
     d.classList.add("closing");
     setTimeout(onClose, 140);
@@ -530,6 +582,7 @@ export function ModCard({ mod, full }: { mod: Listed; full?: boolean }) {
             .join(" · ") || " "}
         </small>
         {full && <p className="sum">{mod.summary}</p>}
+        <Runs words={mod.runners} />
         <div className="by">
           <small>{mod.author}</small>
           <Get mod={mod} />
@@ -631,7 +684,7 @@ export function ModWide({ mod }: { mod: Listed }) {
         {mod.summary && <p className="sum">{mod.summary}</p>}
         <div className="tags">
           <Category id={mod.category} />
-          <VodkaTag word={mod.vodka} />
+          <Runs words={mod.runners} />
           <SourceTag mod={mod} />
         </div>
         <div className="foot">
@@ -662,6 +715,7 @@ export function ModRow({ mod }: { mod: Listed }) {
         </small>
       </div>
       <Category id={mod.category} />
+      <Runs words={mod.runners} short />
       <span className="ver" title={t("Version")}>
         {mod.version ? (/^\d/.test(mod.version) ? `v${mod.version}` : mod.version) : "–"}
       </span>

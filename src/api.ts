@@ -4,7 +4,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { en, locale, t } from "./i18n";
 
 export type Works = { build: string; name: string; yes: number; n: number; dev: boolean };
-export type Word = { kind: "works" | "mixed" | "broken" | "early" | "author" | "none"; yes: number; total: number; text: string };
+/** Does a mod work on one runner: confirmed, confirmed not, or nobody knows. */
+export type Word = { runner: string; status: "yes" | "no" | "unknown"; /** The author's own sentence. */ quote: string | null; kind: "works" | "mixed" | "broken" | "early" | "author" | "none"; yes: number; total: number; text: string };
 export type ModInfo = {
   uid: string;
   source: string;
@@ -28,7 +29,7 @@ export type ModInfo = {
   works: Works[];
   archived: boolean;
 };
-export type Listed = ModInfo & { vodka: Word };
+export type Listed = ModInfo & { runners: Word[] };
 
 export type Level = "pass" | "unknown" | "warn" | "block";
 export type Finding = {
@@ -278,7 +279,7 @@ export type Spot = {
   files: string[];
   fix: { action: "park"; path: string } | { action: "move"; path: string; to: string } | { action: "get"; uid: string; name: string };
 };
-export type Installed = { record: Rec; state: "on" | "off" | "partly" | "fixed" | "damaged"; /** The runner loads it now. */ active: boolean; /** Why one that is switched on is not loaded. */ idle: string | null; health: Report; vodka: Word; options: string[] };
+export type Installed = { record: Rec; state: "on" | "off" | "partly" | "fixed" | "damaged"; /** The runner loads it now. */ active: boolean; /** Why one that is switched on is not loaded. */ idle: string | null; health: Report; runners: Word[]; options: string[] };
 export type Preview = { remove: string[]; restore: string[]; changed: string[]; missing: string[]; kept: string[]; dependents: string[] };
 /** The mod a file nobody manages was recognised as. `exact`: its checksum matches a release. */
 export type Hit = { uid: string; name: string; version: string | null; exact: boolean };

@@ -4,6 +4,8 @@
 //! changed. The site's files go through `/api/`: those are left to the user. Most mods are
 //! released on GitHub too, and a page that names the mod's repository leads Palm there.
 
+use std::sync::LazyLock;
+
 use anyhow::{Result, ensure};
 use futures_util::{StreamExt, future::BoxFuture};
 use regex::Regex;
@@ -32,6 +34,9 @@ fn pages(sitemap: &str) -> Vec<(String, u64)> {
         .take(MOST)
         .collect()
 }
+
+/// Where one paragraph or list item ends and the next begins.
+static BLOCKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)</?(?:p|li|ul|ol|h[1-6]|br|div)\b[^>]*>").unwrap());
 
 fn convert(url: &str, html: &str) -> Option<ModInfo> {
     let re = Regex::new(r#"(?s)<script[^>]+application/ld\+json[^>]*>(.*?)</script>"#).unwrap();
@@ -65,6 +70,7 @@ fn convert(url: &str, html: &str) -> Option<ModInfo> {
         image: some(&app["image"]).filter(|u| u.starts_with("https://media.gta6-mods.io/")),
         downloads: downloads(&app["interactionStatistic"]),
         page: url.into(),
+        said: super::said::read(&BLOCKS.replace_all(description(html), "\n\n")),
         // Set only for mods the site links to on GitHub; tells `same` whose repository it is.
         repo_url: if author_url.starts_with("https://github.com/") { author_url } else { String::new() },
         ..Default::default()

@@ -20,7 +20,7 @@ use crate::{
     policy,
     runner::{FoundMod, Runner, Slot, same_path},
     security,
-    sources::ModInfo,
+    sources::{ModInfo, said::RUNNERS},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -203,69 +203,96 @@ fn read_keys(files: &[PathBuf]) -> Vec<String> {
     all
 }
 
-/// What testers and the author say about Vodka. Shown on cards and inside reports.
+/// Does a mod work on one runner, as far as anyone said. `No` is somebody's report that it does
+/// not; missing reports are `Unknown`, whatever is known about another runner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Yes,
+    No,
+    Unknown,
+}
+
+/// What testers and the author say about one runner. Shown on cards and inside reports.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct VodkaWord {
+pub struct Word {
+    pub runner: &'static str,
+    pub status: Status,
     /// works | mixed | broken | early | author | none
     pub kind: &'static str,
     pub yes: u32,
     pub total: u32,
     pub text: String,
+    /// The author's own sentence, when the word comes from it.
+    pub quote: Option<String>,
 }
 
-pub fn vodka_word(info: &ModInfo) -> VodkaWord {
-    let Some(w) = info.works.iter().find(|w| w.build == "vodka") else {
-        return VodkaWord { kind: "none", yes: 0, total: 0, text: "No Vodka test results".into() };
-    };
-    let (yes, n) = (w.yes, w.n);
+pub fn words(info: &ModInfo) -> Vec<Word> {
+    RUNNERS.iter().map(|(name, build)| word(info, name, build)).collect()
+}
+
+fn word(info: &ModInfo, runner: &'static str, build: &str) -> Word {
+    let (yes, n, dev) = info.works.iter().find(|w| w.build == build).map_or((0, 0, false), |w| (w.yes, w.n, w.dev));
     let of = format!("{yes} of {n}");
     // PortWatch's own rule: three answers make a verdict, and three in four must say yes.
-    let (kind, text) = if n >= 3 && yes * 4 >= n * 3 {
-        ("works", format!("Works on Vodka for {of} testers"))
+    let (status, kind, text) = if n == 0 {
+        (Status::Unknown, "none", format!("No {runner} test results"))
+    } else if n >= 3 && yes * 4 >= n * 3 {
+        (Status::Yes, "works", format!("Works on {runner} for {of} testers"))
     } else if n >= 3 && yes * 4 <= n {
-        ("broken", format!("Broken on Vodka: worked for only {of} testers"))
+        (Status::No, "broken", format!("Broken on {runner}: worked for only {of} testers"))
     } else if n >= 3 {
-        ("mixed", format!("Mixed results on Vodka: worked for {of} testers"))
-    } else if w.dev && n == 1 {
-        if yes == 1 {
-            ("author", "Only its author has confirmed it on Vodka".into())
-        } else {
-            ("broken", "Its author says it does not work on Vodka".into())
-        }
+        (Status::Unknown, "mixed", format!("Mixed results on {runner}: worked for {of} testers"))
+    } else if dev && n == 1 && yes == 1 {
+        (Status::Yes, "author", format!("Its author has confirmed it on {runner}"))
+    } else if dev && n == 1 {
+        (Status::No, "broken", format!("Its author says it does not work on {runner}"))
     } else if yes == 0 {
-        ("broken", format!("Did not work on Vodka for the {n} who tried"))
+        (Status::Unknown, "broken", format!("Did not work on {runner} for the {n} who tried"))
     } else {
-        ("early", format!("Worked on Vodka for {of}, too few to be sure"))
+        (Status::Unknown, "early", format!("Worked on {runner} for {of}, too few to be sure"))
     };
-    VodkaWord { kind, yes, total: n, text }
+    let w = Word { runner, status, kind, yes, total: n, text, quote: None };
+    // The author's statement settles what too few testers leave open, never what testers contradict.
+    let open = kind == "none" || kind == "early";
+    match info.said.iter().find(|s| s.runner == runner) {
+        Some(s) if open && s.yes => Word { status: Status::Yes, kind: "author", text: format!("Its author says it works on {runner}"), quote: Some(s.quote.clone()), ..w },
+        Some(s) if kind == "none" => Word { status: Status::No, kind: "broken", text: format!("Its author says it does not work on {runner}"), quote: Some(s.quote.clone()), ..w },
+        _ => w,
+    }
 }
 
-fn vodka_finding(info: &ModInfo, r: Option<&Runner>, out: &mut Report) {
+/// The word for the runner in use, and only for that one.
+fn runner_finding(info: &ModInfo, r: Option<&Runner>, out: &mut Report) {
     if r.is_some_and(|r| r.custom) {
         out.add(Level::Unknown, Basis::None, "Custom folder, not an official runner", "Palm copies the files into the folder you chose. It cannot tell which program loads them, or whether they work there.");
         return;
     }
-    if let Some(r) = r.filter(|r| !r.is_vodka) {
-        out.add(Level::Unknown, Basis::None, format!("{} is not Vodka", r.name), "Palm's test results are for Vodka. Runners built on it may still behave differently.");
-        return;
-    }
-    let w = vodka_word(info);
-    match w.kind {
-        "works" => {
-            out.add(Level::Pass, Basis::Testers, w.text, "From PortWatch testers. Their Vodka, mod and game versions may differ from yours.");
+    let Some(w) = words(info).into_iter().find(|w| r.is_some_and(|r| r.name == w.runner)) else { return };
+    let runner = w.runner;
+    match (w.status, w.kind) {
+        (Status::Yes, "works") => {
+            out.add(Level::Pass, Basis::Testers, w.text, "From PortWatch testers. Their runner, mod and game versions may differ from yours.");
         }
-        "broken" | "mixed" => {
+        (Status::Yes, _) => {
+            out.add(Level::Pass, Basis::Author, w.text, w.quote.unwrap_or_else(|| "Stated by the author on PortWatch.".into()));
+        }
+        (Status::No, _) | (_, "broken" | "mixed") => {
             // Someone else's PC and versions: worth knowing, no reason to stop this install.
-            out.add(Level::Unknown, Basis::Testers, w.text, "From PortWatch testers.")
+            let (basis, detail) = match w.quote {
+                Some(q) => (Basis::Author, q),
+                None => (Basis::Testers, "Reported on PortWatch.".into()),
+            };
+            out.add(Level::Unknown, basis, w.text, detail)
                 .risk("It may do nothing, or crash the game at start.")
                 .advice("Read the mod's page for known problems before installing.");
         }
-        "none" => {
-            out.add(Level::Unknown, Basis::None, w.text, "Nobody has reported whether it works on Vodka, so Palm cannot say.");
+        (_, "none") => {
+            out.add(Level::Unknown, Basis::None, w.text, format!("Nobody has reported whether it works on {runner}, so Palm cannot say."));
         }
         _ => {
-            out.add(Level::Unknown, if w.kind == "author" { Basis::Author } else { Basis::Testers }, w.text, "PortWatch needs three answers before it gives a verdict.");
+            out.add(Level::Unknown, Basis::Testers, w.text, "PortWatch needs three answers before it gives a verdict.");
         }
     }
 }
@@ -278,7 +305,7 @@ pub fn before_download(info: &ModInfo, env: &Env) -> Report {
         out.add(Level::Block, Basis::Checked, "Palm does not install this kind of mod", why);
     }
     security::unreviewed(info, &mut out);
-    vodka_finding(info, env.runner, &mut out);
+    runner_finding(info, env.runner, &mut out);
     rivals(info, env, false, &mut out);
     out.close()
 }
@@ -421,7 +448,7 @@ pub fn full(c: &Candidate, env: &Env) -> Report {
     frameworks(c, r, &mut out);
     builds(plan, env, &mut out);
     declared(plan, c.info, env, &mut out);
-    vodka_finding(c.info, Some(r), &mut out);
+    runner_finding(c.info, Some(r), &mut out);
     rivals(c.info, env, true, &mut out);
     // An update keeps the settings already there, so those are the ones that count.
     let settings: Vec<PathBuf> = plan
@@ -814,7 +841,7 @@ pub fn health(rec: &Record, env: &Env) -> Report {
         hotkeys(env.keys().get(&rec.id).map_or(&[], Vec::as_slice), &rec.info, env, false, &mut out);
     }
     game_moved(rec, env, &mut out);
-    vodka_finding(&rec.info, Some(r), &mut out);
+    runner_finding(&rec.info, Some(r), &mut out);
     out.close()
 }
 
@@ -1189,9 +1216,46 @@ mod tests {
     #[test]
     fn tester_words_never_overclaim() {
         for (y, n, dev, kind) in [(3, 3, true, "works"), (3, 4, false, "works"), (2, 4, false, "mixed"), (1, 4, false, "broken"), (1, 1, true, "author"), (2, 2, false, "early"), (0, 1, false, "broken")] {
-            assert_eq!(vodka_word(&works(y, n, dev)).kind, kind, "{y}/{n}");
+            assert_eq!(words(&works(y, n, dev))[0].kind, kind, "{y}/{n}");
         }
-        assert_eq!(vodka_word(&ModInfo::default()).kind, "none");
+        assert!(words(&ModInfo::default()).iter().all(|w| w.kind == "none" && w.status == Status::Unknown));
+    }
+
+    #[test]
+    fn each_runner_has_a_word_of_its_own() {
+        use crate::sources::said::Said;
+        let state = |m: &ModInfo| words(m).iter().map(|w| w.status).collect::<Vec<_>>();
+        let (y, n, u) = (Status::Yes, Status::No, Status::Unknown);
+        let test = |build: &str, yes, n, dev| Works { build: build.into(), name: build.into(), yes, n, dev };
+        let said = |r: &str, yes| Said { runner: r.into(), yes, quote: "q".into() };
+        // Vodka's success is no news about the others, and neither are its forks'.
+        assert_eq!(state(&works(9, 9, false)), [y, u, u]);
+        assert_eq!(state(&ModInfo { works: vec![test("vodka-rdna", 5, 5, false), test("larp", 5, 5, false)], ..Default::default() }), [u, u, u]);
+        assert_eq!(state(&ModInfo { works: vec![test("vodka", 0, 4, false), test("larp-more-better", 1, 1, true)], ..Default::default() }), [n, u, y]);
+        // One stranger's report, good or bad, confirms nothing.
+        assert_eq!(state(&works(1, 1, false)), [u, u, u]);
+        assert_eq!(state(&works(0, 1, false)), [u, u, u]);
+        // The author fills a gap, and settles few reports, but never overrules testers.
+        let mut m = ModInfo { said: vec![said("Vodka", true), said("Shadder", false), said("LMB", true)], ..works(1, 4, false) };
+        assert_eq!(state(&m), [n, n, y]);
+        m.works[0] = test("vodka", 1, 1, false);
+        assert_eq!(state(&m), [y, n, y]);
+        m.works[0] = test("vodka", 0, 1, false);
+        assert_eq!(state(&m), [u, n, y]);
+    }
+
+    #[test]
+    fn a_report_speaks_of_the_runner_in_use() {
+        let (_t, exe) = fixture();
+        let mut r = runner::inspect(&exe, None, None).unwrap();
+        let info = works(9, 9, false);
+        let titles = |r: &Runner| before_download(&info, &Env::new(Some(r), None, &[], &[])).findings.into_iter().map(|f| f.title).collect::<Vec<_>>();
+        assert!(titles(&r).iter().any(|t| t == "Works on Vodka for 9 of 9 testers"));
+        for name in ["Shadder", "LMB"] {
+            (r.name, r.is_vodka) = (name.into(), false);
+            let all = titles(&r);
+            assert!(all.iter().any(|t| *t == format!("No {name} test results")) && !all.iter().any(|t| t.contains("Vodka")), "{all:?}");
+        }
     }
 
     /// Real archives against the real runner folders, read only. Set PALM_ARCHIVES to a folder of mod

@@ -7,6 +7,7 @@ mod github;
 pub mod gta6mods;
 pub mod gta6modsfr;
 mod portwatch;
+pub mod said;
 
 use anyhow::Result;
 use futures_util::future::BoxFuture;
@@ -40,6 +41,10 @@ pub struct ModInfo {
     pub forge: String,
     pub repo: String,
     pub works: Vec<Works>,
+    /// What the author states about each runner.
+    pub said: Vec<said::Said>,
+    /// The picture of the same mod on another site, for one whose own page shows none.
+    pub spare: Option<String>,
     pub archived: bool,
 }
 
