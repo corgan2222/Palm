@@ -14,6 +14,9 @@ use crate::{
     runner::{self, GAME_EXE},
 };
 
+/// How a release the launcher downloaded is named in `found_by`. From launcher 3.5.4 on this is where Vodka runs from.
+pub const RELEASE: &str = "AmericasLauncher release";
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Candidate {
@@ -93,6 +96,11 @@ pub fn run(local: &Path, roaming: &Path, roots: &[PathBuf]) -> Found {
             }
         }
     }
+    // From launcher 3.5.4 on, Vodka is a downloaded release in a folder of its own, or where the user moved it.
+    let moved = cfg["VodkaInstallDir"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from);
+    for dir in [Some(local.join("vodka")), moved].into_iter().flatten() {
+        found.runner(dir.join("vodka.exe"), RELEASE);
+    }
     if let Some(dir) = env::var_os("LARP_GAME_DIR").filter(|v| !v.is_empty()) {
         found.game(dir.into(), "LARP_GAME_DIR");
     }
@@ -128,12 +136,18 @@ mod tests {
         fs::write(vodka.join("vodka-launcher.exe"), "MZ").unwrap();
         fs::write(vodka.join("CHANGELOG.md"), "# Changelog\n\n## 0.7.5 - notes").unwrap();
         fs::write(built.join("vodka.exe"), "MZ").unwrap();
+        // The release the launcher downloads from 3.5.4 on, with the tag it noted
+        let release = t.path().join("local/vodka");
+        fs::create_dir_all(&release).unwrap();
+        fs::write(release.join("vodka.exe"), "MZ").unwrap();
+        fs::write(release.join(".al-release.txt"), "tag=v0.9.0-rc.4\nexe=vodka.exe\nprerelease=1\n").unwrap();
         let cfg = serde_json::json!({ "GameFolder": game });
         fs::write(t.path().join("local/AmericasLauncher/config.json"), cfg.to_string()).unwrap();
         let f = run(&t.path().join("local"), &t.path().join("roaming"), &[t.path().join("drive")]);
         assert_eq!(f.games.len(), 1);
         assert_eq!(f.games[0].version.as_deref(), Some("1.0.2.1"));
-        assert_eq!(f.runners.len(), 2, "{:?}", f.runners);
+        assert_eq!(f.runners.len(), 3, "{:?}", f.runners);
+        assert!(f.runners.iter().any(|r| r.version.as_deref() == Some("0.9.0-rc.4") && r.test), "{:?}", f.runners);
         assert!(f.runners.iter().any(|r| r.version.as_deref() == Some("0.7.5")));
     }
 }

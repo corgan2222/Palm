@@ -1,0 +1,501 @@
+//! A runner that moved: its launcher now installs it elsewhere, or its folder was moved by hand.
+//! Palm takes the mods along. It copies what the old folder holds and never moves or deletes
+//! anything there, then manages the same mods in the new folder. One step back undoes it.
+
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Result, ensure};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    detect, foundation, fsx,
+    library::{self, Record},
+    runner::{self, Runner},
+};
+
+/// What Palm found: mods tracked in `from_dir`, and the same runner now in `to_dir` without any.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Offer {
+    /// The runner's exe as Palm has it; it may be gone.
+    pub from: PathBuf,
+    pub to: PathBuf,
+    pub from_dir: PathBuf,
+    pub to_dir: PathBuf,
+    pub name: String,
+    pub version: Option<String>,
+    pub mods: usize,
+    /// The old folder holds no runner any more: it was moved or removed, not installed a second time.
+    pub gone: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Part {
+    /// VISE and ViceHook, with what they need to load.
+    Loaders,
+    Mods,
+    /// Settings files of mods and loaders, and the runner's own key bindings.
+    Settings,
+    /// Files in the mod folders that no mod Palm tracks owns: a mod's data, textures, saved state.
+    Other,
+}
+
+#[derive(Debug, Clone)]
+pub struct Item {
+    pub from: PathBuf,
+    pub to: PathBuf,
+    pub part: Part,
+    pub size: u64,
+    /// The same file is already in the new folder.
+    pub there: bool,
+    /// Another file of that name is in the new folder. It is kept: Palm never overwrites there.
+    pub differs: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartInfo {
+    pub part: Part,
+    pub files: usize,
+    /// Mods by name, or files by their place in the folder; the first few.
+    pub names: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+    pub parts: Vec<PartInfo>,
+    /// Files that are already in the new folder, as when the whole folder was moved by hand.
+    pub there: usize,
+    pub differs: usize,
+    /// Files of tracked mods that are in neither folder.
+    pub missing: usize,
+    pub bytes: u64,
+}
+
+/// What the move changed, kept so it can be taken back.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Done {
+    pub from: PathBuf,
+    pub to: PathBuf,
+    pub from_dir: PathBuf,
+    pub to_dir: PathBuf,
+    pub name: String,
+    pub version: Option<String>,
+    pub mods: usize,
+    pub copied: usize,
+    /// Files this move put into the new folder; undo removes exactly these.
+    pub created: Vec<PathBuf>,
+    /// The records as they were.
+    pub before: Vec<Record>,
+    pub runner_exe: Option<PathBuf>,
+    pub mods_dir: Option<PathBuf>,
+}
+
+/// The Americas Launcher shares saves between runners and keeps each runner's save folder in a
+/// list. When it moved the runner's data, the list may still name the old folder, and it then
+/// refuses to start the game.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Shared {
+    /// The launcher's list.
+    pub file: PathBuf,
+    pub name: String,
+    /// The save folder the list names; it is gone.
+    pub old: PathBuf,
+    /// The same folder beside the runner, where it is now.
+    pub new: PathBuf,
+}
+
+const SHARING: &str = "shared-saves/sharing.json";
+
+/// The entry for this runner in the launcher's list, when its folder is gone and the runner has it now.
+pub fn shared(launcher: &Path, runner_dir: &Path, runner_name: &str) -> Option<Shared> {
+    let file = launcher.join(SHARING);
+    let list: serde_json::Value = serde_json::from_slice(&fs::read(&file).ok()?).ok()?;
+    list["Runners"].as_array()?.iter().find_map(|r| {
+        let old = PathBuf::from(r["Folder"].as_str()?);
+        let name = r["Name"].as_str()?;
+        // ...\data\<title>\saves: the title's folder is the same beside the runner
+        let title = old.parent()?.file_name()?;
+        let new = runner_dir.join("data").join(title).join("saves");
+        (name.eq_ignore_ascii_case(runner_name) && old.file_name()? == "saves" && !old.exists() && new.is_dir())
+            .then(|| Shared { file: file.clone(), name: name.into(), old, new })
+    })
+}
+
+/// Name the new folder in the launcher's list. Nothing else in it changes; the list as it was is kept beside it.
+pub fn share(s: &Shared) -> Result<()> {
+    let text = fs::read_to_string(&s.file)?;
+    let (old, new) = (serde_json::to_string(&s.old)?, serde_json::to_string(&s.new)?);
+    ensure!(text.matches(&old).count() == 1, "The launcher's list of save folders is not as expected");
+    let kept = s.file.with_extension("json.before-palm");
+    if !kept.exists() {
+        fs::copy(&s.file, &kept)?;
+    }
+    fsx::write_atomic(&s.file, text.replace(&old, &new).as_bytes())
+}
+
+/// The path below `base`, whatever the case of the letters.
+pub fn under(path: &Path, base: &Path) -> Option<PathBuf> {
+    let (p, b) = (path.to_string_lossy().replace('/', "\\"), base.to_string_lossy().replace('/', "\\"));
+    let b = b.trim_end_matches('\\');
+    (p.len() > b.len() && p[..b.len()].eq_ignore_ascii_case(b) && p.as_bytes()[b.len()] == b'\\').then(|| PathBuf::from(&p[b.len() + 1..]))
+}
+
+/// A build the launcher made from source. From launcher 3.5.4 on it installs a release instead.
+fn is_build(exe: &Path) -> bool {
+    exe.to_string_lossy().replace('/', "\\").to_lowercase().contains("\\americaslauncher\\sources\\")
+}
+
+fn tracked(records: &[Record], dir: &Path) -> usize {
+    records.iter().filter(|r| runner::same_path(&r.runner_dir, dir)).count()
+}
+
+/// Worth looking for a moved runner at all? Cheap, so every start can ask.
+pub fn maybe(current: Option<&Path>, records: &[Record]) -> bool {
+    let Some(exe) = current else { return false };
+    let dir = exe.parent().unwrap_or(exe);
+    let mine = tracked(records, dir);
+    (mine > 0 && (!exe.is_file() || is_build(exe))) || (mine == 0 && records.iter().any(|r| !has_runner(&r.runner_dir)))
+}
+
+fn has_runner(dir: &Path) -> bool {
+    fs::read_dir(dir).into_iter().flatten().flatten().any(|e| runner::kind(&e.path()).is_some() && e.path().is_file())
+}
+
+/// The move Palm suggests, if any. `found` are the runners the launchers know; `known` the ones
+/// the user set up beside the current one, which are theirs on purpose; `skipped` the one they said "later" to.
+pub fn offer(current: &Path, records: &[Record], found: &[detect::Candidate], known: &[PathBuf], skipped: Option<&Path>) -> Option<Offer> {
+    let dir = current.parent().unwrap_or(current);
+    let mine = tracked(records, dir);
+    let make = |from: &Path, from_dir: &Path, to: &Path, mods: usize, gone: bool| {
+        let r = runner::inspect(to, None, None).ok()?;
+        (!skipped.is_some_and(|s| runner::same_path(s, to))).then(|| Offer {
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+            from_dir: from_dir.to_path_buf(),
+            to_dir: r.dir.clone(),
+            name: r.name,
+            version: r.version,
+            mods,
+            gone,
+        })
+    };
+    if mine > 0 {
+        // The launcher now runs another copy of this runner, or this one is gone.
+        let gone = !current.is_file();
+        return found
+            .iter()
+            .filter(|c| !runner::same_path(&c.path, current) && runner::kind(&c.path) == runner::kind(current))
+            .filter(|c| !known.iter().any(|k| runner::same_path(k, &c.path)))
+            .filter(|c| tracked(records, c.path.parent().unwrap_or(&c.path)) == 0)
+            .find(|c| gone || (is_build(current) && c.found_by == detect::RELEASE))
+            .and_then(|c| make(current, dir, &c.path, mine, gone));
+    }
+    // The user pointed Palm at the runner's new place; its mods are still tracked in a folder without a runner.
+    let orphan = records.iter().map(|r| r.runner_dir.clone()).find(|d| !runner::same_path(d, dir) && !has_runner(d))?;
+    make(&orphan.join(current.file_name()?), &orphan, current, tracked(records, &orphan), true)
+}
+
+fn loader_file(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n.starts_with("vise") || n.starts_with("vicehook") || n.starts_with("xinput1_4.dll") || n == ".vise-install-manifest.json"
+}
+
+/// Logs and crash reports say what happened in the old folder; they are not carried over.
+fn leftover(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n.ends_with(".log") || n.ends_with(".pdb") || (n.contains("crash") && n.ends_with(".txt"))
+}
+
+pub fn is_loader(rec: &Record) -> bool {
+    foundation::info(&rec.info.uid).is_some()
+}
+
+/// Every file to take from `old_dir` to `new_dir`, and how many files of tracked mods are in neither.
+/// `old` is the runner there while it still exists; `controls` its own key bindings file.
+pub fn plan(old_dir: &Path, new_dir: &Path, old: Option<&Runner>, records: &[Record], controls: Option<&Path>) -> (Vec<Item>, usize) {
+    let mine: Vec<&Record> = records.iter().filter(|r| runner::same_path(&r.runner_dir, old_dir)).collect();
+    let mut files: BTreeMap<String, (PathBuf, Part)> = BTreeMap::new();
+    let key = |p: &Path| p.to_string_lossy().replace('/', "\\").to_lowercase();
+    let mut missing = 0;
+    // What the tracked mods own, wherever it is parked.
+    for r in &mine {
+        let part = if is_loader(r) { Part::Loaders } else { Part::Mods };
+        for f in r.files.iter().filter(|f| !f.game && under(&f.path, old_dir).is_some()) {
+            match f.locate() {
+                Some((at, _)) => drop(files.insert(key(&at), (at, part))),
+                None if under(&f.path, old_dir).is_some_and(|rel| !new_dir.join(rel).exists()) => missing += 1,
+                None => {}
+            }
+        }
+        for p in library::option_files(r).into_iter().filter(|p| under(p, old_dir).is_some()) {
+            files.entry(key(&p)).or_insert((p, Part::Settings));
+        }
+    }
+    // The folders mods live in: whatever else is there belongs to some mod, or to the user.
+    // `profiles` and `tools` are VISE's own: without its profile it does not load.
+    let mut dirs: Vec<PathBuf> = ["mods", "plugins", "scripts", "profiles", "tools"].iter().map(|d| old_dir.join(d)).collect();
+    if let Some(r) = old {
+        dirs.extend(r.native_dirs.iter().cloned());
+        dirs.extend(r.vise.iter().flat_map(|v| [r.dir.join(&v.plugins), r.dir.join(&v.scripts)]));
+    }
+    for d in dirs.iter().filter(|d| under(d, old_dir).is_some() && d.is_dir()) {
+        let loaders = d.file_name().is_some_and(|n| n.eq_ignore_ascii_case("profiles") || n.eq_ignore_ascii_case("tools"));
+        for rel in fsx::walk(d).unwrap_or_default() {
+            let p = d.join(rel.replace('/', "\\"));
+            let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            if leftover(&name) {
+                continue;
+            }
+            let part = if loaders { Part::Loaders } else if library::is_settings(&p) { Part::Settings } else { Part::Other };
+            files.entry(key(&p)).or_insert((p, part));
+        }
+    }
+    // Beside the exe: what VISE and ViceHook need to load, and the runner's key bindings.
+    for e in fs::read_dir(old_dir).into_iter().flatten().flatten() {
+        let (p, name) = (e.path(), e.file_name().to_string_lossy().into_owned());
+        if p.is_file() && loader_file(&name) && !leftover(&name) {
+            let part = if library::is_settings(&p) { Part::Settings } else { Part::Loaders };
+            files.entry(key(&p)).or_insert((p, part));
+        }
+    }
+    if let Some(c) = controls.filter(|c| c.is_file() && under(c, old_dir).is_some()) {
+        files.entry(key(c)).or_insert((c.to_path_buf(), Part::Settings));
+    }
+    let items = files
+        .into_values()
+        .filter_map(|(from, part)| {
+            let to = new_dir.join(under(&from, old_dir)?);
+            let size = fs::metadata(&from).map_or(0, |m| m.len());
+            let same = to.is_file() && fs::metadata(&to).is_ok_and(|m| m.len() == size) && fsx::sha256_file(&from).ok() == fsx::sha256_file(&to).ok();
+            Some(Item { there: same, differs: to.exists() && !same, from, to, part, size })
+        })
+        .collect();
+    (items, missing)
+}
+
+pub fn preview(items: &[Item], missing: usize, records: &[Record], old_dir: &Path) -> Preview {
+    let parts = [Part::Loaders, Part::Mods, Part::Settings, Part::Other]
+        .into_iter()
+        .map(|part| {
+            let of: Vec<&Item> = items.iter().filter(|i| i.part == part).collect();
+            let names: Vec<String> = match part {
+                Part::Loaders | Part::Mods => records
+                    .iter()
+                    .filter(|r| runner::same_path(&r.runner_dir, old_dir) && is_loader(r) == (part == Part::Loaders))
+                    .map(|r| foundation::info(&r.info.uid).map_or(r.info.name.clone(), |m| m.name))
+                    .collect(),
+                _ => of.iter().filter_map(|i| under(&i.from, old_dir)).map(|p| p.to_string_lossy().into_owned()).take(40).collect(),
+            };
+            PartInfo { part, files: of.len(), names }
+        })
+        .collect();
+    let todo = || items.iter().filter(|i| !i.there && !i.differs);
+    Preview { parts, there: items.iter().filter(|i| i.there).count(), differs: items.iter().filter(|i| i.differs).count(), missing, bytes: todo().map(|i| i.size).sum() }
+}
+
+/// Copy the chosen parts. Returns the files it created; on a failure it removes them again.
+pub fn copy(items: &[Item], parts: &[Part], new_dir: &Path, progress: &dyn Fn(usize, usize, &str)) -> Result<Vec<PathBuf>> {
+    let todo: Vec<&Item> = items.iter().filter(|i| parts.contains(&i.part) && !i.there && !i.differs).collect();
+    fsx::ensure_space(&[(new_dir.to_path_buf(), todo.iter().map(|i| i.size).sum())])?;
+    let mut created = vec![];
+    for (n, i) in todo.iter().enumerate() {
+        progress(n, todo.len(), &i.to.file_name().unwrap_or_default().to_string_lossy());
+        ensure!(!i.to.exists(), "{} appeared in the new folder meanwhile", i.to.display());
+        if let Err(e) = fsx::copy_verified(&i.from, &i.to) {
+            let _ = fs::remove_file(&i.to);
+            remove(&created, new_dir);
+            return Err(e);
+        }
+        created.push(i.to.clone());
+    }
+    Ok(created)
+}
+
+/// Take back what a move put into the new folder.
+pub fn remove(created: &[PathBuf], new_dir: &Path) {
+    for p in created.iter().rev() {
+        let _ = fs::remove_file(p);
+        if let Some(d) = p.parent() {
+            fsx::prune_empty(d, new_dir);
+        }
+    }
+}
+
+/// The record as it reads in the new folder.
+pub fn rehomed(rec: &Record, old_dir: &Path, new_dir: &Path) -> Record {
+    let to = |p: &Path| under(p, old_dir).map_or_else(|| p.to_path_buf(), |rel| new_dir.join(rel));
+    let mut r = rec.clone();
+    r.runner_dir = new_dir.to_path_buf();
+    r.files.iter_mut().for_each(|f| f.path = to(&f.path));
+    r.dirs.iter_mut().for_each(|d| *d = to(d));
+    r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::RecFile;
+    use crate::runner::Slot;
+    use crate::sources::ModInfo;
+
+    fn rec(id: &str, uid: &str, dir: &Path, files: &[&str]) -> Record {
+        let files = files
+            .iter()
+            .map(|f| {
+                let p = dir.join(f);
+                fs::create_dir_all(p.parent().unwrap()).unwrap();
+                fs::write(&p, f.as_bytes()).unwrap();
+                RecFile { path: p.clone(), sha256: fsx::sha256_file(&p).unwrap(), slot: f.ends_with(".asi").then_some(Slot::Native), backup: None, game: false }
+            })
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "id": id, "change": id, "info": ModInfo { uid: uid.into(), name: id.into(), ..Default::default() }, "version": "1", "asset": "a.zip",
+            "runnerDir": dir, "installedAt": "", "updatedAt": "", "files": Vec::<RecFile>::new(), "dirs": [dir.join("mods").join("Data")],
+            "framework": null, "manifestId": null, "needs": [], "builds": null, "seenBuild": null, "adopted": false, "report": null
+        }))
+        .map(|mut r: Record| {
+            r.files = files;
+            r
+        })
+        .unwrap()
+    }
+
+    fn two() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        let old = t.path().join("AmericasLauncher").join("sources").join("vodka").join("target").join("release");
+        let new = t.path().join("vodka");
+        for d in [&old, &new] {
+            fs::create_dir_all(d).unwrap();
+            fs::write(d.join("vodka.exe"), "MZ").unwrap();
+        }
+        (t, old, new)
+    }
+
+    #[test]
+    fn the_launchers_list_of_save_folders_follows_the_runner() {
+        let (t, _old, new) = two();
+        let al = t.path().join("AmericasLauncher");
+        let gone = t.path().join("larp").join("data").join("7952987A").join("saves");
+        let other = t.path().join("CNF").join("data").join("7952987A").join("saves");
+        fs::create_dir_all(&other).unwrap();
+        fs::create_dir_all(al.join("shared-saves")).unwrap();
+        let list = serde_json::json!({"Title": "7952987A", "Runners": [{"Id": "cnf", "Name": "Larpcity", "Folder": other}, {"Id": "vodka", "Name": "Vodka", "Folder": gone}], "Origins": {"a|B": {"Id": "vodka", "Name": "Vodka"}}});
+        fs::write(al.join(SHARING), list.to_string()).unwrap();
+        assert_eq!(shared(&al, &new, "Vodka"), None, "the runner has no such folder: nothing to point at");
+        let now = new.join("data").join("7952987A").join("saves");
+        fs::create_dir_all(&now).unwrap();
+        assert_eq!(shared(&al, &new, "Larpcity"), None, "another runner's folder is there");
+        let s = shared(&al, &new, "vodka").expect("the folder the list names is gone and the runner has it");
+        assert_eq!((&s.old, &s.new), (&gone, &now));
+        share(&s).unwrap();
+        let after: serde_json::Value = serde_json::from_slice(&fs::read(al.join(SHARING)).unwrap()).unwrap();
+        assert_eq!(after["Runners"][1]["Folder"], serde_json::json!(now));
+        assert_eq!((&after["Runners"][0], &after["Origins"]), (&list["Runners"][0], &list["Origins"]), "the rest is untouched");
+        assert!(al.join("shared-saves/sharing.json.before-palm").is_file());
+        assert_eq!(shared(&al, &new, "Vodka"), None, "nothing left to do");
+    }
+
+    #[test]
+    fn a_release_beside_a_launcher_build_with_mods_is_offered_once() {
+        let (_t, old, new) = two();
+        let recs = [rec("map", "github:a/map", &old, &["mods/Map.asi"])];
+        let found = [detect::Candidate { path: new.join("vodka.exe"), found_by: detect::RELEASE.into(), version: None, test: false }];
+        let exe = old.join("vodka.exe");
+        assert!(maybe(Some(&exe), &recs));
+        let o = offer(&exe, &recs, &found, &[], None).expect("the launcher's release is where the mods should go");
+        assert_eq!((o.mods, o.gone), (1, false));
+        assert!(runner::same_path(&o.to_dir, &new) && runner::same_path(&o.from_dir, &old));
+        assert!(offer(&exe, &recs, &found, &[], Some(&new.join("vodka.exe"))).is_none(), "\"later\" is remembered");
+        assert!(offer(&exe, &recs, &found, &[new.join("vodka.exe")], None).is_none(), "a runner set up on purpose is left alone");
+        let other = [detect::Candidate { path: new.join("vodka.exe"), found_by: "Vodka's launcher".into(), version: None, test: false }];
+        assert!(offer(&exe, &recs, &other, &[], None).is_none(), "a second install is not a move while the first one is there");
+        fs::remove_file(&exe).unwrap();
+        assert!(offer(&exe, &recs, &other, &[], None).is_some_and(|o| o.gone), "it is one once the old exe is gone");
+        // Nothing tracked, nothing to move
+        assert!(!maybe(Some(&new.join("vodka.exe")), &[]));
+    }
+
+    #[test]
+    fn a_folder_moved_by_hand_is_followed_from_the_runner_the_user_chose() {
+        let (t, old, new) = two();
+        let recs = [rec("map", "github:a/map", &old, &["mods/Map.asi"])];
+        // The whole folder went to the new place: the files are there, the old folder is gone.
+        fs::create_dir_all(new.join("mods")).unwrap();
+        fs::copy(old.join("mods/Map.asi"), new.join("mods/Map.asi")).unwrap();
+        fs::remove_dir_all(t.path().join("AmericasLauncher")).unwrap();
+        let exe = new.join("vodka.exe");
+        assert!(maybe(Some(&exe), &recs));
+        let o = offer(&exe, &recs, &[], &[], None).expect("the mods are tracked in a folder without a runner");
+        assert!(o.gone && runner::same_path(&o.from_dir, &old) && o.mods == 1);
+        let (items, missing) = plan(&old, &new, None, &recs, None);
+        assert_eq!((items.len(), missing), (0, 0), "nothing to copy and nothing lost: the files moved with the folder");
+        let r = rehomed(&recs[0], &old, &new);
+        assert_eq!(r.files[0].path, new.join("mods").join("Map.asi"));
+        assert_eq!(r.dirs[0], new.join("mods").join("Data"));
+        assert!(r.files[0].locate().is_some());
+    }
+
+    #[test]
+    fn mods_loaders_settings_and_their_data_go_along_and_nothing_is_overwritten() {
+        let (_t, old, new) = two();
+        let recs = [
+            rec("vise", foundation::VISE, &old, &["vise_core.dll", "xinput1_4.dll", "plugins/vise-luau.asi"]),
+            rec("map", "github:a/map", &old, &["mods/Map.asi"]),
+            rec("off", "github:a/off", &old, &["mods/Off.asi"]),
+        ];
+        for (f, text) in [
+            ("vise.ini", "[vise]\n"), ("profiles/1.json", "{}"), ("tools/vise-manage.ps1", "x"), ("mods/Map.ini", "[keys]\nmenu=N\n"), ("mods/MapData/progress.json", "{}"),
+            ("mods/textures/a.dds", "DDS"), ("mods/ViceHook.log", "log"), ("bindings.ini", "Enabled = 0\n"), ("vodka.pdb", "x"), ("settings.ini", "[runner]\n"),
+        ] {
+            fs::create_dir_all(old.join(f).parent().unwrap()).unwrap();
+            fs::write(old.join(f), text).unwrap();
+        }
+        // A mod switched off lies under its parked name; the new folder already has a bindings.ini of its own.
+        fs::rename(old.join("mods/Off.asi"), old.join("mods/Off.asi.off")).unwrap();
+        fs::write(new.join("bindings.ini"), "Enabled = 1\n").unwrap();
+        let (items, missing) = plan(&old, &new, runner::inspect(&old.join("vodka.exe"), None, None).ok().as_ref(), &recs, Some(&old.join("bindings.ini")));
+        let part = |f: &str| items.iter().find(|i| i.from == old.join(f)).map(|i| i.part);
+        assert_eq!(missing, 0);
+        assert_eq!(part("vise_core.dll"), Some(Part::Loaders));
+        assert_eq!(part("profiles/1.json"), Some(Part::Loaders));
+        assert_eq!(part("tools/vise-manage.ps1"), Some(Part::Loaders));
+        assert_eq!(part("mods/Map.asi"), Some(Part::Mods));
+        assert_eq!(part("mods/Off.asi.off"), Some(Part::Mods), "a parked file goes along as it is");
+        assert_eq!(part("vise.ini"), Some(Part::Settings));
+        assert_eq!(part("mods/Map.ini"), Some(Part::Settings));
+        assert_eq!(part("mods/textures/a.dds"), Some(Part::Other));
+        assert_eq!(part("mods/ViceHook.log"), None, "logs stay behind");
+        assert_eq!(part("vodka.pdb"), None);
+        assert_eq!(part("settings.ini"), None, "the runner's own settings are the launcher's business");
+        assert!(items.iter().any(|i| i.from == old.join("bindings.ini") && i.differs));
+
+        let p = preview(&items, missing, &recs, &old);
+        assert_eq!(p.parts[0].names, ["VISE"]);
+        assert_eq!(p.parts[1].names, ["map", "off"]);
+        assert_eq!(p.differs, 1);
+
+        let created = copy(&items, &[Part::Loaders, Part::Mods, Part::Settings], &new, &|_, _, _| {}).unwrap();
+        assert!(new.join("mods/Map.asi").is_file() && new.join("vise.ini").is_file() && new.join("mods/Off.asi.off").is_file());
+        assert!(!new.join("mods/textures/a.dds").exists(), "a part that was not chosen stays");
+        assert_eq!(fs::read_to_string(new.join("bindings.ini")).unwrap(), "Enabled = 1\n", "a file already there is kept");
+        assert!(old.join("mods/Map.asi").is_file(), "the old folder is untouched");
+        let r = rehomed(&recs[2], &old, &new);
+        assert_eq!(r.state(), library::State::Off, "switched off stays switched off");
+        // A second look finds everything in place
+        let (again, _) = plan(&old, &new, None, &recs, None);
+        assert!(again.iter().filter(|i| i.part != Part::Other).all(|i| i.there || i.differs));
+
+        remove(&created, &new);
+        assert!(!new.join("mods").exists() && !new.join("vise.ini").exists(), "undo leaves the new folder as it was");
+        assert!(new.join("bindings.ini").is_file() && new.join("vodka.exe").is_file());
+    }
+}

@@ -3475,3 +3475,78 @@ nav.rail.wide > .rail-dot {
   white-space: normal;
   line-height: 1.4;
 }
+
+/* A runner that moved: the note on Home, and the dialog that takes the mods along. */
+.note > p > svg {
+  vertical-align: -3px;
+}
+.note.good {
+  border-color: color-mix(in srgb, var(--green) 30%, transparent);
+  background: color-mix(in srgb, var(--green) 9%, transparent);
+  color: color-mix(in srgb, var(--green) 55%, #fff);
+}
+.move-way {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: 12px;
+}
+.move-way > div {
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.move-way small {
+  display: block;
+  color: var(--soft);
+}
+.move-way .path {
+  overflow-wrap: anywhere;
+}
+.move-way > svg {
+  align-self: center;
+  color: var(--soft);
+}
+.move-parts {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.move-parts > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.move-parts .check > span {
+  min-width: 0;
+}
+.move-parts .check b,
+.move-parts .check small {
+  display: block;
+}
+.move-parts .check small {
+  color: var(--soft);
+}
+.move-parts .src-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.9em;
+  color: var(--soft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.move-parts > li > p {
+  grid-column: 1 / -1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}

@@ -96,6 +96,8 @@ export type Settings = {
   language: "auto" | "en" | "de";
   /** The older sidebar and card grid. */
   classicLayout: boolean;
+  /** The runner's new place the user said "later" to. */
+  moveSkipped: string | null;
   /** VISE and ViceHook update only on their own button. */
   loadersByHand: boolean;
   /** Get a missing VISE or ViceHook with the mod that needs it, without asking. */
@@ -140,7 +142,21 @@ export type Suspect = { id: string | null; name: string; on: boolean };
 export type Crash = { at: number; named: Suspect[]; newest: Suspect | null };
 export type NewFile = { path: string; name: string; size: number; sure: boolean };
 export type SourceInfo = { id: string; name: string; home: string; access: string; browsable: boolean; checked: string; optional: boolean };
+/** The runner is somewhere else now and its mods are still tracked in the old folder. `gone`: no runner is left there. */
+export type MoveOffer = { from: string; to: string; fromDir: string; toDir: string; name: string; version: string | null; mods: number; gone: boolean };
+export type MovePart = "loaders" | "mods" | "settings" | "other";
+/** What a move would copy. `names`: mods by name, or files by their place in the folder. */
+export type MovePreview = { parts: { part: MovePart; files: number; names: string[] }[]; there: number; differs: number; missing: number; bytes: number };
+/** The last move, while it can be undone. */
+export type MoveDone = { fromDir: string; toDir: string; name: string; version: string | null; mods: number; copied: number; oldThere: boolean };
+
+/** The Americas Launcher's list of shared save folders names one for the runner that is gone; `new` is where it is now. */
+export type SharedSaves = { file: string; name: string; old: string; new: string };
+
 export type Boot = {
+  shared: SharedSaves | null;
+  moved: MoveOffer | null;
+  moveDone: MoveDone | null;
   settings: Settings;
   version: string;
   /** The short git commit of this build, empty without git. */
@@ -282,6 +298,11 @@ export const api = {
   setRunnerTest: (exe: string, test: boolean) => invoke<Boot>("set_runner_test", { exe, test }),
   palmNotes: (fresh = false) => invoke<Release[]>("palm_notes", { fresh }),
   notesSeen: () => invoke<void>("notes_seen"),
+  movePreview: (from: string, to: string) => invoke<MovePreview>("move_preview", { from, to }),
+  moveRunner: (from: string, to: string, parts: MovePart[]) => invoke<Boot>("move_runner", { from, to, parts }),
+  moveUndo: () => invoke<Boot>("move_undo"),
+  moveKeep: () => invoke<Boot>("move_keep"),
+  shareSaves: () => invoke<Boot>("share_saves"),
   copyPreview: (from: string, to: string) => invoke<CopyItem[]>("copy_preview", { from, to }),
   copyMods: (from: string, to: string, ids: string[]) => invoke<Copied[]>("copy_mods", { from, to, ids }),
   runnerSaves: () => invoke<RunnerSaves[]>("runner_saves"),
