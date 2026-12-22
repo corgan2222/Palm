@@ -89,6 +89,10 @@ pub struct Settings {
     pub language: String,
     /// The older sidebar and card grid instead of the icon rail and list.
     pub classic_layout: bool,
+    /// AI agents may connect through `palm --mcp` and `--json` at all.
+    pub agents_on: bool,
+    /// Connected AI agents may install, update, switch and uninstall mods.
+    pub agents_may_change: bool,
     /// VISE and ViceHook update only on their own button: Update all leaves them out.
     pub loaders_by_hand: bool,
     /// Get a missing VISE or ViceHook together with the mod that needs it, without asking.
@@ -165,6 +169,8 @@ impl Default for Settings {
             startup_notice: true,
             language: "auto".into(),
             classic_layout: false,
+            agents_on: false,
+            agents_may_change: false,
             loaders_by_hand: true,
             fetch_loaders: false,
         }
@@ -193,6 +199,8 @@ pub struct App {
     facts: Mutex<Facts>,
     learning: tokio::sync::Mutex<()>,
     staged: Mutex<HashMap<String, Staged>>,
+    /// Downloads Windows Security blocked since Palm started, by mod.
+    blocked: Mutex<HashMap<String, Blocked>>,
     /// Held while files are being changed, so changes never overlap.
     busy: Mutex<()>,
     notice: Mutex<Option<String>>,
@@ -496,6 +504,8 @@ pub struct Boot {
     show_notes: bool,
     /// The Windows account name, for the welcome on Home. Shown only inside the app.
     user_name: Option<String>,
+    /// This palm.exe, for the command that connects an AI agent.
+    exe: PathBuf,
     /// The runner is somewhere else now and its mods are still in the old folder.
     moved: Option<relocate::Offer>,
     /// The last move of the mods into a runner's new folder, while it can be undone.
@@ -553,6 +563,27 @@ fn user_name() -> Option<String> {
     Some(first.to_uppercase().chain(c).collect())
 }
 
+/// Where Palm stands, for an agent: versions, the runner, and whether the game runs.
+pub(crate) fn status_now(s: &App) -> serde_json::Value {
+    let (runner, error) = match s.runner() {
+        Ok(r) => (r, None),
+        Err(e) => (None, Some(text(e))),
+    };
+    serde_json::json!({
+        "palm": env!("CARGO_PKG_VERSION"),
+        "runner": runner.as_ref().map(|r| serde_json::json!({
+            "name": r.name, "version": r.version, "folder": r.dir, "modsFolder": r.native_dir,
+            "vise": r.vise.as_ref().map(|v| v.version.clone().unwrap_or_else(|| "unknown version".into())),
+            "warnings": r.warnings,
+        })),
+        "runnerError": error,
+        "gameBuild": s.game_build(),
+        "gameRunning": runner.as_ref().is_some_and(|r| r.running),
+        "agentsMayChange": s.settings().agents_may_change,
+        "signedInToGitHub": s.net.login().is_some(),
+    })
+}
+
 fn boot_now(s: &App) -> Boot {
     let settings = s.settings();
     let (runner, runner_error) = match s.runner() {
@@ -577,6 +608,7 @@ fn boot_now(s: &App) -> Boot {
         user_name: user_name(),
         moved: move_offer(s),
         move_done: move_done(s),
+        exe: std::env::current_exe().unwrap_or_default(),
         settings,
     }
 }
@@ -978,6 +1010,42 @@ pub(crate) enum From {
     Page { uid: String, path: PathBuf },
 }
 
+/// A download Windows Security blocked, so the user can look into it before deciding.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Blocked {
+    file: String,
+    /// The file inside the download that was flagged.
+    inner: Option<String>,
+    threat: Option<String>,
+    version: Option<String>,
+    from: String,
+    /// The download's own checksum, to look it up elsewhere.
+    sha256: Option<String>,
+    /// The checksum is the one its source publishes.
+    published: bool,
+}
+
+/// Said when a retry brings another file than the one the user looked into.
+const SWAPPED: &str = "This is not the file Windows Security blocked before: its content changed. Palm stopped. Install it again to have the new file checked.";
+
+#[tauri::command(async)]
+fn blocked(s: Tauri<App>, uid: String) -> Option<Blocked> {
+    if let Some(b) = lock(&s.blocked).get(&uid) {
+        return Some(b.clone());
+    }
+    // Windows removed it while it was still being written.
+    let i = s.downloads.list().into_iter().find(|i| i.info.uid == uid && i.state == downloads::State::Failed && i.error.as_ref().is_some_and(|e| e.starts_with("Windows Security")))?;
+    let (threat, inner) = defender::logged(&i.path).unzip();
+    let b = Blocked { file: i.file, inner: inner.flatten(), threat, version: i.version, from: origin(&i.info), published: false, sha256: i.sha256 };
+    lock(&s.blocked).insert(uid, b.clone());
+    Some(b)
+}
+
+fn origin(m: &ModInfo) -> String {
+    if m.repo_url.is_empty() { m.page.clone() } else { m.repo_url.clone() }
+}
+
 /// Unpack into a private staging folder and report on what is inside. Changes nothing else.
 #[tauri::command]
 async fn prepare(app: AppHandle, from: From) -> Res<Review> {
@@ -1028,7 +1096,22 @@ impl App {
         };
         let (what, was) = (info.clone(), version.clone());
         let got = (|| {
+        let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        // Read before the scan: afterwards the file may be gone.
+        let sha256 = fsx::sha256_file(&path)?;
+        let before = lock(&s.blocked).get(&info.uid).cloned();
+        if let Some(b) = before.filter(|b| b.version == version && b.sha256.as_ref().is_some_and(|x| !x.eq_ignore_ascii_case(&sha256))) {
+            lock(&s.blocked).remove(&info.uid);
+            say(&s.data, &format!("{}: {} is another file than the blocked {}", info.name, file, b.file));
+            bail!(SWAPPED);
+        }
         if let Some(threat) = defender::scan(&path) {
+            let logged = defender::logged(&path);
+            let named = logged.as_ref().map(|(name, _)| name.clone()).or_else(|| threat.contains(':').then(|| threat.clone()));
+            lock(&s.blocked).insert(info.uid.clone(), Blocked {
+                file, inner: logged.and_then(|(_, inner)| inner), threat: named, version: version.clone(), from: origin(&info),
+                sha256: Some(sha256), published: matches!(integrity, Integrity::Verified),
+            });
             say(&s.data, &format!("{} flagged by Windows Security: {threat}", info.name));
             if let Some(id) = &download {
                 let _ = fs::remove_file(&path);
@@ -1039,6 +1122,7 @@ impl App {
                  Only if you trust the mod's author, choose Actions, Allow on device there, then install it again. Allowed files run inside your game with full access to your PC."
             );
         }
+        lock(&s.blocked).remove(&info.uid);
         let token = format!("{}", chrono::Utc::now().timestamp_micros());
         let dir = s.data.join("staging").join(&token);
         let opened = archive::extract(&path, &dir).and_then(|_| {
@@ -2817,6 +2901,7 @@ impl App {
             facts: Mutex::new(facts),
             learning: tokio::sync::Mutex::default(),
             staged: Mutex::default(),
+            blocked: Mutex::default(),
             busy: Mutex::default(),
             notice: Mutex::default(),
             device: Mutex::default(),
@@ -2849,6 +2934,20 @@ impl App {
         Ok(app)
     }
 
+    /// Settings and listing facts as the window last saved them. An agent reads them before each tool call.
+    pub(crate) fn reread(&self) {
+        if let Ok(mut set) = fsx::read_json::<Settings>(&self.data.join("settings.json")) {
+            if set.download_dir.as_os_str().is_empty() {
+                set.download_dir = self.data.join("downloads");
+            }
+            *lock(&self.settings) = set;
+        }
+        *lock(&self.facts) = facts::load(&self.data.join("facts.json"));
+    }
+
+    pub(crate) fn settings_now(&self) -> Settings {
+        self.settings()
+    }
 }
 
 /// The data folder: PALM_DATA keeps a second, separate set of data, for testing or a portable copy.
@@ -2871,6 +2970,10 @@ fn setup(app: &AppHandle) -> Result<()> {
 
 pub fn run() {
     let context = tauri::generate_context!();
+    // `palm --mcp` and `palm --json` serve AI agents and scripts: no window, no single-instance check.
+    if let Some(code) = crate::agent::main(&context.config().identifier) {
+        std::process::exit(code);
+    }
     let mut app = tauri::Builder::default();
     // Two copies writing the same records would damage them. A test build with its own data
     // may run beside the installed Palm.
@@ -2905,7 +3008,7 @@ pub fn run() {
             boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, site_open, site_close, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
             uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, own_matches, link_mod, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, backups, restore_backup,
-            purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, open_protection_history, restart_app, reveal,
+            purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, blocked, open_protection_history, restart_app, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, set_runner_test, forget_target, copy_preview, copy_mods, copy_undo, game_mods, move_preview, move_runner, move_undo, move_keep, share_saves, runner_saves, saves_missing_mods, import_saves,
             github_state, github_sign_in, github_sign_out, github_device_start, github_device_wait, github_device_cancel, ai_context
@@ -2917,6 +3020,19 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_retry_with_another_file_than_the_blocked_one_stops() {
+        let t = tempfile::tempdir().unwrap();
+        let s = App::open(t.path().join("data"), true, &|| Box::new(|_| {})).unwrap();
+        let path = t.path().join("thing.asi");
+        fs::write(&path, "MZ now something else").unwrap();
+        let b = Blocked { file: "thing.asi".into(), inner: None, threat: None, version: None, from: String::new(), sha256: Some("00".into()), published: false };
+        lock(&s.blocked).insert("file:thing".into(), b);
+        assert_eq!(s.prepare_now(From::File(path)).err().unwrap().to_string(), SWAPPED);
+        // The user was told, so the next try looks at the new file afresh.
+        assert!(lock(&s.blocked).is_empty());
+    }
 
     #[test]
     fn a_mod_windows_security_flagged_returns_to_discover() {

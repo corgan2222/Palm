@@ -4,6 +4,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { en, locale, t } from "./i18n";
 
 export type Works = { build: string; name: string; yes: number; n: number; dev: boolean };
+/** A download Windows Security blocked. `sha256` is the download's own; `published`: it is the one its source names. */
+export type Blocked = { file: string; inner: string | null; threat: string | null; version: string | null; from: string; sha256: string | null; published: boolean };
 /** Does a mod work on one runner: confirmed, confirmed not, or nobody knows. */
 export type Word = { runner: string; status: "yes" | "no" | "unknown"; /** The author's own sentence. */ quote: string | null; kind: "works" | "mixed" | "broken" | "early" | "author" | "none"; yes: number; total: number; text: string };
 export type ModInfo = {
@@ -101,6 +103,10 @@ export type Settings = {
   classicLayout: boolean;
   /** The runner's new place the user said "later" to. */
   moveSkipped: string | null;
+  /** Agents may connect through palm --mcp at all. */
+  agentsOn: boolean;
+  /** Connected agents may change mods too. */
+  agentsMayChange: boolean;
   /** VISE and ViceHook update only on their own button. */
   loadersByHand: boolean;
   /** Get a missing VISE or ViceHook with the mod that needs it, without asking. */
@@ -183,6 +189,8 @@ export type Boot = {
   showNotes: boolean;
   /** The Windows account name, for the welcome on Home. */
   userName: string | null;
+  /** This palm.exe, for connecting an AI agent. */
+  exe: string;
 };
 export type Candidate = { path: string; foundBy: string; version: string | null; test: boolean };
 export type SourceState = { id: string; count: number; fetchedAt: number | null; stale: string | null; error: string | null };
@@ -375,6 +383,8 @@ export const api = {
   appUpdate: () => invoke<string | null>("app_update"),
   installAppUpdate: () => invoke<void>("app_update_install"),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
+  /** What Windows Security said about the last download of this mod it blocked. */
+  blocked: (uid: string) => invoke<Blocked | null>("blocked", { uid }),
   openProtectionHistory: () => invoke<void>("open_protection_history"),
   reveal: (path: string) => invoke<void>("reveal", { path }),
   startGame: () => invoke<void>("start_game"),

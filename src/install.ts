@@ -2,7 +2,7 @@
 // when the user has something to decide.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, VICEHOOK, VISE, type From, type Item, type Review, type Word } from "./api";
+import { api, VICEHOOK, VISE, type Blocked, type From, type Item, type Review, type Word } from "./api";
 import { play } from "./sound";
 import { t, tr } from "./i18n";
 
@@ -11,7 +11,7 @@ export type Failed = { uid: string; name: string; tag?: string; error: string };
 
 export type Job = { phase: "start" | "download" | "verify" | "ask" | "install" | "done"; pct: number };
 export type Target = { key: string; name: string; tag?: string; asset?: string; from?: From };
-export type Ask = { name: string; review?: Review; manual?: string; site?: boolean; uid?: string; /** Nothing, or nothing good, is known about the runner in use. */ word?: Word; answer: (a: Answer) => void };
+export type Ask = { name: string; review?: Review; manual?: string; site?: boolean; uid?: string; /** Nothing, or nothing good, is known about the runner in use. */ word?: Word; /** Windows Security blocked the download. */ blocked?: Blocked; answer: (a: Answer) => void };
 /** Go on with this review, get VISE or another mod it needs first, use a file the user downloaded, or stop. */
 export type Answer = { token: string } | { path: string } | { dep: string; name: string } | "vise" | "go" | null;
 
@@ -73,6 +73,46 @@ export function useInstaller(onInstalled: (name: string) => Promise<void>, fail:
     [],
   );
 
+  /** Download the mod and have it checked. When Windows Security blocks it, the user looks into it and may try again. */
+  const fetchAndCheck = useCallback(
+    async (t: Target): Promise<Review | null> => {
+      let { from, tag } = t;
+      for (;;) {
+        try {
+          if (!from) {
+            const d = await api.download(t.key, tag, t.asset);
+            if (!d.id) {
+              set(t.key, { phase: "ask", pct: 1 });
+              const a = await ask({ name: t.name, manual: d.manual ?? "", site: d.site, uid: t.key });
+              if (!a || typeof a === "string" || !("path" in a)) return null;
+              from = { page: { uid: t.key, path: a.path } };
+            } else {
+              const id = d.id;
+              await new Promise<void>((ok, no) => {
+                waiting.current.set(id, { key: t.key, ok, no });
+                // It may have finished before anyone was listening.
+                void api.downloads().then(onDownloads, no);
+              });
+              from = { download: id };
+            }
+          }
+          set(t.key, { phase: "verify", pct: 1 });
+          return await api.prepare(from);
+        } catch (e) {
+          const why = e instanceof Error ? e.message : String(e);
+          if (e instanceof Cancelled || !why.startsWith("Windows Security")) throw e;
+          const blocked = (await api.blocked(t.key).catch(() => null)) ?? { file: t.name, inner: null, threat: null, version: null, from: "", sha256: null, published: false };
+          set(t.key, { phase: "ask", pct: 1 });
+          if ((await ask({ name: t.name, uid: t.key, blocked })) !== "go") return null;
+          set(t.key, { phase: "start", pct: 0 });
+          // Windows removed Palm's download, so the same version is fetched again. A file of the user's own is only read again.
+          if (!from || "download" in from) [from, tag] = [undefined, blocked.version ?? tag];
+        }
+      }
+    },
+    [ask, onDownloads, set],
+  );
+
   const install = useCallback(
     async (t: Target, asked = false): Promise<boolean> => {
       if (running.current.has(t.key)) return false;
@@ -87,26 +127,9 @@ export function useInstaller(onInstalled: (name: string) => Promise<void>, fail:
           if ((await ask({ name: t.name, uid: t.key, word })) !== "go") return false;
           set(t.key, { phase: "start", pct: 0 });
         }
-        let from = t.from;
-        if (!from) {
-          const d = await api.download(t.key, t.tag, t.asset);
-          if (!d.id) {
-            set(t.key, { phase: "ask", pct: 1 });
-            const a = await ask({ name: t.name, manual: d.manual ?? "", site: d.site, uid: t.key });
-            if (!a || typeof a === "string" || !("path" in a)) return false;
-            from = { page: { uid: t.key, path: a.path } };
-          } else {
-            const id = d.id;
-            await new Promise<void>((ok, no) => {
-              waiting.current.set(id, { key: t.key, ok, no });
-              // It may have finished before anyone was listening.
-              void api.downloads().then(onDownloads, no);
-            });
-            from = { download: id };
-          }
-        }
-        set(t.key, { phase: "verify", pct: 1 });
-        let review = await api.prepare(from);
+        const got = await fetchAndCheck(t);
+        if (!got) return false;
+        let review = got;
         token = review.token;
         let accepted = false;
         const fetched = new Set<string>();
@@ -146,7 +169,7 @@ export function useInstaller(onInstalled: (name: string) => Promise<void>, fail:
         set(t.key, null);
       }
     },
-    [ask, doubt, fail, fetchLoaders, onDownloads, onInstalled, set],
+    [ask, doubt, fail, fetchAndCheck, fetchLoaders, onInstalled, set],
   );
 
   return { jobs, ask: asks[0] as Ask | undefined, install, onDownloads };

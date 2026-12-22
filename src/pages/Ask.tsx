@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Ban, Download, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
-import { api, pickMod, size, VICEHOOK, type NewFile, type Place, type Review, type SiteNews, type Word } from "../api";
+import { api, pickMod, size, VICEHOOK, type Blocked, type NewFile, type Place, type Review, type SiteNews, type Word } from "../api";
 import type { Ask } from "../install";
 import { Button, Findings, Modal, Run, useStore } from "../ui";
 import { t, tn, tr } from "../i18n";
@@ -16,6 +16,7 @@ const onlyMenus = (r: Review) => {
 };
 
 export function AskDialog({ ask }: { ask: Ask }) {
+  if (ask.blocked) return <Stopped key={ask.uid} ask={ask} b={ask.blocked} />;
   if (ask.word) return <Doubt ask={ask} word={ask.word} />;
   return ask.review ? <Problem ask={ask} first={ask.review} /> : <ByHand ask={ask} />;
 }
@@ -51,6 +52,77 @@ function Doubt({ ask, word }: { ask: Ask; word: Word }) {
           {t("Confirmed on:")} {others.map((w) => <Run key={w.runner} word={w} />)}
         </p>
       )}
+    </Modal>
+  );
+}
+
+/** Windows Security blocked the download. The user looks into it and decides in Windows; Palm only tries again. */
+function Stopped({ ask, b }: { ask: Ask; b: Blocked }) {
+  const s = useStore();
+  const [opened, setOpened] = useState(false);
+  const answer = useRef(ask.answer);
+  // Back from Windows Security: try again, once.
+  useEffect(() => {
+    if (!opened) return;
+    const back = () => answer.current("go");
+    window.addEventListener("focus", back, { once: true });
+    return () => window.removeEventListener("focus", back);
+  }, [opened]);
+  const inner = b.inner?.split(/[\\/]/).pop();
+  return (
+    <Modal
+      title={t("Windows Security blocked {name}", { name: ask.name })}
+      onClose={() => ask.answer(null)}
+      foot={
+        <>
+          <Button onClick={() => ask.answer(null)}>{t("Cancel")}</Button>
+          <Button onClick={() => ask.answer("go")}>{t("Try again")}</Button>
+          <Button kind="main" onClick={() => void s.attempt(() => api.openProtectionHistory()).then((ok) => ok && setOpened(true))}>
+            {t("Open Protection history")}
+          </Button>
+        </>
+      }
+    >
+      <p>{t("Nothing was installed. It can be a false alarm, but Palm cannot tell.")}</p>
+      <dl className="facts">
+        <dt>{t("File")}</dt>
+        <dd>{inner ? t("{inner} in {file}", { inner, file: b.file }) : b.file}</dd>
+        {b.threat && (
+          <>
+            <dt>{t("Detected as")}</dt>
+            <dd>
+              {b.threat}
+              {b.threat.endsWith("!ml") && <small>{t("A guess by machine learning, not a match with known malware.")}</small>}
+            </dd>
+          </>
+        )}
+        {b.from && (
+          <>
+            <dt>{t("Source")}</dt>
+            <dd>
+              {b.from}
+              {b.published && <small>{t("Same file as published there. That does not make it safe.")}</small>}
+            </dd>
+          </>
+        )}
+      </dl>
+      <h3>{t("Check it before you decide")}</h3>
+      <ol className="stopped">
+        {b.sha256 && (
+          <li>
+            <p>{t("See what about 70 other antivirus programs say. Palm sends only the file's checksum. Many hits: leave the mod out. A new file may have no results yet.")}</p>
+            <Button icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(`https://www.virustotal.com/gui/file/${b.sha256}`))}>
+              {t("Check on VirusTotal")}
+            </Button>
+          </li>
+        )}
+        <li>
+          <p>{t("Only if you trust the author: open Protection history, find this file, and choose Actions, Allow on device. It then runs in your game with full access to your PC. Windows may also let through other files it detects under the same name.")}</p>
+        </li>
+        <li>
+          <p>{t("Come back to Palm. It downloads the file again, makes sure it is the same one, and has it checked again.")}</p>
+        </li>
+      </ol>
     </Modal>
   );
 }

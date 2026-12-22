@@ -157,8 +157,8 @@ export const de: Record<string, string> = {
   "What does \"api.github.com limits how often it can be asked\" mean?": "Was heißt „api.github.com begrenzt, wie oft Palm fragen darf“?",
   "Without a sign-in, GitHub answers 60 requests an hour, and Palm has used them up. Wait the minutes shown, or sign in to GitHub in Settings, Mod sources, which raises the limit to 5,000. A token without any permission is enough.": "Ohne Anmeldung beantwortet GitHub 60 Anfragen pro Stunde, und Palm hat sie verbraucht. Warte die angezeigten Minuten ab, oder melde dich unter Einstellungen, Mod-Quellen bei GitHub an, dann sind es 5.000. Ein Token ohne jede Berechtigung genügt.",
   "Windows Security removed a mod. What now?": "Windows-Sicherheit hat einen Mod entfernt. Was jetzt?",
-  "Microsoft Defender found a threat in the file, so Palm stopped and will not get around it. It can be a false alarm, but Palm cannot tell.": "Microsoft Defender hat in der Datei eine Bedrohung gefunden, deshalb hat Palm angehalten und umgeht das auch nicht. Es kann ein Fehlalarm sein, aber Palm kann das nicht erkennen.",
-  "Press Open Protection history on the failed download to see what was found.": "Drück beim fehlgeschlagenen Download auf „Schutzverlauf öffnen“, um zu sehen, was gefunden wurde.",
+  "Microsoft Defender found a threat in the file, so Palm stopped and will not get around it. It can be a false alarm, but Palm cannot tell. A window shows which file it was and helps you look into it.": "Microsoft Defender hat in der Datei eine Bedrohung gefunden, deshalb hat Palm angehalten und umgeht das nicht. Es kann ein Fehlalarm sein, aber Palm kann das nicht erkennen. Ein Fenster zeigt, welche Datei es war, und hilft dir beim Nachsehen.",
+  "Press Check on VirusTotal to see what other antivirus programs say about the file.": "Drück „Auf VirusTotal prüfen“, um zu sehen, was andere Virenscanner zu der Datei sagen.",
   "Ask the mod's author about it, and leave the mod out if you are unsure.": "Frag den Autor des Mods danach, und lass den Mod weg, wenn du unsicher bist.",
   "Allow a file only if you trust its author. It runs with full access to your PC.": "Lass eine Datei nur zu, wenn du ihrem Autor vertraust. Sie läuft mit vollem Zugriff auf deinen PC.",
   "Why can't Palm find my game or runner?": "Warum findet Palm mein Spiel oder meinen Runner nicht?",
@@ -919,6 +919,24 @@ export const de: Record<string, string> = {
   "Off until you turn it on. Reads the site's public mod list. Many texts are in French. Mods that another source has too are shown from there. Downloads come from the mod's own GitHub repository when its page names one. Otherwise you press Download on the page and Palm does the rest.": "Aus, bis du sie einschaltest. Liest die öffentliche Mod-Liste der Seite. Viele Texte sind französisch. Mods, die auch eine andere Quelle hat, werden von dort gezeigt. Downloads kommen aus dem eigenen GitHub-Repository der Mod, wenn ihre Seite eines nennt. Sonst drückst du auf der Seite auf Download, den Rest macht Palm.",
   "Reads the site's public catalogue file, at most every two hours. Downloads come from each mod's own repository.": "Liest die öffentliche Katalogdatei der Seite, höchstens alle zwei Stunden. Downloads kommen aus dem Repository der jeweiligen Mod.",
 
+  // Blocked downloads and AI agents
+  "Only if you trust the author: press Open Protection history, find the file, and choose Actions, Allow on device. Back in Palm, the install tries again by itself.": "Nur wenn du dem Autor vertraust: Drück „Schutzverlauf öffnen“, such die Datei und wähle Aktionen, Auf Gerät zulassen. Zurück in Palm startet die Installation von selbst neu.",
+  "Let AI agents connect": "KI-Agenten verbinden lassen",
+  "Off: an agent can read and change nothing. What an agent reads goes to the company that runs it.": "Aus: Ein Agent kann nichts lesen und nichts ändern. Was ein Agent liest, geht an die Firma, die ihn betreibt.",
+  "AI agents may not connect to Palm right now. The user can allow it in Palm: Settings, AI agents, \"Let AI agents connect\".": "KI-Agenten dürfen sich gerade nicht mit Palm verbinden. Erlauben lässt sich das in Palm unter Einstellungen, KI-Agenten, „KI-Agenten verbinden lassen“.",
+  "Windows Security blocked {name}": "Windows-Sicherheit hat {name} blockiert",
+  "Nothing was installed. It can be a false alarm, but Palm cannot tell.": "Es wurde nichts installiert. Es kann ein Fehlalarm sein, aber Palm kann das nicht erkennen.",
+  "{inner} in {file}": "{inner} in {file}",
+  "Detected as": "Erkannt als",
+  "A guess by machine learning, not a match with known malware.": "Eine Vermutung durch maschinelles Lernen, kein Treffer mit bekannter Schadsoftware.",
+  "Same file as published there. That does not make it safe.": "Dieselbe Datei wie dort veröffentlicht. Das heißt nicht, dass sie sicher ist.",
+  "Check it before you decide": "Prüf sie, bevor du entscheidest",
+  "See what about 70 other antivirus programs say. Palm sends only the file's checksum. Many hits: leave the mod out. A new file may have no results yet.": "Sieh nach, was rund 70 andere Virenscanner sagen. Palm schickt nur die Prüfsumme der Datei. Viele Treffer: Lass den Mod weg. Zu einer neuen Datei gibt es vielleicht noch keine Ergebnisse.",
+  "Check on VirusTotal": "Auf VirusTotal prüfen",
+  "Only if you trust the author: open Protection history, find this file, and choose Actions, Allow on device. It then runs in your game with full access to your PC. Windows may also let through other files it detects under the same name.": "Nur wenn du dem Autor vertraust: Öffne den Schutzverlauf, such diese Datei und wähle Aktionen, Auf Gerät zulassen. Sie läuft dann in deinem Spiel mit vollem Zugriff auf deinen PC. Windows lässt dann vielleicht auch andere Dateien durch, die es unter demselben Namen erkennt.",
+  "Come back to Palm. It downloads the file again, makes sure it is the same one, and has it checked again.": "Komm zurück zu Palm. Es lädt die Datei neu herunter, stellt sicher, dass es dieselbe ist, und lässt sie noch einmal prüfen.",
+  "This is not the file Windows Security blocked before: its content changed. Palm stopped. Install it again to have the new file checked.": "Das ist nicht die Datei, die Windows-Sicherheit vorher blockiert hat: Ihr Inhalt hat sich geändert. Palm hat angehalten. Installiere sie noch einmal, damit die neue Datei geprüft wird.",
+
   // Start screen and runner compatibility
   "Mods for GTA VI": "Mods für GTA VI",
   "Checking your settings, runner and game": "Einstellungen, Runner und Spiel werden geprüft",
@@ -1247,6 +1265,18 @@ export const de: Record<string, string> = {
   "Start the sign-in again.": "Starte die Anmeldung neu.",
   "Sign in with a token instead.": "Melde dich stattdessen mit einem Token an.",
 
+  // AI agents
+  "AI agents": "KI-Agenten",
+  "An AI assistant that supports the Model Context Protocol (MCP) can work with Palm: search mods, read their checks, see your installed mods and find out why an install failed.": "Ein KI-Assistent, der das Model Context Protocol (MCP) beherrscht, kann mit Palm arbeiten: Mods suchen, ihre Prüfungen lesen, deine installierten Mods sehen und herausfinden, warum eine Installation fehlgeschlagen ist.",
+  "AI agents may change mods": "KI-Agenten dürfen Mods ändern",
+  "Lets a connected agent install, update, switch and uninstall mods, with the same checks and backups as your own clicks. It can never install past a conflict.": "Ein verbundener Agent darf dann Mods installieren, updaten, ein- und ausschalten und deinstallieren, mit denselben Prüfungen und Sicherungen wie bei deinen eigenen Klicks. Über einen Konflikt hinweg installiert er nie.",
+  "Command": "Befehl",
+  "For an MCP client's settings": "Für die Einstellungen eines MCP-Clients",
+  "Paste this where your assistant lists its MCP servers, often a file named like mcp.json.": "Füg das dort ein, wo dein Assistent seine MCP-Server auflistet, oft in einer Datei wie mcp.json.",
+  "Scripts run the same tools with JSON output:": "Skripte nutzen dieselben Werkzeuge mit JSON-Ausgabe:",
+  "lists them,": "listet sie auf,",
+  "runs one.": "führt eines aus.",
+  "AI agents may not change mods right now. The user can allow it in Palm: Settings, AI agents, \"AI agents may change mods\". Reading works without it.": "KI-Agenten dürfen gerade keine Mods ändern. Erlauben lässt sich das in Palm unter Einstellungen, KI-Agenten, „KI-Agenten dürfen Mods ändern“. Lesen geht auch ohne.",
   "Palm is busy changing mods. Try again in a moment.": "Palm ändert gerade Mods. Versuch es gleich noch einmal.",
 
   // Ask an AI

@@ -25,6 +25,7 @@ export const SETTINGS: [id: string, name: string][] = [
   ["behaviour", en("Behaviour")],
   ["saves", en("Game saves")],
   ["backups", en("Backups")],
+  ["agents", en("AI agents")],
   ["about", en("About Palm")],
 ];
 export const COLOURS = [
@@ -42,6 +43,49 @@ const KEYS = [
 ];
 
 type Ask = { title: string; text: string; go: string; run: () => Promise<unknown> };
+
+/** Whether an AI agent may connect, how, and whether it may change mods. Off until the user turns it on. */
+function Agents({ save }: { save: (p: Partial<Settings>) => Promise<boolean> }) {
+  const s = useStore();
+  const command = `"${s.boot.exe}" --mcp`;
+  const config = JSON.stringify({ mcpServers: { palm: { command: s.boot.exe, args: ["--mcp"] } } }, null, 2);
+  const copy = (text: string) => void s.attempt(() => navigator.clipboard.writeText(text), t("Copied"));
+  return (
+    <section className="panel">
+      <h2>{t("AI agents")}</h2>
+      <p className="soft">
+        {t("An AI assistant that supports the Model Context Protocol (MCP) can work with Palm: search mods, read their checks, see your installed mods and find out why an install failed.")}
+      </p>
+      <Line name={t("Let AI agents connect")} text={t("Off: an agent can read and change nothing. What an agent reads goes to the company that runs it.")}>
+        <Switch on={s.boot.settings.agentsOn} label={t("Let AI agents connect")} onChange={(v) => void save({ agentsOn: v })} />
+      </Line>
+      {s.boot.settings.agentsOn && (
+        <>
+      <Line
+        name={t("AI agents may change mods")}
+        text={t("Lets a connected agent install, update, switch and uninstall mods, with the same checks and backups as your own clicks. It can never install past a conflict.")}
+      >
+        <Switch on={s.boot.settings.agentsMayChange} label={t("AI agents may change mods")} onChange={(v) => void save({ agentsMayChange: v })} />
+      </Line>
+      <Line name={t("Command")} text={<span className="path">{command}</span>}>
+        <Button icon={<Copy size={15} />} onClick={() => copy(command)}>
+          {t("Copy")}
+        </Button>
+      </Line>
+      <Line name={t("For an MCP client's settings")} text={t("Paste this where your assistant lists its MCP servers, often a file named like mcp.json.")}>
+        <Button icon={<Copy size={15} />} onClick={() => copy(config)}>
+          {t("Copy")}
+        </Button>
+      </Line>
+      <pre className="log snippet">{config}</pre>
+      <p className="soft">
+        {t("Scripts run the same tools with JSON output:")} <span className="path">palm.exe --json</span> {t("lists them,")} <span className="path">palm.exe --json status</span> {t("runs one.")}
+      </p>
+        </>
+      )}
+    </section>
+  );
+}
 
 const TOKEN_PAGE = "https://github.com/settings/personal-access-tokens/new";
 
@@ -411,6 +455,8 @@ export function SettingsPage() {
           ))}
         </section>
       )}
+
+      {view === "agents" && <Agents save={save} />}
 
       {view === "about" && (
         <section className="panel">

@@ -4113,3 +4113,17 @@ dialog footer {
     opacity: 1;
   }
 }
+
+/* What to do about a download Windows Security blocked. */
+.stopped {
+  display: grid;
+  gap: 12px;
+  padding-left: 20px;
+}
+.stopped .btn {
+  margin-top: 8px;
+}
+.facts dd > small {
+  display: block;
+  color: var(--soft);
+}
