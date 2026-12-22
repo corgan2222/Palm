@@ -482,6 +482,8 @@ pub struct Boot {
     moved: Option<relocate::Offer>,
     /// The last move of the mods into a runner's new folder, while it can be undone.
     move_done: Option<MoveDone>,
+    /// The Americas Launcher still looks for the runner's saves in a folder that is gone.
+    shared: Option<relocate::Shared>,
 }
 
 #[derive(Serialize)]
@@ -509,6 +511,11 @@ fn move_offer(s: &App) -> Option<relocate::Offer> {
     let found = detect::run(&local(), &std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default(), &[]);
     let known: Vec<PathBuf> = set.targets.iter().map(|t| t.exe.clone()).collect();
     relocate::offer(exe, &records, &found.runners, &known, set.move_skipped.as_deref())
+}
+
+fn shared_saves(runner: Option<&Runner>) -> Option<relocate::Shared> {
+    let r = runner?;
+    relocate::shared(&local().join("AmericasLauncher"), &r.dir, &r.name)
 }
 
 /// What the last move changed, kept until it is undone or dismissed.
@@ -540,6 +547,7 @@ fn boot_now(s: &App) -> Boot {
         repo: env!("PALM_REPO"),
         data_dir: s.data.clone(),
         launcher: runner.as_ref().and_then(|r| s.launcher(r)),
+        shared: shared_saves(runner.as_ref()),
         runner,
         runner_error,
         game_build: s.game_build(),
@@ -1844,6 +1852,15 @@ async fn move_undo(app: AppHandle) -> Res<Boot> {
     Ok(boot_now(&handle.state::<App>()))
 }
 
+/// Name the runner's new save folder in the Americas Launcher's list.
+#[tauri::command(async)]
+fn share_saves(s: Tauri<App>) -> Res<Boot> {
+    let found = shared_saves(s.runner().map_err(text)?.as_ref()).ok_or("The launcher's list of save folders is in order")?;
+    relocate::share(&found).map_err(text)?;
+    say(&s.data, &format!("Shared saves: the launcher's list names {} now, was {}", found.new.display(), found.old.display()));
+    Ok(boot_now(&s))
+}
+
 /// Keep the move: it can no longer be undone and its notice goes.
 #[tauri::command(async)]
 fn move_keep(s: Tauri<App>) -> Boot {
@@ -2676,7 +2693,7 @@ pub fn run() {
             uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, own_matches, link_mod, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, open_protection_history, restart_app, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
-            options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, set_runner_test, forget_target, copy_preview, copy_mods, copy_undo, move_preview, move_runner, move_undo, move_keep, runner_saves, saves_missing_mods, import_saves,
+            options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, set_runner_test, forget_target, copy_preview, copy_mods, copy_undo, move_preview, move_runner, move_undo, move_keep, share_saves, runner_saves, saves_missing_mods, import_saves,
             github_state, github_sign_in, github_sign_out, github_device_start, github_device_wait, github_device_cancel, ai_context
         ])
         .run(context)
