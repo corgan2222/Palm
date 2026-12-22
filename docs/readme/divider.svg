@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 230" role="img" aria-label="Palm logo"><title>Palm</title><defs><radialGradient id="gl"><stop stop-color="#ff4f97" stop-opacity=".5"/><stop offset=".55" stop-color="#ab84ff" stop-opacity=".16"/><stop offset="1" stop-color="#ab84ff" stop-opacity="0"/></radialGradient></defs>
+<style>@keyframes p{0%,100%{opacity:.65}50%{opacity:1}}@keyframes f{0%,100%{transform:translateY(3px)}50%{transform:translateY(-3px)}}.p{animation:p 5s ease-in-out infinite}.f{animation:f 6s ease-in-out infinite}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>
+<ellipse class="p" cx="800" cy="115" rx="330" ry="115" fill="url(#gl)"/><rect x="624" y="112" width="52" height="4" rx="2" fill="#ff4f97" opacity="0.95"/><rect x="562" y="122" width="49" height="4" rx="2" fill="#ff9a5c" opacity="0.86"/><rect x="500" y="112" width="47" height="4" rx="2" fill="#ab84ff" opacity="0.78"/><rect x="438" y="122" width="44" height="4" rx="2" fill="#ff4f97" opacity="0.69"/><rect x="376" y="112" width="42" height="4" rx="2" fill="#ff9a5c" opacity="0.61"/><rect x="314" y="122" width="39" height="4" rx="2" fill="#ab84ff" opacity="0.52"/><rect x="252" y="112" width="36" height="4" rx="2" fill="#ff4f97" opacity="0.44"/><rect x="190" y="122" width="34" height="4" rx="2" fill="#ff9a5c" opacity="0.35"/><rect x="128" y="112" width="31" height="4" rx="2" fill="#ab84ff" opacity="0.27"/><rect x="66" y="122" width="29" height="4" rx="2" fill="#ff4f97" opacity="0.18"/><rect x="4" y="112" width="26" height="4" rx="2" fill="#ff9a5c" opacity="0.10"/><rect x="924" y="112" width="52" height="4" rx="2" fill="#ff4f97" opacity="0.95"/><rect x="986" y="122" width="49" height="4" rx="2" fill="#ff9a5c" opacity="0.86"/><rect x="1048" y="112" width="47" height="4" rx="2" fill="#ab84ff" opacity="0.78"/><rect x="1110" y="122" width="44" height="4" rx="2" fill="#ff4f97" opacity="0.69"/><rect x="1172" y="112" width="42" height="4" rx="2" fill="#ff9a5c" opacity="0.61"/><rect x="1234" y="122" width="39" height="4" rx="2" fill="#ab84ff" opacity="0.52"/><rect x="1296" y="112" width="36" height="4" rx="2" fill="#ff4f97" opacity="0.44"/><rect x="1358" y="122" width="34" height="4" rx="2" fill="#ff9a5c" opacity="0.35"/><rect x="1420" y="112" width="31" height="4" rx="2" fill="#ab84ff" opacity="0.27"/><rect x="1482" y="122" width="29" height="4" rx="2" fill="#ff4f97" opacity="0.18"/><rect x="1544" y="112" width="26" height="4" rx="2" fill="#ff9a5c" opacity="0.10"/><g class="f"><g transform="translate(728 43) scale(.96)"><defs><clipPath id="sq"><rect width="150" height="150" rx="32"/></clipPath></defs>
+<g clip-path="url(#sq)">
+<rect width="150" height="150" fill="#2A1440"/>
+<circle cx="75" cy="76" r="48" fill="#FF8A5C"/>
+<path d="M27 76A48 48 0 0 0 123 76Z" fill="#F2408F"/>
+<rect y="112" width="150" height="38" fill="#17101F"/>
+<path d="M66 126Q80 96 75 60H82Q90 98 80 126Z" fill="#17101F"/>
+<g fill="#17101F">
+<path d="M78 60Q54 36 24 56Q54 50 78 66Z"/>
+<path d="M78 60Q102 36 132 56Q102 50 78 66Z"/>
+<path d="M78 60Q50 56 38 90Q58 68 80 67Z"/>
+<path d="M78 60Q106 56 118 90Q98 68 76 67Z"/>
+<path d="M78 62Q68 28 40 26Q62 40 76 66Z"/>
+<path d="M78 62Q88 28 116 26Q94 40 80 66Z"/>
+</g>
+<rect x="34" y="122" width="26" height="3" fill="#F2408F"/>
+<rect x="92" y="122" width="26" height="3" fill="#F2408F"/>
+<rect x="50" y="132" width="52" height="3" fill="#FF8A5C"/>
+</g>
+</g></g></svg>
