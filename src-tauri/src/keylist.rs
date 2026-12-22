@@ -108,6 +108,8 @@ fn script(all: &[ModKeys], german: bool, vk: u32) -> String {
         ("Key bindings", "closes the list.   Red: several mods on one key.", "Show all Keybindings")
     };
     TEMPLATE
+        // Git may have checked the template out with Windows line ends.
+        .replace("\r\n", "\n")
         .replace("@LOOK@", &format!("{}, {}, {}", quoted(title), quoted(&format!("{key}  {foot}")), quoted(&format!("{hint}: {key}"))))
         .replace("@KEY@", &{
             let codes: Vec<String> = keys::codes(vk & 0xFF).iter().map(|k| format!("{k:#04X}")).collect();
