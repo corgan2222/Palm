@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pencil } from "lucide-react";
-import { api, type KeyUse, type ModKeys } from "../api";
+import { api, VICEHOOK, type KeyUse, type ModKeys } from "../api";
 import { Button, Head, Modal, Switch, useStore } from "../ui";
 import { fields, setValue } from "../ini";
 import { keyCode, keyText } from "../keyname";
@@ -97,6 +97,47 @@ function KeyEdit({ mod, use, onClose }: { mod: ModKeys; use: KeyUse; onClose: ()
           <p className="soft">{t("Hold Ctrl, Shift or Alt with the key for a combination such as Alt+F11. Not every mod reads combinations: its own notes say.")}</p>
         </>
       )}
+    </Modal>
+  );
+}
+
+/** ViceHook's own keys have no line in its settings until one is chosen, so Palm writes it by name. */
+const ofHook = (m: ModKeys, k: KeyUse) => m.uid === VICEHOOK && k.origin === "loader" && k.action !== "ViceMenu";
+const canEdit = (k: KeyUse, m: ModKeys) => k.editable || ofHook(m, k);
+
+function HookEdit({ use, onClose }: { use: KeyUse; onClose: () => void }) {
+  const s = useStore();
+  const [error, setError] = useState("");
+  return (
+    <Modal title={t("Key for {option} in {name}", { option: t(use.action), name: "ViceHook" })} onClose={onClose} foot={<Button onClick={onClose}>{t("Cancel")}</Button>}>
+      {error && (
+        <p className="bad-text" role="alert">
+          {tr(error)}
+        </p>
+      )}
+      <label className="field">
+        {t("Press the new key here")}
+        <input
+          autoFocus
+          readOnly
+          className="keybox"
+          value={keyLabel(use.key)}
+          onKeyDown={(e) => {
+            const key = keyCode(e);
+            if (e.key === "Escape" || e.key === "Tab" || e.repeat || key === null) return;
+            e.preventDefault();
+            api.hookKey(use.action, key).then(
+              () => {
+                s.toast(t("{name} saved", { name: "ViceHook.ini" }));
+                onClose();
+                void s.reload();
+              },
+              (x) => setError(String(x)),
+            );
+          }}
+        />
+      </label>
+      <p className="soft">{t("One key, without Ctrl, Shift or Alt. ViceHook reads it when the game starts. To switch it off, use its switch at ViceHook under Your mods.")}</p>
     </Modal>
   );
 }
@@ -255,8 +296,8 @@ function Keys() {
                     <button
                       type="button"
                       className="icon"
-                      disabled={!k.editable || running}
-                      title={k.editable ? t("Change this key") : k.origin === "loader" ? t("Change this key in the menu itself") : k.origin === "runner" ? t("This key is built into the runner and cannot be changed") : m.uid === "runner" ? t("Change this key in the runner's own launcher") : t("Palm found this key in the description, not in a settings file, so it cannot change it")}
+                      disabled={!canEdit(k, m) || running}
+                      title={canEdit(k, m) ? t("Change this key") : k.origin === "loader" ? t("Change this key in the menu itself") : k.origin === "runner" ? t("This key is built into the runner and cannot be changed") : m.uid === "runner" ? t("Change this key in the runner's own launcher") : t("Palm found this key in the description, not in a settings file, so it cannot change it")}
                       aria-label={t("Change the key for {option}", { option: k.action })}
                       onClick={() => setEdit({ mod: m, use: k })}
                     >
@@ -278,7 +319,7 @@ function Keys() {
       ) : (
         !all.length && <p className="soft">{t("No installed mod names a key.")}</p>
       )}
-      {edit && <KeyEdit mod={edit.mod} use={edit.use} onClose={() => setEdit(null)} />}
+      {edit && (ofHook(edit.mod, edit.use) ? <HookEdit use={edit.use} onClose={() => setEdit(null)} /> : <KeyEdit mod={edit.mod} use={edit.use} onClose={() => setEdit(null)} />)}
       {file && (
         <Options
           id={file.mod.record!}
