@@ -681,6 +681,13 @@ mod tests {
     }
 
     #[test]
+    fn keywrights_loader_sits_beside_its_folder() {
+        let p = plan_for(&[("keywright.dll", "MZ"), ("keywright/natives.tsv", "")], None);
+        assert!(p.variants.is_empty());
+        assert_eq!(rels(&p), ["Native:keywright.dll", "Native:keywright/natives.tsv"]);
+    }
+
+    #[test]
     fn source_folders_and_installers_are_left_out() {
         let p = plan_for(&[("bin/scripts/app.luau", ""), ("source/src/scripts/app.luau", ""), ("source/tests/test.luau", ""), ("Install.ps1", "")], None);
         assert_eq!(rels(&p), ["Runner:scripts/app.luau"]);

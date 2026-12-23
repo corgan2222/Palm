@@ -234,6 +234,9 @@ When an install runs into a problem, "Ask an AI" prepares a request with what yo
 | GitHub | Repositories tagged as GTA VI mods, read at most every 6 hours. Not reviewed by anyone, and labelled so. |
 | Your own links | Any public GitHub repository with releases |
 | [GTA6-Mods.io](https://gta6-mods.io/mods) | Its public mod pages, which its robots.txt and terms allow. Downloads come from the mod's own GitHub repository when its page names one. The site's own files are for people only: Palm opens the page in a window, you press Download there, and Palm installs the file. |
+| [aVIary](https://aviary.at/mods/) | Off until you turn it on in Settings > Sources. Its public registry file on GitHub, read at most every 6 hours. Files come from each mod's own repository and are checked against the SHA-256 in the registry where the registry names them. |
+| [GTAHub](https://git.gtahub.st/) | The site's public API, for a few projects picked by hand (Keywright). Others can be added by link. |
+| [LibertyCity](https://libertycity.net/files/gta-6/) and [ViceMods](https://vicemods.net/mods) | Off until you turn them on in Settings > Sources. Their GTA VI mod lists, read once and after that only the newest pages. A mod that another source lists too is shown from there. Downloads work as for GTA6-Mods.io. |
 | [GTA6-Mods.fr](https://gta6-mods.fr/en/) | Off until you turn it on in Settings > Sources. Its public mod list, read at most every 6 hours, which its robots.txt allows. A mod that another source lists too is shown from there. Downloads work as for GTA6-Mods.io. |
 
 A listing appears in Discover only after Palm has established two things: that it is for GTA VI, and that it has a file Palm can install. Proof is the listing naming GTA VI, the project's README naming it, or a tester running it in GTA VI. Sites and mods for older GTA games are not accepted.

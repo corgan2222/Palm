@@ -7,7 +7,7 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{ModInfo, github, gta6modsfr::keys};
+use super::{ModInfo, github, gta6modsfr::keys, gtahub};
 use crate::{net::Net, runner::names_lmb};
 
 #[derive(Debug, Default, Clone, Serialize)]
@@ -90,6 +90,12 @@ fn finish(mut assets: Vec<Asset>) -> Vec<Asset> {
     assets
 }
 
+/// A release another list names with its one file.
+pub(super) fn listed(tag: &str, at: &str, notes: &str, name: &str, url: &str, size: u64, sha256: Option<String>) -> Release {
+    let asset = Asset { name: name.into(), url: url.into(), size, sha256, unusable: None, recommended: false, score: 0 };
+    Release { tag: tag.into(), notes: notes.into(), at: Some(at.into()), prerelease: false, assets: finish(vec![asset]) }
+}
+
 fn s(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
@@ -107,6 +113,7 @@ pub async fn releases(net: &Net, m: &ModInfo, fresh: bool) -> Result<Vec<Release
         "github" => format!("https://api.github.com/repos/{}/releases?per_page=10", m.repo),
         "codeberg" => format!("https://codeberg.org/api/v1/repos/{}/releases?limit=10", m.repo),
         "codefloe" => format!("https://codefloe.com/api/v1/repos/{}/releases?limit=10", m.repo),
+        gtahub::ID => format!("https://git.gtahub.st/api/v1/repos/{}/releases?limit=10", m.repo),
         "gitlab" => format!("https://gitlab.com/api/v4/projects/{}/releases?per_page=10", m.repo.replace('/', "%2F")),
         other => bail!("Palm cannot look up downloads on {other}. Open the mod's page instead."),
     };
@@ -166,6 +173,7 @@ pub fn raw_base(m: &ModInfo) -> Option<String> {
         "github" => format!("https://raw.githubusercontent.com/{}/HEAD", m.repo),
         "codeberg" => format!("https://codeberg.org/{}/raw/HEAD", m.repo),
         "codefloe" => format!("https://codefloe.com/{}/raw/HEAD", m.repo),
+        gtahub::ID => format!("https://git.gtahub.st/{}/raw/HEAD", m.repo),
         "gitlab" => format!("https://gitlab.com/{}/-/raw/HEAD", m.repo),
         _ => return None,
     })
@@ -217,10 +225,14 @@ pub fn own_repo(name: &str, author: &str, text: &str) -> Option<String> {
 
 /// A GitHub repository the user pasted a link to.
 pub async fn from_link(net: &Net, link: &str) -> Result<ModInfo> {
-    let rest = link.trim().strip_prefix("https://github.com/").context("Paste a link that starts with https://github.com/")?;
+    let hub = link.trim().strip_prefix("https://git.gtahub.st/");
+    let rest = hub.or(link.trim().strip_prefix("https://github.com/")).context("Paste a link that starts with https://github.com/ or https://git.gtahub.st/")?;
     let repo = rest.split(['?', '#']).next().unwrap_or_default().split('/').take(2).collect::<Vec<_>>().join("/");
     let repo = repo.trim_end_matches(".git");
     repo_path(repo)?;
+    if hub.is_some() {
+        return Ok(gtahub::repo(net, repo, "link", false).await?.0);
+    }
     let (r, _) = net.json::<github::Repo>(&format!("https://api.github.com/repos/{repo}"), 1800, false).await?;
     Ok(github::convert(r, "link"))
 }

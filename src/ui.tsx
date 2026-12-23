@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Car, Check, RotateCw, CircleHelp, Download, Gamepad2, Heart, ListPlus, Loader2, type LucideIcon, Map as MapIcon, Palmtree, Plug, Radio, Shapes, Shirt, SlidersHorizontal, Sparkles, Star, ThumbsUp, Trash2, TriangleAlert, Users, Wrench, X } from "lucide-react";
+import { Ban, Car, Check, RotateCw, Save, CircleHelp, Download, ExternalLink, Gamepad2, Hammer, Heart, ListPlus, Loader2, type LucideIcon, Map as MapIcon, Palmtree, Plug, Radio, Shapes, Shirt, SlidersHorizontal, Sparkles, Star, ThumbsUp, Trash2, TriangleAlert, Users, Wrench, X } from "lucide-react";
 import { ago, api, CATEGORIES, day, SOURCES, thumb, VICEHOOK, VISE, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
 import type { Job, Target } from "./install";
 import type { AiCase } from "./pages/AskAi";
@@ -127,7 +127,7 @@ const PHASE: Record<Job["phase"], string> = {
 };
 
 /** Install, then its own progress bar, then a tick. */
-export function Get({ mod, big }: { mod: Pick<ModInfo, "uid" | "name">; big?: boolean }) {
+export function Get({ mod, big }: { mod: Pick<ModInfo, "uid" | "name"> & Partial<Pick<ModInfo, "beside" | "page">>; big?: boolean }) {
   const s = useStore();
   const job = s.jobs[mod.uid];
   const here = s.installed.find((i) => i.record.info.uid === mod.uid);
@@ -151,6 +151,14 @@ export function Get({ mod, big }: { mod: Pick<ModInfo, "uid" | "name">; big?: bo
       <span className={`${cls} have`}>
         <Check size={15} /> {t("Installed")}
       </span>
+    );
+  // A program beside the game is got from its page.
+  if (mod.beside && mod.page && !update)
+    return (
+      <button type="button" className={cls} aria-label={t("Open the page of {name}", { name: mod.name })} onClick={() => void s.attempt(() => api.openUrl(mod.page!))}>
+        <ExternalLink size={big ? 18 : 15} />
+        {t("Open page")}
+      </button>
     );
   return (
     <button
@@ -181,6 +189,8 @@ export const ICONS: Record<string, LucideIcon> = {
   hooks: Plug,
   fixes: Wrench,
   multiplayer: Users,
+  saves: Save,
+  tools: Hammer,
   other: Shapes,
 };
 
@@ -508,7 +518,7 @@ export const isUnseen = (m: Listed) => isNew(m) && Date.parse(m.listed!) > seenA
 export const markSeen = () => localStorage.setItem(SEEN, String(Date.now()));
 
 /** Two letters per source, so a tile names its source without a line of text. */
-export const SOURCE_MARK: Record<string, string> = { portwatch: "PW", github: "GH", gta6mods: "IO", gta6modsfr: "FR", link: "LN", file: "PC" };
+export const SOURCE_MARK: Record<string, string> = { portwatch: "PW", github: "GH", gta6mods: "IO", gta6modsfr: "FR", gtahub: "GT", aviary: "AV", libertycity: "LC", vicemods: "VM", link: "LN", file: "PC" };
 export function SourceMark({ id }: { id: string }) {
   const name = t(SOURCES[id] ?? id);
   return (

@@ -2422,6 +2422,12 @@ nav > button {
 .c-hooks {
   --c: var(--purple);
 }
+.c-saves {
+  --c: var(--green);
+}
+.c-tools {
+  --c: var(--cyan);
+}
 .c-other,
 .c-unsorted {
   --c: var(--soft);
@@ -2940,6 +2946,18 @@ main > .help {
 }
 .mark[data-src="gta6modsfr"] {
   --c: #62d79f;
+}
+.mark[data-src="aviary"] {
+  --c: #ff8f8f;
+}
+.mark[data-src="gtahub"] {
+  --c: #5fc4d8;
+}
+.mark[data-src="libertycity"] {
+  --c: #f3e06b;
+}
+.mark[data-src="vicemods"] {
+  --c: #ff8fd6;
 }
 .new.seen {
   background: #0009;

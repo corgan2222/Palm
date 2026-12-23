@@ -580,7 +580,8 @@ export const de: Record<string, string> = {
   "Show all mods": "Alle Mods zeigen",
   "No mods to show": "Keine Mods zum Anzeigen",
   "No source could be read. Check your connection and refresh.": "Keine Quelle ließ sich lesen. Prüf deine Verbindung und aktualisiere.",
-  "Add a mod from GitHub": "Mod von GitHub hinzufügen",
+  "Open page": "Seite öffnen",
+  "Open the page of {name}": "Seite von {name} öffnen",
   "Add mod": "Mod hinzufügen",
   "Repository address": "Adresse des Repositorys",
   "Nobody has reviewed mods you add yourself. Only add ones you trust.": "Mods, die du selbst hinzufügst, hat niemand geprüft. Füg nur welche hinzu, denen du vertraust.",
@@ -915,8 +916,15 @@ export const de: Record<string, string> = {
   "Not copied:": "Nicht kopiert:",
 
   // From the app's core: sources
+  "Uses the site's public API for a few projects picked by hand, such as Keywright. Add others by link.": "Nutzt die öffentliche API der Seite für einige von Hand ausgewählte Projekte, zum Beispiel Keywright. Andere fügst du per Link hinzu.",
   "Uses GitHub's public search API for repositories tagged as GTA VI mods. Not reviewed by anyone.": "Nutzt die öffentliche Such-API von GitHub für Repositorys, die als GTA-VI-Mods markiert sind. Von niemandem geprüft.",
   "Reads the site's public mod pages, which its rules allow. Downloads come from the mod's own GitHub repository when its page names one. The site's own files are for people only: you press Download on the page and Palm does the rest.": "Liest die öffentlichen Mod-Seiten, was die Regeln der Seite erlauben. Downloads kommen aus dem eigenen GitHub-Repository der Mod, wenn ihre Seite eines nennt. Die Dateien der Seite selbst sind nur für Menschen: Du drückst auf der Seite auf Download, den Rest macht Palm.",
+  "Off until you turn it on. Reads the site's GTA 6 section once and then only its newest pages. Mods that another source has too are shown from there. Downloads come from the mod's own GitHub repository when its page names one. Otherwise you press Download on the page and Palm does the rest.":
+    "Aus, bis du sie einschaltest. Liest den GTA-6-Bereich der Seite einmal und danach nur die neuesten Seiten. Mods, die auch eine andere Quelle hat, werden von dort gezeigt. Downloads kommen aus dem eigenen GitHub-Repository der Mod, wenn ihre Seite eines nennt. Sonst drückst du auf der Seite auf Download, den Rest macht Palm.",
+  "Off until you turn it on. Reads the site's mod list once and then only its newest pages. Mods that another source has too are shown from there. Downloads come from the mod's own GitHub repository when its page names one. Otherwise you press Download on the page and Palm does the rest.":
+    "Aus, bis du sie einschaltest. Liest die Mod-Liste der Seite einmal und danach nur die neuesten Seiten. Mods, die auch eine andere Quelle hat, werden von dort gezeigt. Downloads kommen aus dem eigenen GitHub-Repository der Mod, wenn ihre Seite eines nennt. Sonst drückst du auf der Seite auf Download, den Rest macht Palm.",
+  "Off until you turn it on. Reads aVIary's public registry file on GitHub, whose mods are reviewed by its curators. Downloads come from each mod's own repository.":
+    "Aus, bis du sie einschaltest. Liest die öffentliche Mod-Liste von aVIary auf GitHub, deren Mods von Kuratoren geprüft werden. Downloads kommen aus dem eigenen Repository jeder Mod.",
   "Off until you turn it on. Reads the site's public mod list. Many texts are in French. Mods that another source has too are shown from there. Downloads come from the mod's own GitHub repository when its page names one. Otherwise you press Download on the page and Palm does the rest.": "Aus, bis du sie einschaltest. Liest die öffentliche Mod-Liste der Seite. Viele Texte sind französisch. Mods, die auch eine andere Quelle hat, werden von dort gezeigt. Downloads kommen aus dem eigenen GitHub-Repository der Mod, wenn ihre Seite eines nennt. Sonst drückst du auf der Seite auf Download, den Rest macht Palm.",
   "Reads the site's public catalogue file, at most every two hours. Downloads come from each mod's own repository.": "Liest die öffentliche Katalogdatei der Seite, höchstens alle zwei Stunden. Downloads kommen aus dem Repository der jeweiligen Mod.",
 
@@ -1675,6 +1683,7 @@ export const de: Record<string, string> = {
   "Your mods as a list for a friend.": "Deine Mods als Liste für Freunde.",
   "Take your mods along to another runner.": "Nimm deine Mods in einen anderen Runner mit.",
   "Tools": "Werkzeuge",
+  "Developer tools": "Entwickler-Tools",
   "Search your mods": "Deine Mods durchsuchen",
   "All types": "Alle Arten",
   "Try fewer words, another type or another tab.": "Versuch weniger Wörter, eine andere Art oder einen anderen Tab.",

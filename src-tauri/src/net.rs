@@ -305,6 +305,14 @@ impl Net {
         Ok((value, body))
     }
 
+    /// Something worked out from several answers, beside them in the cache.
+    pub fn keep<T: Serialize>(&self, name: &str, value: &T) -> Result<()> {
+        fsx::write_json(&self.dir.join(format!("{name}.kept")), value)
+    }
+    pub fn recall<T: serde::de::DeserializeOwned + Default>(&self, name: &str) -> T {
+        fsx::read_json(&self.dir.join(format!("{name}.kept"))).unwrap_or_default()
+    }
+
     pub fn clear(&self) -> Result<()> {
         if self.dir.exists() {
             std::fs::remove_dir_all(&self.dir)?;

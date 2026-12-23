@@ -308,7 +308,6 @@ export const zh: Record<string, string> = {
   "Show all mods": "显示全部模组",
   "No mods to show": "没有可显示的模组",
   "No source could be read. Check your connection and refresh.": "所有来源都读取失败。请检查网络后刷新。",
-  "Add a mod from GitHub": "从 GitHub 添加模组",
   "Add mod": "添加模组",
   "Repository address": "仓库地址",
   "Nobody has reviewed mods you add yourself. Only add ones you trust.": "你自己添加的模组没经过审核，只添加你信任的。",
