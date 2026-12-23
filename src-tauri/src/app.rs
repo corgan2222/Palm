@@ -3315,10 +3315,10 @@ mod tests {
         let used = |s: &Settings| all.iter().filter(|i| s.uses(i)).map(|i| i.id).collect::<Vec<_>>();
         // Settings saved by an earlier Palm do not know the new list.
         let mut s: Settings = serde_json::from_str(r#"{"sourcesOff":["github"]}"#).unwrap();
-        assert_eq!(used(&s), ["portwatch", "gta6mods", "gtahub"]);
+        assert_eq!(used(&s), ["portwatch", "gta6mods"]);
         assert!(s.lists.is_empty(), "lists are new and start empty");
         s.sources_on.push(gta6modsfr::ID.into());
-        assert_eq!(used(&s), ["portwatch", "gta6mods", "gtahub", gta6modsfr::ID]);
+        assert_eq!(used(&s), ["portwatch", "gta6mods", gta6modsfr::ID]);
         s.sources_on.push(boards::LIBERTY.into());
         assert_eq!(used(&s).last(), Some(&boards::LIBERTY));
     }

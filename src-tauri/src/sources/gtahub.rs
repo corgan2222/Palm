@@ -66,10 +66,10 @@ impl Source for GtaHub {
             id: ID,
             name: "GTAHub",
             home: "https://git.gtahub.st/",
-            access: "Uses the site's public API for a few projects picked by hand, such as Keywright. Add others by link.",
+            access: "Off until you turn it on. Uses the site's public API for a few projects picked by hand, such as Keywright. Add others by link. Its files come from another address, lucia.st, which some internet providers block.",
             browsable: true,
             checked: "2026-12-23T12:00:00Z",
-            optional: false,
+            optional: true,
         }
     }
     fn list<'a>(&'a self, net: &'a Net, fresh: bool) -> BoxFuture<'a, Result<Listing>> {
