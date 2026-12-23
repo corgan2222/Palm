@@ -5,7 +5,7 @@ import { Button, Get, Switch, useStore } from "../ui";
 import { Remove } from "./Installed";
 import { en, locale, t } from "../i18n";
 
-const KEYS_DE: Record<string, string> = { Insert: "Einfg", Delete: "Entf", Home: "Pos1", End: "Ende", "Page Up": "Bild auf", "Page Down": "Bild ab", "Scroll Lock": "Rollen", Ctrl: "Strg", Shift: "Umschalt", Pause: "Pause" };
+const KEYS_DE: Record<string, string> = { Insert: "Einfg", Delete: "Entf", Home: "Pos1", End: "Ende", "Page Up": "Bild auf", "Page Down": "Bild ab", "Scroll Lock": "Rollen", Ctrl: "Strg", Shift: "Umschalt", Pause: "Pause", Space: "Leertaste", Backspace: "Rück", "Caps Lock": "Feststell", Print: "Druck" };
 /** The name printed on the key, which differs on a German keyboard. */
 export const keyLabel = (k: string) => (locale().startsWith("de") ? k.split("+").map((p) => KEYS_DE[p] ?? p).join("+") : k);
 

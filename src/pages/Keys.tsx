@@ -5,6 +5,7 @@ import { Button, Head, Modal, Switch, useStore } from "../ui";
 import { fields, setValue } from "../ini";
 import { keyCode, keyText } from "../keyname";
 import { Options } from "./Installed";
+import { Keyboard, own } from "./Keyboard";
 import { keyLabel } from "./Loaders";
 import { t, tn, tr } from "../i18n";
 
@@ -154,18 +155,18 @@ function clashes(all: ModKeys[]): { key: string; names: string[] }[] {
   return [...new Set(uses.map((u) => u.key))].map((key) => ({ key, names: uses.filter((u) => u.key === key).map((u) => u.name) })).filter((c) => c.names.length > 1);
 }
 
+type Shown = { on: boolean; key: string };
+
 /** Shows the same list in the game, through a small script Palm keeps in VISE's scripts folder. */
-function InGame({ all }: { all: ModKeys[] }) {
+function InGame({ all, now, setNow }: { all: ModKeys[]; now: Shown | null; setNow: (now: Shown | null) => void }) {
   const s = useStore();
-  const [now, setNow] = useState<{ on: boolean; key: string } | null>(null);
   const [asking, setAsking] = useState(false);
-  useEffect(() => void api.keysInGame().then(setNow, () => setNow(null)), [s.tick]);
   if (!s.boot.runner) return null;
   const name = t("Show in the game");
   const change = (on?: boolean, key?: number) => void s.attempt(async () => (setNow(await api.keysInGame(on, key)), await s.reload()));
   const taken = now ? all.filter((m) => m.on && m.keys.some((k) => !k.off && !k.inside && k.key === now.key)).map((m) => m.name) : [];
   return (
-    <div className="keys-game">
+    <div className="part keys-game">
       <div>
         <b>{name}</b>
         <small>
@@ -221,6 +222,8 @@ function Keys() {
   const [all, setAll] = useState<ModKeys[] | null>(null);
   const [edit, setEdit] = useState<{ mod: ModKeys; use: KeyUse } | null>(null);
   const [file, setFile] = useState<{ mod: ModKeys; path: string } | null>(null);
+  const [now, setNow] = useState<Shown | null>(null);
+  useEffect(() => void api.keysInGame().then(setNow, () => setNow(null)), [s.tick]);
   // A mod that is the game's controls names a hundred keys; the first ones show until the rest is asked for.
   const [whole, setWhole] = useState<string[]>([]);
   const [withOff, setWithOff] = useState(false);
@@ -241,11 +244,13 @@ function Keys() {
   const list = withOff ? all : active;
   return (
     <>
-      <InGame all={all} />
+      <InGame all={all} now={now} setNow={setNow} />
+      <section className="part">
+      <h2>{t("All keys")}</h2>
       <p className="soft">{t("Palm reads keys from each mod's settings file, from the menus VISE and ViceHook bring, and from what a mod's description says. A key that is fixed inside a mod and named nowhere stays unknown.")}</p>
       {twice.length > 0 && (
         <section>
-          <h2>{t("On one key")}</h2>
+          <h3>{t("On one key")}</h3>
           {shared.map((c) => (
             <p key={c.key} className="warn-text">
               {t("{key}: {names}", { key: keyLabel(c.key), names: c.names.join(", ") })}
@@ -319,6 +324,8 @@ function Keys() {
       ) : (
         !all.length && <p className="soft">{t("No installed mod names a key.")}</p>
       )}
+      </section>
+      <Keyboard all={[...all, ...own(now)]} shared={twice} canEdit={(k, m) => canEdit(k, m) && !running} onEdit={(mod, use) => setEdit({ mod, use })} />
       {edit && (ofHook(edit.mod, edit.use) ? <HookEdit use={edit.use} onClose={() => setEdit(null)} /> : <KeyEdit mod={edit.mod} use={edit.use} onClose={() => setEdit(null)} />)}
       {file && (
         <Options

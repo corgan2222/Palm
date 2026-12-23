@@ -1,4 +1,5 @@
 // Types and calls that mirror src-tauri/src/app.rs.
+import type { Cap } from "./keyboard";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { en, locale, t } from "./i18n";
@@ -283,6 +284,10 @@ export type LoaderMenu = { name: string; file: string | null; enabled: boolean; 
 export type KeyUse = { key: string; action: string; origin: "settings" | "loader" | "text" | "runner"; file: string | null; path: string | null; editable: boolean; off: boolean; /** Works only in the mod's own menu or map. */ inside: boolean };
 /** `uid` and `record` are "runner" for the runner's own keys. `idleFile`: its bindings.ini while keyboard and mouse controls are off. */
 export type ModKeys = { uid: string; name: string; record: string | null; on: boolean; keys: KeyUse[]; idleFile: string | null };
+/** One line of the game's controls, in its file's own words, with its keys. */
+export type Control = { name: string; keys: string[] };
+/** The user's keyboard layouts, the one in use first, and the game's own controls when a file states them. */
+export type Board = { layouts: { tag: string; caps: Cap[] }[]; game: Control[] };
 /** A finding of the folder check, with the one way out Palm offers. */
 export type Spot = {
   kind: "twice" | "nowhere";
@@ -379,6 +384,7 @@ export const api = {
   keybindings: () => invoke<ModKeys[]>("keybindings"),
   /** The list of keys in the game: switch it, or choose its key by key code. Null: this runner cannot show it. */
   keysInGame: (set?: boolean, key?: number) => invoke<{ on: boolean; key: string } | null>("keys_in_game", { set: set ?? null, key: key ?? null }),
+  keyboard: () => invoke<Board>("keyboard"),
   /** ViceHook's own keys, console or plugin reload: off, or on again. */
   hookKeys: (on: boolean, name: string) => invoke<void>("vicehook_keys", { on, name, key: null }),
   hookKey: (name: string, key: number) => invoke<void>("vicehook_keys", { on: null, name, key }),

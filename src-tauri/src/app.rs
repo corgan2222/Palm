@@ -1824,6 +1824,12 @@ async fn keys_in_game(s: Tauri<'_, App>, set: Option<bool>, key: Option<u32>) ->
     .map_err(text)
 }
 
+/// The keyboard on the Key bindings page. Not async: Windows knows the layout in use for the window's own thread.
+#[tauri::command]
+fn keyboard(s: Tauri<App>) -> crate::keyboard::Board {
+    crate::keyboard::board(s.runner().ok().flatten().as_ref())
+}
+
 /// ViceHook's own keys: one of them off or on, or on another key.
 #[tauri::command]
 async fn vicehook_keys(app: AppHandle, on: Option<bool>, name: Option<String>, key: Option<u32>) -> Res<()> {
@@ -3174,7 +3180,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, site_open, site_close, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
-            uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, own_matches, link_mod, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, keys_in_game, vicehook_keys, backups, restore_backup,
+            uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, own_matches, link_mod, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, keys_in_game, keyboard, vicehook_keys, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, blocked, open_protection_history, restart_app, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, set_runner_test, forget_target, copy_preview, copy_mods, copy_undo, game_mods, move_preview, move_runner, move_undo, move_keep, share_saves, runner_saves, saves_missing_mods, import_saves,
