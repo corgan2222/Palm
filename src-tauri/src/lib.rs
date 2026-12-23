@@ -29,5 +29,6 @@ pub mod security;
 pub mod sets;
 pub mod signin;
 pub mod sources;
+pub mod streamdeck;
 pub mod transfer;
 pub mod txn;

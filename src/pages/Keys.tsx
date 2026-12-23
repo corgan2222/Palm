@@ -7,6 +7,7 @@ import { keyCode, keyText } from "../keyname";
 import { Options } from "./Installed";
 import { Keyboard, own } from "./Keyboard";
 import { keyLabel } from "./Loaders";
+import { StreamDeck } from "./StreamDeck";
 import { t, tn, tr } from "../i18n";
 
 const from = (k: KeyUse) =>
@@ -326,6 +327,7 @@ function Keys() {
       )}
       </section>
       <Keyboard all={[...all, ...own(now)]} shared={twice} canEdit={(k, m) => canEdit(k, m) && !running} onEdit={(mod, use) => setEdit({ mod, use })} />
+      <StreamDeck all={[...all, ...own(now)]} />
       {edit && (ofHook(edit.mod, edit.use) ? <HookEdit use={edit.use} onClose={() => setEdit(null)} /> : <KeyEdit mod={edit.mod} use={edit.use} onClose={() => setEdit(null)} />)}
       {file && (
         <Options

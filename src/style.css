@@ -4350,7 +4350,8 @@ button.cap[aria-pressed="true"] {
   border-radius: 20px;
   background: rgb(255 255 255 / 0.018);
 }
-.part > :not(dialog) {
+.part > :not(dialog),
+.part-head > div > * {
   margin: 0;
 }
 .part > button {
@@ -4359,4 +4360,149 @@ button.cap[aria-pressed="true"] {
 .part.keys-game {
   display: flex;
   margin-top: 16px;
+}
+.part-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 24px;
+}
+.part-head label {
+  flex: none;
+  color: var(--soft);
+  font-size: 13px;
+}
+/* The Stream Deck. */
+.deck {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: #08070c;
+  touch-action: none;
+  user-select: none;
+}
+.deck button {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #0d0b14;
+  color: #4a4458;
+  cursor: pointer;
+}
+.deck button:hover,
+.deck button:focus-visible {
+  border-color: var(--accent);
+  color: var(--soft);
+}
+.deck.dragging,
+.deck.dragging button {
+  cursor: grabbing;
+}
+.deck button.from img {
+  opacity: 0.25;
+}
+.deck img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.deck-ghost {
+  position: fixed;
+  z-index: 50;
+  width: 96px;
+  border-radius: 14px;
+  box-shadow: 0 12px 30px #05030acc;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+.deck-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.deck-set {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.deck-set small {
+  display: block;
+  color: var(--soft);
+}
+.deck-pages {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--soft);
+}
+/* What can go on it. Every row has the same columns, so names stand below each other. */
+.deck-pick,
+.deck-pick ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.deck-pick h3 {
+  margin: 18px 0 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  color: var(--soft);
+  font-size: 14px;
+}
+.deck-pick li:not(.group) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 10px;
+}
+.deck-pick li:not(.group):hover {
+  background: var(--raised);
+}
+.deck-pick .row-pick {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 104px minmax(0, 5fr) minmax(0, 4fr);
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.deck-pick button.row-pick {
+  cursor: pointer;
+}
+.deck-pick .row-pick[aria-pressed="true"] {
+  background: var(--raised);
+}
+.deck-pick kbd {
+  display: inline-flex;
+  justify-self: start;
+}
+.deck-pick b,
+.deck-pick small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deck-pick small {
+  color: var(--soft);
+}
+.deck-pick .on b {
+  color: var(--green);
+}
+.deck-pick .icon {
+  flex: none;
 }

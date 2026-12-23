@@ -1845,6 +1845,51 @@ async fn vicehook_keys(app: AppHandle, on: Option<bool>, name: Option<String>, k
     .await
 }
 
+/// The Stream Deck on this PC, and what is on it.
+#[tauri::command(async)]
+fn stream_deck(s: Tauri<App>) -> crate::streamdeck::Status {
+    let r = s.runner().ok().flatten();
+    let used = r.as_ref().and_then(|r| s.launcher(r));
+    let launchers = play::known(used, &local(), s.game_dir().as_deref());
+    crate::streamdeck::status(&s.data, launchers, r.map(|r| r.exe).as_deref())
+}
+
+/// The deck as a profile file of its own, saved where Palm's downloads go and shown there.
+#[tauri::command(async)]
+fn stream_deck_export(s: Tauri<App>, deck: String, pages: Vec<Vec<Option<String>>>) -> Res<()> {
+    let runner = s.runner().ok().flatten();
+    reveal(crate::streamdeck::export(&s.data, &deck, &pages, runner.as_ref().map(|r| r.exe.as_path()), &s.settings().download_dir).map_err(text)?)
+}
+
+/// A program's own icon as an .ico or .png file, empty when it has none.
+#[tauri::command(async)]
+fn program_icon(path: PathBuf) -> tauri::ipc::Response {
+    tauri::ipc::Response::new(crate::pe::icon(&path).unwrap_or_default())
+}
+
+/// Tell Elgato's app which program the profile belongs to.
+#[tauri::command(async)]
+fn stream_deck_link(s: Tauri<App>) -> Res<()> {
+    let r = s.runner().map_err(text)?.ok_or("Choose your runner first")?;
+    crate::streamdeck::link(&r.exe).map_err(text)
+}
+
+#[tauri::command(async)]
+fn stream_deck_save(s: Tauri<App>, layout: crate::streamdeck::Layout) -> Res<()> {
+    crate::streamdeck::save(&s.data, layout).map_err(text)
+}
+
+/// Hand Elgato's app the plugin. It asks the user before it takes it.
+#[tauri::command(async)]
+fn stream_deck_install(s: Tauri<App>) -> Res<()> {
+    let set = s.settings();
+    let mut games: Vec<String> = set.runner_exe.iter().chain(set.targets.iter().map(|t| &t.exe)).filter_map(|e| Some(e.file_name()?.to_str()?.to_string())).chain(["vodka.exe".to_string()]).collect();
+    games.sort();
+    games.dedup();
+    let runner = s.runner().ok().flatten();
+    crate::streamdeck::install(&s.data, &games, runner.as_ref().map(|r| r.exe.as_path())).map_err(text)
+}
+
 /// Stands for the runner where a record's id is expected: its keys, and its own settings file.
 const RUNNER: &str = "runner";
 
@@ -3090,6 +3135,9 @@ pub fn run() {
     if let Some(code) = crate::agent::main(&context.config().identifier) {
         std::process::exit(code);
     }
+    if let Some(code) = crate::streamdeck::main() {
+        std::process::exit(code);
+    }
     let mut app = tauri::Builder::default();
     // Two copies writing the same records would damage them. A test build with its own data
     // may run beside the installed Palm.
@@ -3113,7 +3161,7 @@ pub fn run() {
                 };
                 let r = tauri::http::Response::builder();
                 let r = match got {
-                    Ok((b, kind)) => r.header("Content-Type", kind).header("Cache-Control", "max-age=86400").header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox").body(b),
+                    Ok((b, kind)) => r.header("Content-Type", kind).header("Access-Control-Allow-Origin", "*").header("Cache-Control", "max-age=86400").header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox").body(b),
                     Err(_) => r.status(404).body(vec![]),
                 };
                 reply.respond(r.expect("valid response"));
@@ -3123,7 +3171,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, site_open, site_close, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
-            uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, own_matches, link_mod, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, keys_in_game, keyboard, vicehook_keys, backups, restore_backup,
+            uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, own_matches, link_mod, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, keys_in_game, keyboard, vicehook_keys, stream_deck, stream_deck_save, stream_deck_install, stream_deck_link, stream_deck_export, program_icon, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, blocked, open_protection_history, restart_app, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, set_runner_test, forget_target, copy_preview, copy_mods, copy_undo, game_mods, move_preview, move_runner, move_undo, move_keep, share_saves, runner_saves, saves_missing_mods, import_saves,

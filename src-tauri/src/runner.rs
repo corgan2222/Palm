@@ -331,7 +331,7 @@ fn vise(dir: &Path, warnings: &mut Vec<String>) -> Option<Vise> {
 
 /// `any`: every runner exe in that folder counts. LMB's launcher starts the build made for the
 /// PC's processor, such as larp-znver5.exe.
-fn is_running(exe: &Path, any: bool) -> bool {
+pub(crate) fn is_running(exe: &Path, any: bool) -> bool {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     // If Windows will not list processes, a running game still holds its files open, which
     // stops the change and rolls it back.

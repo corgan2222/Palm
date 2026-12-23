@@ -74,4 +74,25 @@ for (const caps of [german, us, brazil, signs([[0x7d, "¥", "¥", "|"]])]) {
 }
 for (const key of ["Z", "?", "F1", "Num 5", "Shift", "Caps Lock"]) assert.equal(spots(german, true).keys.filter((k) => isOn(k, german, key)).length, 1, key);
 assert.deepEqual([parts("Ctrl+Shift+F1"), parts("?"), parts("+"), parts("Alt++"), parts("Num +")].map((p) => `${p.held}|${p.key}`), ["Ctrl+Shift|F1", "|?", "|+", "Alt|+", "|Num +"]);
+// The Stream Deck: buttons keep their place, and more keys than buttons make pages.
+const { arrange, put, said, swap } = await import("../src/deck.ts");
+const { deckPage } = await import("../src-tauri/streamdeck/pages.js");
+assert.deepEqual(arrange(["a", null, "gone"], ["x"], ["a", "b", "x", "c"]), ["a", "b", "gone", "c"]);
+assert.deepEqual(put(["a", "b"], [], 0, "b"), { slots: ["b", "a"], removed: [] });
+assert.deepEqual(put(["a", "b"], [], 1, null), { slots: ["a"], removed: ["b"] });
+assert.deepEqual(put(["a"], ["b"], 0, "b"), { slots: ["b"], removed: ["a"] });
+assert.equal(said("SettingsKey", false), "Settings");
+assert.deepEqual([said("menu_key"), said("overlay_toggle_key"), said("FastTravelKey")], ["", "overlay toggle", "Fast Travel"]);
+assert.deepEqual([swap(["a", "b"], 0, 3), swap(["a", null, "b"], 1, 2)], [[null, "b", null, "a"], ["a", "b"]]);
+assert.deepEqual(deckPage(["a"], 6, 3, 1, 2), { page: 1, pages: 2, at: [5, 6, 7, "back", 8, 9] });
+assert.deepEqual(deckPage(["a", "b", null], 2, 2, 0), { page: 0, pages: 1, at: [0, 1] });
+for (const [cols, rows] of [[5, 3], [3, 2], [8, 4], [4, 2]])
+  for (let n = 1; n < 100; n++) {
+    const keys = Array.from({ length: n }, (_, i) => String(i));
+    const { pages } = deckPage(keys, cols * rows, cols, 0);
+    const all = Array.from({ length: pages }, (_, p) => deckPage(keys, cols * rows, cols, p).at);
+    // Every key is on exactly one page, every page but the last leads on, and every one but the first leads back.
+    assert.deepEqual(all.flat().filter((a) => a < n), keys.map(Number));
+    assert.ok(all.every((at, p) => at.length === cols * rows && at.includes("more") === p < pages - 1 && at.includes("back") === p > 0 && at.some((a) => a < n)));
+  }
 console.log("check-ini: all fine");
