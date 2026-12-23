@@ -284,6 +284,11 @@ export type LoaderMenu = { name: string; file: string | null; enabled: boolean; 
 export type KeyUse = { key: string; action: string; origin: "settings" | "loader" | "text" | "runner"; file: string | null; path: string | null; editable: boolean; off: boolean; /** Works only in the mod's own menu or map. */ inside: boolean };
 /** `uid` and `record` are "runner" for the runner's own keys. `idleFile`: its bindings.ini while keyboard and mouse controls are off. */
 export type ModKeys = { uid: string; name: string; record: string | null; on: boolean; keys: KeyUse[]; idleFile: string | null };
+export type DeckKind = { name: string; cols: number; rows: number };
+/** `image`: a picture as a data address. `start`: a program the button opens instead of pressing a key. */
+export type DeckFace = { key: string; image: string; start?: string | null };
+/** `app`: Elgato's app is on this PC. `plugin`: Palm's part in it, `old` when Palm brings a newer one. `slots`: null until a deck was set up. `dim`: keys of mods that are off stay, greyed out. `linked`: the profile belongs to the runner in use; null while there is no profile. */
+export type DeckStatus = { app: boolean; found: DeckKind[]; decks: DeckKind[]; plugin: "here" | "old" | null; slots: (string | null)[] | null; removed: string[]; pages: number; dim: boolean; launchers: { path: string; name: string }[]; linked: boolean | null };
 /** One line of the game's controls, in its file's own words, with its keys. */
 export type Control = { name: string; keys: string[] };
 /** The user's keyboard layouts, the one in use first, and the game's own controls when a file states them. */
@@ -388,6 +393,16 @@ export const api = {
   /** ViceHook's own keys, console or plugin reload: off, or on again. */
   hookKeys: (on: boolean, name: string) => invoke<void>("vicehook_keys", { on, name, key: null }),
   hookKey: (name: string, key: number) => invoke<void>("vicehook_keys", { on: null, name, key }),
+  /** The Stream Deck on this PC, and what is on it. */
+  deck: () => invoke<DeckStatus>("stream_deck"),
+  deckSave: (layout: { slots: (string | null)[]; removed: string[]; faces: Record<string, DeckFace>; more: string; back: string; pages: number; dim: boolean }) => invoke<void>("stream_deck_save", { layout }),
+  deckInstall: () => invoke<void>("stream_deck_install"),
+  /** Saves the deck as a profile file with ordinary buttons. `pages`: a key's id, "more" or "back" for every button. */
+  deckExport: (deck: string, pages: (string | null)[][]) => invoke<void>("stream_deck_export", { deck, pages }),
+  /** The program's own icon as an .ico or .png file, empty when it has none. */
+  programIcon: (path: string) => invoke<ArrayBuffer>("program_icon", { path }),
+  /** Ties the profile to the runner; Elgato's app restarts for it. */
+  deckLink: () => invoke<void>("stream_deck_link"),
   restart: () => invoke<void>("restart_app"),
   backups: () => invoke<Backup[]>("backups"),
   restore: (id: string) => invoke<void>("restore_backup", { id }),

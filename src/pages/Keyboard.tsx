@@ -37,7 +37,7 @@ const live = (all: ModKeys[]): Use[] =>
       });
     });
 
-/** Palm's own key in the game, so the keyboard shows it like any other. */
+/** Palm's own key in the game, so the keyboard and the deck show it like any other. */
 export const own = (now: { on: boolean; key: string } | null): ModKeys[] =>
   now?.on ? [{ uid: "palm", name: "Palm", record: null, on: true, idleFile: null, keys: [{ key: now.key, action: t("Show or hide the key list"), origin: "text", file: null, path: null, editable: false, off: false, inside: false }] }] : [];
 

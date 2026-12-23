@@ -90,9 +90,93 @@ pub fn inspect(path: &Path) -> Option<PeInfo> {
     })
 }
 
+/// A program's own icon in its largest size, as an .ico file. The Americas Launcher's is a tiny one, so its logo comes instead, a .png. `None` when it has none.
+pub fn icon(path: &Path) -> Option<Vec<u8>> {
+    if fs::metadata(path).ok()?.len() > 512 << 20 {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    if let Some(logo) = path.file_name().filter(|n| n.eq_ignore_ascii_case("AmericasLauncher.exe")).and_then(|_| logo_in(&bytes)) {
+        return Some(logo.to_vec());
+    }
+    let pe = goblin::pe::PE::parse(&bytes).ok()?;
+    let own = pe.sections.iter().find(|s| s.name().is_ok_and(|n| n == ".rsrc"))?;
+    let from = own.pointer_to_raw_data as usize;
+    icon_in(bytes.get(from..from.checked_add(own.size_of_raw_data as usize)?)?, own.virtual_address)
+}
+
+/// The first see-through .png of a logo's size packed into a program.
+fn logo_in(bytes: &[u8]) -> Option<&[u8]> {
+    let find = Regex::new(r"(?s-u)\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR(.{4})(.{4})\x08\x06").ok()?;
+    let from = find.captures_iter(bytes).find(|c| [1, 2].iter().all(|n| c[*n].try_into().is_ok_and(|b| (64..=1024).contains(&u32::from_be_bytes(b)))))?.get(0)?.start();
+    let end = Regex::new(r"(?-u)IEND\xaeB`\x82").ok()?.find(&bytes[from..])?.end();
+    bytes.get(from..from + end)
+}
+
+/// `res`: the resource section, which lies at `base` once loaded. It is a tree of kind, name and language.
+fn icon_in(res: &[u8], base: u32) -> Option<Vec<u8>> {
+    let half = |b: &[u8], at: usize| Some(u16::from_le_bytes(b.get(at..at.checked_add(2)?)?.try_into().ok()?));
+    let word = |b: &[u8], at: usize| Some(u32::from_le_bytes(b.get(at..at.checked_add(4)?)?.try_into().ok()?));
+    // Where an entry of a branch leads: the one with this number, or the first.
+    let next = |dir: usize, id: Option<u32>| {
+        let count = usize::from(half(res, dir + 12)?) + usize::from(half(res, dir + 14)?);
+        (0..count).map(|n| dir + 16 + n * 8).find(|at| id.is_none_or(|id| word(res, *at) == Some(id))).and_then(|at| Some((word(res, at + 4)? & 0x7FFF_FFFF) as usize))
+    };
+    let leaf = |kind: u32, id: Option<u32>| {
+        let at = next(next(next(0, Some(kind))?, id)?, None)?;
+        let from = word(res, at)?.checked_sub(base)? as usize;
+        res.get(from..from.checked_add(word(res, at + 4)? as usize)?)
+    };
+    // The list of sizes; 0 stands for 256.
+    let sizes = leaf(14, None)?;
+    let best = sizes.get(6..)?.chunks_exact(14).max_by_key(|e| (u16::from(e[0].wrapping_sub(1)), half(e, 6)))?;
+    let picture = leaf(3, Some(u32::from(half(best, 12)?)))?;
+    let mut ico = vec![0, 0, 1, 0, 1, 0];
+    ico.extend_from_slice(&best[..8]);
+    ico.extend_from_slice(&u32::try_from(picture.len()).ok()?.to_le_bytes());
+    ico.extend_from_slice(&22u32.to_le_bytes());
+    ico.extend_from_slice(picture);
+    Some(ico)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_has_its_largest_icon() {
+        // One branch or leaf after the other: kinds 3 and 14, their names, their languages, where the data is, the data.
+        let dir = |e: &[(u32, u32)]| [&[0u8; 12][..], &[0, 0, e.len() as u8, 0], &e.iter().flat_map(|(a, b)| [a.to_le_bytes(), b.to_le_bytes()].concat()).collect::<Vec<_>>()].concat();
+        let sub = |at: u32| at | 0x8000_0000;
+        let mut res = dir(&[(3, sub(32)), (14, sub(64))]);
+        res.extend(dir(&[(1, sub(88)), (2, sub(112))]));
+        res.extend(dir(&[(9, sub(136))]));
+        for leaf in [160u32, 176, 192] {
+            res.extend(dir(&[(1033, leaf)]));
+        }
+        for (at, len) in [(208u32, 5u32), (213, 3), (216, 34)] {
+            res.extend([(0x1000 + at).to_le_bytes(), len.to_le_bytes(), [0; 4], [0; 4]].concat());
+        }
+        res.extend(b"smallbig");
+        res.extend([0, 0, 1, 0, 2, 0]);
+        res.extend([32, 32, 0, 0, 1, 0, 32, 0, 5, 0, 0, 0, 1, 0]);
+        res.extend([0, 0, 0, 0, 1, 0, 32, 0, 3, 0, 0, 0, 2, 0]);
+        let ico = icon_in(&res, 0x1000).unwrap();
+        assert_eq!(ico, [&[0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 32, 0, 3, 0, 0, 0, 22, 0, 0, 0][..], b"big"].concat());
+        for cut in 0..res.len() {
+            let _ = icon_in(&res[..cut], 0x1000);
+        }
+        let png = |w: u8, kind: u8| [&b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0"[..], &[w, 0, 0, 0, 90, 8, kind], b"x\0\0\0\0IEND\xaeB`\x82"].concat();
+        // Too small, not see-through, and the logo.
+        assert_eq!(logo_in(&[png(16, 6), png(99, 2), png(99, 6), png(98, 6)].concat()), Some(&png(99, 6)[..]));
+        assert_eq!(logo_in(&png(99, 6)[..30]), None);
+        // Real programs, to look at: files parted by `;`.
+        if let Some(all) = std::env::var_os("PALM_ICONS") {
+            for (n, p) in std::env::split_paths(&all).enumerate() {
+                fs::write(std::env::temp_dir().join(format!("palm-icon-{n}.ico")), icon(&p).unwrap()).unwrap();
+            }
+        }
+    }
 
     #[test]
     fn a_mod_states_its_version_beside_its_name() {

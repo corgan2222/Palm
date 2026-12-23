@@ -19,6 +19,7 @@ import { Setup } from "./pages/Setup";
 import { AskDialog } from "./pages/Ask";
 import { Faq } from "./pages/Faq";
 import { KeysPage } from "./pages/Keys";
+import { DeckKeeper } from "./pages/StreamDeck";
 import { Finder } from "./pages/Finder";
 import { Notes } from "./pages/Notes";
 import { Legal } from "./pages/Legal";
@@ -474,6 +475,7 @@ export function App() {
     <>
     <Splash stage={stage} />
     <Ctx.Provider value={store}>
+      <DeckKeeper />
       <Titlebar />
       {!boot.settings.onboarded ? (
         <Setup />

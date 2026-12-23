@@ -32,15 +32,9 @@ pub fn validate(exe: &Path) -> Result<()> {
 
 /// The launcher the user chose, or the one that belongs to this copy of Vodka.
 pub fn find(chosen: Option<&Path>, r: &Runner, cfg: Option<&LauncherConfig>, local: &Path, game: Option<&Path>) -> Option<Launcher> {
-    let americas = local.join("AmericasLauncher");
     let path = match chosen {
         Some(p) => Some(p.to_path_buf()).filter(|p| p.is_file()),
-        None if r.dir.starts_with(&americas) => {
-            let json: Value = fsx::read_json(&americas.join("config.json")).unwrap_or_default();
-            let saved = json["GameFolder"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from);
-            let near = saved.iter().map(PathBuf::as_path).chain(game).flat_map(|d| d.ancestors().take(2));
-            near.chain([americas.as_path()]).map(|d| d.join(AMERICAS)).find(|p| p.is_file())
-        }
+        None if r.dir.starts_with(local.join("AmericasLauncher")) => americas(local, game),
         None if r.name == "Shadder" => r.dir.parent().map(|d| d.join(SHADDER)).filter(|p| p.is_file()),
         None if r.name == runner::LMB => r.dir.parent().map(|d| d.join(LMB)).filter(|p| p.is_file()),
         None => Some(r.dir.join(VODKA)).filter(|p| p.is_file()),
@@ -51,13 +45,37 @@ pub fn find(chosen: Option<&Path>, r: &Runner, cfg: Option<&LauncherConfig>, loc
     // LMB's launcher always starts the engine in its own `bin`, once its first setup is done.
     let own = |home: &Path| file.eq_ignore_ascii_case(LMB) && runner::same_path(home, path.parent().unwrap_or(&path)) && runner::lmb_config(home).ready;
     let direct = direct || (r.name == runner::LMB && r.dir.parent().is_some_and(own));
-    let name = match file.to_ascii_lowercase().as_str() {
+    Some(Launcher { name: name(&file), path, direct })
+}
+
+fn name(file: &str) -> String {
+    match file.to_ascii_lowercase().as_str() {
         "vodka-launcher.exe" => "Vodka's launcher".into(),
         LMB => "LMB's launcher".into(),
         "americaslauncher.exe" => "AmericasLauncher".into(),
         _ => file[..file.len() - 4].into(),
-    };
-    Some(Launcher { path, name, direct })
+    }
+}
+
+/// The Americas Launcher lies beside the game it set up, or in its own folder.
+fn americas(local: &Path, game: Option<&Path>) -> Option<PathBuf> {
+    let own = local.join("AmericasLauncher");
+    let json: Value = fsx::read_json(&own.join("config.json")).unwrap_or_default();
+    let saved = json["GameFolder"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from);
+    let near = saved.iter().map(PathBuf::as_path).chain(game).flat_map(|d| d.ancestors().take(2));
+    near.chain([own.as_path()]).map(|d| d.join(AMERICAS)).find(|p| p.is_file())
+}
+
+/// Every launcher on this PC Palm knows of, whichever runner is in use. They only open here; none starts the game by itself.
+pub fn known(used: Option<Launcher>, local: &Path, game: Option<&Path>) -> Vec<Launcher> {
+    let vodka = Some(local.join("vodka").join(VODKA)).filter(|p| p.is_file());
+    let mut all: Vec<Launcher> = vec![];
+    for path in used.map(|l| l.path).into_iter().chain(vodka).chain(americas(local, game)) {
+        if !all.iter().any(|l| runner::same_path(&l.path, &path)) {
+            all.push(Launcher { name: name(&path.file_name().unwrap_or_default().to_string_lossy()), path, direct: false });
+        }
+    }
+    all
 }
 
 /// Start it the way Explorer would, so a launcher that asks for administrator rights can.
@@ -123,5 +141,9 @@ mod tests {
         let r = runner::inspect(&rel.join("vodka.exe"), None, None).unwrap();
         let l = find(None, &r, None, t.path(), None).unwrap();
         assert_eq!((l.name.as_str(), l.direct), ("AmericasLauncher", false));
+        fs::create_dir_all(t.path().join("vodka")).unwrap();
+        fs::write(t.path().join("vodka").join(VODKA), "MZ").unwrap();
+        // The one in use comes first and only once.
+        assert_eq!(known(Some(l), t.path(), None).iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["AmericasLauncher", "Vodka's launcher"]);
     }
 }

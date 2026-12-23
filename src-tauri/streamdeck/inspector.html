@@ -1,0 +1,28 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body { margin: 0; padding: 8px 12px; background: #2d2d2d; color: #d8d8d8; font: 13px/1.5 "Segoe UI", sans-serif; }
+      button { margin-top: 4px; padding: 6px 14px; border: 0; border-radius: 6px; background: #ff5c9a; color: #1a0d14; font: 600 13px "Segoe UI", sans-serif; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <p id="text"></p>
+    <button id="open"></button>
+    <script>
+      // Elgato's app calls this once the panel is loaded.
+      function connectElgatoStreamDeckSocket(port, uuid, event, info, action) {
+        const de = JSON.parse(info).application.language === "de";
+        document.getElementById("text").textContent = de
+          ? "Was auf dieser Taste liegt, legst du in Palm fest, auf der Seite „Tastenbelegung“. Änderungen erscheinen hier von selbst. Tasten zum Bearbeiten in dieser App bekommst du dort mit „Als Profil herunterladen“."
+          : "Palm decides what is on this button, on its page Key bindings. Changes show up here by themselves. For buttons you can edit in this app, choose “Download as a profile” there.";
+        const open = document.getElementById("open");
+        open.textContent = de ? "In Palm ändern" : "Change it in Palm";
+        const ws = new WebSocket("ws://127.0.0.1:" + port);
+        ws.onopen = () => ws.send(JSON.stringify({ event, uuid }));
+        open.onclick = () => ws.send(JSON.stringify({ event: "sendToPlugin", action: JSON.parse(action).action, context: uuid, payload: { open: true } }));
+      }
+    </script>
+  </body>
+</html>
