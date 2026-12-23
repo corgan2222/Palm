@@ -9,7 +9,7 @@ const KEYS_DE: Record<string, string> = { Insert: "Einfg", Delete: "Entf", Home:
 /** The name printed on the key, which differs on a German keyboard. */
 export const keyLabel = (k: string) => (locale().startsWith("de") ? k.split("+").map((p) => KEYS_DE[p] ?? p).join("+") : k);
 
-/** The menus a loader brings: which key opens each, and a switch for the ones that have a file. */
+/** The menus a loader brings: which key opens each, and a switch for each. */
 export function Menus({ f }: { f: Foundation }) {
   const s = useStore();
   const [busy, setBusy] = useState(false);
@@ -21,17 +21,17 @@ export function Menus({ f }: { f: Foundation }) {
         <li key={m.name} className={m.enabled ? "" : "dim"}>
           <Keyboard size={15} aria-hidden />
           <span>
-            <b>{t(m.name)}</b> {m.file ? (m.enabled ? t("opens with") : t("is off; would open with")) : t("is on")} <kbd>{keyLabel(m.key)}</kbd>
+            <b>{t(m.name)}</b> {m.file ? (m.enabled ? t("opens with") : t("is off; would open with")) : m.enabled ? t("is on") : t("is off; would be on")} <kbd>{keyLabel(m.key)}</kbd>
             {!m.chosen && <small> {t("(default)")}</small>}
           </span>
-          {m.file && (
+          {(m.file || f.id === "vicehook") && (
             <Switch
               on={m.enabled}
               disabled={busy || running || !f.enabled}
               label={m.enabled ? t("Turn off {name}", { name: t(m.name) }) : t("Turn on {name}", { name: t(m.name) })}
               onChange={async (on) => {
                 setBusy(true);
-                await s.attempt(() => api.toggleFile(m.file!, on), on ? t("{name} is on", { name: t(m.name) }) : t("{name} is off", { name: t(m.name) }));
+                await s.attempt(async () => void (await (m.file ? api.toggleFile(m.file, on) : api.hookKeys(on, m.name))), on ? t("{name} is on", { name: t(m.name) }) : t("{name} is off", { name: t(m.name) }));
                 await s.reload();
                 setBusy(false);
               }}

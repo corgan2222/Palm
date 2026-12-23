@@ -23,7 +23,7 @@ pub fn is_plain(key: &str) -> bool {
     key.chars().count() == 1
 }
 
-fn from_code(vk: u32) -> Option<String> {
+pub(crate) fn from_code(vk: u32) -> Option<String> {
     Some(match vk {
         0x30..=0x39 | 0x41..=0x5A => char::from_u32(vk)?.to_string(),
         0x60..=0x69 => format!("Num {}", vk - 0x60),
@@ -94,8 +94,17 @@ pub fn codes(vk: u32) -> Vec<u32> {
     all
 }
 
+/// A key that types something: its place, its key code, and what it types alone and with Shift.
+pub type Typed = (u32, u32, String, String);
+
+/// The key left of 1, by the name it has on the user's keyboard.
+pub fn left_of_one() -> Option<String> {
+    layout::list().first().and_then(|(_, keys)| keys.iter().find(|k| k.0 == 0x29)).and_then(|k| pressed(k.1))
+}
+
 #[cfg(windows)]
 mod layout {
+    use windows_sys::Win32::Globalization::LCIDToLocaleName;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, GetKeyboardLayoutList, HKL, MAPVK_VK_TO_VSC, MAPVK_VSC_TO_VK, MapVirtualKeyExW, ToUnicodeEx};
 
     /// The user's keyboard layouts, the one in use first.
@@ -107,15 +116,44 @@ mod layout {
     }
 
     pub fn typed(vk: u32, shift: bool) -> Option<char> {
+        all().into_iter().find_map(|l| typed_on(l, vk, shift))
+    }
+
+    fn typed_on(l: HKL, vk: u32, shift: bool) -> Option<char> {
         let mut held = [0u8; 256];
         held[0x10] = if shift { 0x80 } else { 0 };
-        all().into_iter().find_map(|l| {
-            let mut out = [0u16; 8];
-            // SAFETY: the buffers are as long as said. Flag 4: the keyboard's state stays as it is. A dead key gives -1 and its sign.
-            let n = unsafe { ToUnicodeEx(vk, MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC, l), held.as_ptr(), out.as_mut_ptr(), 8, 4, l) };
-            let c = (n != 0).then(|| char::decode_utf16(out).next()?.ok())??;
-            (!c.is_control() && !c.is_whitespace()).then_some(c)
-        })
+        let mut out = [0u16; 8];
+        // SAFETY: the buffers are as long as said. Flag 4: the keyboard's state stays as it is. A dead key gives -1 and its sign.
+        let n = unsafe { ToUnicodeEx(vk, MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC, l), held.as_ptr(), out.as_mut_ptr(), 8, 4, l) };
+        let c = (n != 0).then(|| char::decode_utf16(out).next()?.ok())??;
+        (!c.is_control() && !c.is_whitespace()).then_some(c)
+    }
+
+    pub fn list() -> Vec<(String, Vec<super::Typed>)> {
+        let mut seen: Vec<HKL> = vec![];
+        for l in all() {
+            if !l.is_null() && !seen.contains(&l) {
+                seen.push(l);
+            }
+        }
+        // The rows from left to right, then the key beside the left Shift and the ones only Brazilian and Japanese keyboards have.
+        let places = || [0x29].into_iter().chain(0x02..=0x0D).chain(0x10..=0x1B).chain(0x1E..=0x28).chain([0x2B]).chain(0x2C..=0x35).chain([0x56, 0x73, 0x7D]);
+        seen.into_iter()
+            .map(|l| {
+                let mut tag = [0u16; 85];
+                // SAFETY: the buffer is as long as said. The low word of a layout is its language.
+                let n = unsafe { LCIDToLocaleName(l as usize as u32 & 0xFFFF, tag.as_mut_ptr(), 85, 0) };
+                let keys = places()
+                    .filter_map(|scan| {
+                        // SAFETY: a plain call.
+                        let vk = unsafe { MapVirtualKeyExW(scan, MAPVK_VSC_TO_VK, l) };
+                        let base = typed_on(l, vk, false).filter(|_| vk != 0)?;
+                        Some((scan, vk, base.to_string(), typed_on(l, vk, true).map(String::from).unwrap_or_default()))
+                    })
+                    .collect();
+                (String::from_utf16_lossy(&tag[..(n.max(1) - 1) as usize]), keys)
+            })
+            .collect()
     }
 
     pub fn twins(vk: u32) -> Vec<u32> {
@@ -134,6 +172,9 @@ mod layout {
         None
     }
     pub fn twins(_: u32) -> Vec<u32> {
+        vec![]
+    }
+    pub fn list() -> Vec<(String, Vec<super::Typed>)> {
         vec![]
     }
 }

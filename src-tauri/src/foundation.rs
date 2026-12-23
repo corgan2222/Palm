@@ -62,7 +62,7 @@ fn key_name(vk: u64) -> String {
         0x91 => "Scroll Lock".into(),
         0x13 => "Pause".into(),
         0x30..=0x39 | 0x41..=0x5A => char::from(vk as u8).to_string(),
-        _ => format!("key {vk}"),
+        _ => u32::try_from(vk).ok().and_then(crate::keys::pressed).unwrap_or_else(|| format!("key {vk}")),
     }
 }
 
@@ -111,8 +111,98 @@ fn vise_menus(r: &Runner) -> Vec<Menu> {
     vec![Menu { name: "VISE Menu", file: Some(file), enabled, key: vk.map(key_name).unwrap_or_else(|| "Insert".into()), chosen: vk.is_some() }]
 }
 
-/// ViceMenu on F4, and ViceHook's own plugin reload on Insert unless `ViceHook.ini` moves it.
-fn vicehook_menus(r: &Runner) -> Vec<Menu> {
+/// The keys ViceHook takes for itself, with their lines in `ViceHook.ini`.
+const OWN: [(&str, &str); 2] = [("Plugin reload", "reload_key"), ("Console", "console_key")];
+/// The key a line had before Palm switched it off, kept in the file as a comment.
+const KEPT: &str = "; before Palm switched it off: ";
+
+fn kept(text: &str, name: &str) -> Option<String> {
+    text.lines().filter_map(|l| l.trim().strip_prefix(KEPT)?.split_once('=')).find(|(n, _)| *n == name).map(|(_, v)| v.to_string())
+}
+
+fn is_none(key: &str) -> bool {
+    key.eq_ignore_ascii_case("none") || key == "0"
+}
+
+/// `ViceHook.ini` with one key set, or left to ViceHook when `value` is `None`. Every other line stays.
+fn with_own(text: &str, name: &str, value: Option<&str>) -> String {
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let (mut out, mut here, mut done): (Vec<String>, bool, bool) = (vec![], false, value.is_none());
+    for line in text.lines() {
+        let l = line.trim();
+        let ours = |l: &str| l.split_once('=').is_some_and(|(n, _)| n.trim().eq_ignore_ascii_case(name));
+        if l.strip_prefix(KEPT).is_some_and(ours) || here && ours(l) {
+            continue;
+        }
+        out.push(line.to_string());
+        if let Some(s) = l.trim_start_matches('\u{feff}').strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            here = s.trim().eq_ignore_ascii_case("keys");
+            if let Some(v) = value.filter(|_| here && !done) {
+                out.push(format!("{name}={v}").replace('\n', nl));
+                done = true;
+            }
+        }
+    }
+    if let Some(v) = value.filter(|_| !done) {
+        out.extend(["[keys]".to_string(), format!("{name}={v}").replace('\n', nl)]);
+    }
+    out.join(nl) + nl
+}
+
+/// Switch one of ViceHook's own keys, by its line in the file, off and on again, back to the key it had.
+fn switched(text: &str, on: bool, name: &str) -> String {
+    let now = ini_value(text, "keys", name).filter(|v| !is_none(v));
+    match (on, now) {
+        (true, Some(_)) => text.to_string(),
+        (true, None) => with_own(text, name, kept(text, name).as_deref()),
+        (false, Some(v)) => with_own(text, name, Some(&format!("none\n{KEPT}{name}={v}"))),
+        (false, None) => {
+            let had = kept(text, name).map(|v| format!("\n{KEPT}{name}={v}")).unwrap_or_default();
+            with_own(text, name, Some(&format!("none{had}")))
+        }
+    }
+}
+
+/// What to do with ViceHook's own keys.
+pub enum OwnKeys<'a> {
+    /// One of them, by its menu name, off or on.
+    Switch(&'a str, bool),
+    /// One of them, by its menu name, on another key code.
+    One(&'a str, u32),
+}
+
+/// Write it to the `ViceHook.ini` beside each `ViceHook.dll` the runner loads. ViceHook reads it when the game starts.
+pub fn set_own(r: &Runner, what: &OwnKeys) -> anyhow::Result<()> {
+    use anyhow::{Context, ensure};
+    let (OwnKeys::Switch(menu, _) | OwnKeys::One(menu, _)) = what;
+    let (_, name) = OWN.iter().find(|(m, _)| m == menu).context("ViceHook has no such key")?;
+    for d in r.native_dirs.iter().filter(|d| d.join("ViceHook.dll").is_file()) {
+        let file = d.join("ViceHook.ini");
+        let text = if file.exists() { std::fs::read_to_string(&file).with_context(|| format!("Reading {}", file.display()))? } else { "; ViceHook.ini, beside ViceHook.dll\n".into() };
+        let now = match what {
+            OwnKeys::Switch(_, on) => switched(&text, *on, name),
+            OwnKeys::One(_, vk) => {
+                ensure!(*vk <= 0xFF && crate::keys::pressed(*vk).is_some(), "ViceHook takes one key here, without Ctrl, Shift or Alt.");
+                with_own(&text, name, Some(&crate::keys::from_code(*vk).unwrap_or_else(|| format!("0x{vk:02X}"))))
+            }
+        };
+        if now != text {
+            crate::fsx::write_atomic(&file, now.as_bytes())?;
+        }
+    }
+    Ok(())
+}
+
+/// The console's key when nobody chose one: the key left of 1. Before 0.31 it was key code 0xC0, which other
+/// keyboards have elsewhere.
+fn console_key(version: Option<&str>) -> String {
+    let mut parts = version.unwrap_or_default().trim_start_matches('v').split('.').map(|p| p.parse::<u32>().ok());
+    let old = matches!((parts.next().flatten(), parts.next().flatten()), (Some(0), Some(minor)) if minor < 31);
+    if old { crate::keys::pressed(0xC0) } else { crate::keys::left_of_one() }.unwrap_or_else(|| "`".into())
+}
+
+/// ViceMenu on F4, and ViceHook's own keys: plugin reload on Insert and the console, unless `ViceHook.ini` moves them.
+fn vicehook_menus(r: &Runner, version: Option<&str>) -> Vec<Menu> {
     let mut out = vec![];
     for d in &r.native_dirs {
         if let Some(file) = forms(d, "ViceMenu.asi").into_iter().next() {
@@ -123,8 +213,13 @@ fn vicehook_menus(r: &Runner) -> Vec<Menu> {
         }
         if d.join("ViceHook.dll").is_file() {
             let ini = std::fs::read_to_string(d.join("ViceHook.ini")).unwrap_or_default();
-            let moved = ini.lines().find_map(|l| l.trim().strip_prefix("reload_key").and_then(|x| x.trim_start().strip_prefix('='))).map(key_text);
-            out.push(Menu { name: "Plugin reload", file: None, enabled: true, chosen: moved.is_some(), key: moved.unwrap_or_else(|| "Insert".into()) });
+            for (menu, name) in OWN {
+                let set = ini_value(&ini, "keys", name);
+                let off = set.as_deref().is_some_and(is_none);
+                let key = set.filter(|_| !off).or_else(|| kept(&ini, name).filter(|_| off)).map(|v| key_text(&v));
+                let usual = || if menu == "Console" { console_key(version) } else { "Insert".into() };
+                out.push(Menu { name: menu, file: None, enabled: r.vicehook_native && !off, chosen: key.is_some(), key: key.unwrap_or_else(usual) });
+            }
         }
     }
     out
@@ -132,7 +227,7 @@ fn vicehook_menus(r: &Runner) -> Vec<Menu> {
 
 /// The menus that are on right now, for telling a new menu what it shares the game with.
 pub fn active_menus(r: &Runner) -> Vec<Menu> {
-    vise_menus(r).into_iter().chain(vicehook_menus(r)).filter(|m| m.enabled && m.file.is_some()).collect()
+    vise_menus(r).into_iter().chain(vicehook_menus(r, None)).filter(|m| m.enabled && m.file.is_some()).collect()
 }
 
 /// What Palm knows about a foundation when no source lists it right now.
@@ -217,7 +312,7 @@ pub fn list(r: &Runner, records: &[Record]) -> Vec<Foundation> {
         files: hook_files,
         needed_by: needing("vicehook"),
         via_vise: r.vise.as_ref().is_some_and(|v| v.has_vicehook),
-        menus: vicehook_menus(r),
+        menus: vicehook_menus(r, hook_rec.and_then(|x| x.version.as_deref())),
     };
     vec![vise, hook]
 }
@@ -233,6 +328,14 @@ mod tests {
 
     use super::*;
     use crate::runner::tests::fixture;
+
+    #[test]
+    fn vicehooks_ini_keeps_its_other_lines() {
+        let text = "; mine\r\n[updates]\r\ncheck=1\r\n\r\n[pipe]\r\non = 1\r\n";
+        let off = switched(&switched(text, false, "reload_key"), false, "console_key");
+        assert!(off.starts_with(text) && off.contains("[keys]\r\n") && off.contains("reload_key=none") && off.contains("console_key=none"), "{off}");
+        assert_eq!(switched(&switched(&off, true, "console_key"), true, "reload_key"), text.to_string() + "[keys]\r\n");
+    }
 
     #[test]
     fn vise_and_vicehook_own_their_files_and_name_who_needs_them() {
@@ -267,7 +370,23 @@ mod tests {
         let all = list(&r, &[]);
         let keys = |f: &Foundation| f.menus.iter().map(|m| format!("{} {} {} {}", m.name, m.key, m.enabled, m.chosen)).collect::<Vec<_>>();
         assert_eq!(keys(&all[0]), ["VISE Menu F4 true true"]);
-        assert_eq!(keys(&all[1]), ["ViceMenu F4 true false", "Plugin reload Scroll Lock true true"]);
+        assert_eq!(keys(&all[1])[..2], ["ViceMenu F4 true false", "Plugin reload Scroll Lock true true"]);
+        assert!(keys(&all[1])[2].starts_with("Console ") && keys(&all[1])[2].ends_with(" true false"));
+        // Switched off and on again, each key is the one it was; ViceMenu's F4 is another switch.
+        let own = |what| {
+            set_own(&r, &what).unwrap();
+            keys(&list(&r, &[])[1]).into_iter().map(|k| k.replace(&console_key(None), "^")).collect::<Vec<_>>()
+        };
+        let off = ["ViceMenu F4 true false", "Plugin reload Scroll Lock false true", "Console ^ true false"];
+        assert_eq!(own(OwnKeys::Switch("Plugin reload", false)), off);
+        assert_eq!(own(OwnKeys::Switch("Plugin reload", false)), off);
+        assert_eq!(own(OwnKeys::Switch("Console", false)), ["ViceMenu F4 true false", "Plugin reload Scroll Lock false true", "Console ^ false false"]);
+        assert_eq!(own(OwnKeys::Switch("Console", true)), off);
+        own(OwnKeys::Switch("Plugin reload", true));
+        assert_eq!(fs::read_to_string(dir.join("mods/ViceHook.ini")).unwrap(), "[keys]\nreload_key=145\n");
+        assert!(set_own(&r, &OwnKeys::Switch("Nothing", true)).is_err());
+        assert_eq!(own(OwnKeys::One("Console", 0x77))[2], "Console F8 true true");
+        assert!(set_own(&r, &OwnKeys::One("Console", 0x177)).is_err());
         assert_eq!(active_menus(&r).iter().map(|m| m.name).collect::<Vec<_>>(), ["VISE Menu", "ViceMenu"]);
         // The key the user set on ViceMenu's Keys page; `open` in another section is not it.
         fs::write(dir.join("mods/ViceMenu.ini"), "[menu]\nopen=F9\n; open=F1\n[keys]\nup=NUMPAD8\nopen=HOME\n[hotkeys]\nPRIOR=God mode\n").unwrap();

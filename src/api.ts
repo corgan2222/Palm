@@ -379,6 +379,9 @@ export const api = {
   keybindings: () => invoke<ModKeys[]>("keybindings"),
   /** The list of keys in the game: switch it, or choose its key by key code. Null: this runner cannot show it. */
   keysInGame: (set?: boolean, key?: number) => invoke<{ on: boolean; key: string } | null>("keys_in_game", { set: set ?? null, key: key ?? null }),
+  /** ViceHook's own keys, console or plugin reload: off, or on again. */
+  hookKeys: (on: boolean, name: string) => invoke<void>("vicehook_keys", { on, name, key: null }),
+  hookKey: (name: string, key: number) => invoke<void>("vicehook_keys", { on: null, name, key }),
   restart: () => invoke<void>("restart_app"),
   backups: () => invoke<Backup[]>("backups"),
   restore: (id: string) => invoke<void>("restore_backup", { id }),
