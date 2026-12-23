@@ -4142,3 +4142,221 @@ dialog footer {
   display: block;
   color: var(--soft);
 }
+/* The keyboard on the Key bindings page. Its keys sit by percent, so it takes any width. */
+.k-move {
+  --c: #74a9ff;
+}
+.k-act {
+  --c: var(--green);
+}
+.k-fight {
+  --c: var(--orange);
+}
+.k-drive {
+  --c: var(--yellow);
+}
+.k-view {
+  --c: #d9f27a;
+}
+.k-menus {
+  --c: #c9c2d8;
+}
+.k-mod {
+  --c: var(--pink);
+}
+.k-loader {
+  --c: var(--purple);
+}
+.k-runner {
+  --c: var(--cyan);
+}
+.k-twice {
+  --c: var(--red);
+}
+.key-legend {
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  color: var(--soft);
+  font-size: 13px;
+}
+.key-legend > span::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 3px;
+  background: var(--c);
+}
+.key-legend > :last-child {
+  margin-left: auto;
+}
+.keys-board {
+  position: relative;
+  padding: 32px 36px 16px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--panel);
+}
+@media (max-width: 1160px) {
+  .keys-board {
+    padding: 24px 18px 12px;
+  }
+}
+.keys-board .cut {
+  overflow-x: auto;
+}
+.keys-board.folded {
+  padding-bottom: 0;
+}
+.keys-board.folded .cut {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 62%, transparent 98%);
+  mask-image: linear-gradient(#000 62%, transparent 98%);
+}
+/* Folded, a click anywhere on the board opens it. */
+.unfold {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  padding: 18px 0 6px;
+  border: 0;
+  background: none;
+  color: var(--soft);
+  font: 600 14px/1.4 Barlow;
+  cursor: pointer;
+}
+.unfold span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.unfold:hover {
+  color: var(--text);
+}
+.folded .unfold {
+  position: absolute;
+  inset: 0;
+  align-items: flex-end;
+  padding: 0 0 16px;
+  border-radius: inherit;
+  color: var(--text);
+}
+.keys-board .caps {
+  position: relative;
+  container-type: inline-size;
+}
+.cap {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1px;
+  padding: 5px 6px;
+  overflow: hidden;
+  border: 4px solid transparent;
+  border-radius: 13px;
+  background: linear-gradient(var(--raised), var(--raised)) padding-box;
+  color: var(--soft);
+  text-align: left;
+}
+.cap > b {
+  font: 600 clamp(11px, 1.15cqw, 16px) / 1.1 "Barlow Condensed";
+  white-space: nowrap;
+}
+.cap > b i {
+  font-style: normal;
+  opacity: 0.7;
+}
+.cap > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--text);
+  font: 600 clamp(10px, 1.02cqw, 14px) / 1.1 "Barlow Condensed";
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+.cap > em {
+  position: absolute;
+  top: 3px;
+  right: 5px;
+  color: var(--soft);
+  font: 600 10px/1.2 Barlow;
+}
+button.cap {
+  background: linear-gradient(color-mix(in srgb, var(--c) 16%, var(--solid)), color-mix(in srgb, var(--c) 16%, var(--solid))) padding-box;
+  box-shadow: inset 0 -3px 0 var(--c);
+  cursor: pointer;
+}
+button.cap > b {
+  color: var(--c);
+}
+button.cap:hover,
+button.cap[aria-pressed="true"] {
+  background: linear-gradient(color-mix(in srgb, var(--c) 34%, var(--solid)), color-mix(in srgb, var(--c) 34%, var(--solid))) padding-box;
+}
+.mouse ul,
+.picked {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--soft);
+  font-size: 13.5px;
+}
+.mouse {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.mouse svg {
+  flex: none;
+  width: 52px;
+}
+.mouse svg * {
+  fill: color-mix(in srgb, var(--c, transparent) 38%, transparent);
+  stroke: var(--c, var(--soft));
+  stroke-width: 1.5;
+}
+.mouse .wheel {
+  fill: color-mix(in srgb, var(--c, transparent) 38%, var(--solid));
+}
+.mouse b {
+  color: var(--c);
+  font-weight: 600;
+}
+.picked {
+  display: grid;
+}
+.picked li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.picked b {
+  color: var(--text);
+}
+/* The parts of the Key bindings page, each in a frame of its own. */
+.part {
+  display: grid;
+  gap: 16px;
+  margin: 0 0 20px;
+  padding: 22px 24px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: rgb(255 255 255 / 0.018);
+}
+.part > :not(dialog) {
+  margin: 0;
+}
+.part > button {
+  justify-self: start;
+}
+.part.keys-game {
+  display: flex;
+  margin-top: 16px;
+}

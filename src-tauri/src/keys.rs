@@ -97,6 +97,11 @@ pub fn codes(vk: u32) -> Vec<u32> {
 /// A key that types something: its place, its key code, and what it types alone and with Shift.
 pub type Typed = (u32, u32, String, String);
 
+/// The user's keyboard layouts by language, the one in use first, each with the keys that type something.
+pub fn layouts() -> Vec<(String, Vec<Typed>)> {
+    layout::list()
+}
+
 /// The key left of 1, by the name it has on the user's keyboard.
 pub fn left_of_one() -> Option<String> {
     layout::list().first().and_then(|(_, keys)| keys.iter().find(|k| k.0 == 0x29)).and_then(|k| pressed(k.1))
