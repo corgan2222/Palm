@@ -2496,9 +2496,6 @@ nav.rail > .rail-play:not(:disabled):hover {
   filter: brightness(1.1);
   color: var(--ink);
 }
-.rail-dot {
-  margin: 10px 0 0;
-}
 
 /* Discover: one strip of category pills over the list. */
 .disc-main {
@@ -3536,8 +3533,34 @@ nav.rail.wide > button > i {
 nav.rail.wide > .rail-logo {
   padding-left: 5px;
 }
-nav.rail.wide > .rail-dot {
-  align-self: center;
+nav.rail > .status {
+  position: relative;
+  gap: 8px;
+  padding: 10px 0 0;
+}
+nav.rail > .status .dot {
+  margin: 0;
+}
+/* The closed rail has room for the dot alone; the list of runners opens from it. */
+nav.rail:not(.wide) > .status {
+  justify-content: center;
+  width: 44px;
+  height: 30px;
+}
+nav.rail:not(.wide) > .status > :not(.dot) {
+  position: absolute;
+  inset: 0;
+  width: 44px;
+  overflow: hidden;
+  opacity: 0;
+}
+nav.rail.wide > .status {
+  padding: 10px 6px 0 12px;
+}
+nav.rail.wide > .status > span:not(.dot) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* A small tile has no room for both dates on one line: they wrap instead of being cut. */
 .grid:not(.big) .card .dates {

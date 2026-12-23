@@ -2876,6 +2876,9 @@ fn restart_app(app: AppHandle) -> Res<()> {
     let s = app.state::<App>();
     let _held = s.claim(false).map_err(text)?;
     say(&s.data, "Restarting on request");
+    if let Some(w) = app.get_webview_window("main") {
+        keep_size(&w, &s.data.join("window.json"));
+    }
     app.restart()
 }
 
@@ -3033,8 +3036,62 @@ fn setup(app: &AppHandle) -> Result<()> {
             let _ = out.emit("downloads", items);
         })
     };
+    if let Some(w) = app.get_webview_window("main") {
+        size_again(&w, &data.join("window.json"));
+    }
     app.manage(App::open(data, false, &notify)?);
     Ok(())
+}
+
+/// The window's size when Palm was last closed, in the units of the screen's scaling.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+struct WindowSize {
+    width: f64,
+    height: f64,
+    maximized: bool,
+}
+
+/// What of a remembered size fits: no smaller than the window may be, no larger than the screen it opens on.
+fn fitting(want: WindowSize, screen: (f64, f64)) -> Option<(f64, f64)> {
+    let ok = |v: f64, least: f64, most: f64| v.min(most).max(least);
+    (want.width >= 1.0 && want.height >= 1.0).then(|| (ok(want.width, 980.0, screen.0), ok(want.height, 640.0, screen.1)))
+}
+
+/// Open the window as large as it was, and remember its size when it closes. Not worth an error: without it Palm opens as always.
+fn size_again(w: &tauri::WebviewWindow, file: &Path) {
+    let had: WindowSize = fsx::read_json(file).unwrap_or_default();
+    if let Ok(Some(m)) = w.current_monitor() {
+        let area = m.work_area().size.to_logical::<f64>(m.scale_factor());
+        if let Some((width, height)) = fitting(had, (area.width, area.height)) {
+            let _ = w.set_size(tauri::LogicalSize::new(width, height));
+            let _ = w.center();
+        }
+    }
+    if had.maximized {
+        let _ = w.maximize();
+    }
+    let (win, file) = (w.clone(), file.to_path_buf());
+    w.on_window_event(move |e| {
+        if matches!(e, tauri::WindowEvent::CloseRequested { .. }) {
+            keep_size(&win, &file);
+        }
+    });
+}
+
+fn keep_size(w: &tauri::WebviewWindow, file: &Path) {
+    // Minimised it has no size of its own.
+    if w.is_minimized().unwrap_or(true) {
+        return;
+    }
+    let had: WindowSize = fsx::read_json(file).unwrap_or_default();
+    let maximized = w.is_maximized().unwrap_or(false);
+    let (Ok(size), Ok(scale)) = (w.inner_size(), w.scale_factor()) else { return };
+    let size = size.to_logical::<f64>(scale);
+    // The size to go back to from full screen stays the one before.
+    let now = if maximized { WindowSize { maximized, ..had } } else { WindowSize { width: size.width, height: size.height, maximized } };
+    if now != had {
+        let _ = fsx::write_json(file, &now);
+    }
 }
 
 pub fn run() {
@@ -3101,6 +3158,14 @@ mod tests {
         assert_eq!(s.prepare_now(From::File(path)).err().unwrap().to_string(), SWAPPED);
         // The user was told, so the next try looks at the new file afresh.
         assert!(lock(&s.blocked).is_empty());
+    }
+
+    #[test]
+    fn a_remembered_window_size_fits_the_screen() {
+        let had = |width, height| WindowSize { width, height, maximized: false };
+        assert_eq!(fitting(had(1600.0, 900.0), (1920.0, 1040.0)), Some((1600.0, 900.0)));
+        assert_eq!(fitting(had(3000.0, 200.0), (1920.0, 1040.0)), Some((1920.0, 640.0)));
+        assert_eq!(fitting(WindowSize::default(), (1920.0, 1040.0)), None);
     }
 
     #[test]

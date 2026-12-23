@@ -447,6 +447,29 @@ export function App() {
     installed: Object.keys(live?.updates ?? {}).length + Object.keys(live?.kept ?? {}).length,
   };
 
+  // The runner Palm manages, and the way to another one.
+  const status = (
+    <div className="status" title={boot.runner ? `${tr(boot.runner.name)} ${boot.runner.version ?? ""}` : t("Vodka not set up")}>
+      <span className={`dot ${boot.runner ? (boot.runner.running ? "warn" : "ok") : "bad"}`} />
+      {boot.targets.length > 1 ? (
+        <select
+          value={boot.settings.runnerExe ?? ""}
+          aria-label={t("Runner whose mods Palm shows")}
+          title={t("Palm shows and installs mods for this runner")}
+          onChange={(e) => void store.useRunner(e.target.value)}
+        >
+          {boot.targets.map((x) => (
+            <option key={x.exe} value={x.exe} disabled={!!x.error}>
+              {x.current && boot.runner?.running ? t("{name} is running", { name: tr(x.name) }) : `${tr(x.name)}${x.current && boot.runner?.version ? ` ${boot.runner.version}` : ""}`}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <span>{!boot.runner ? t("Vodka not set up") : boot.runner.running ? t("{name} is running", { name: tr(boot.runner.name) }) : `${tr(boot.runner.name)} ${boot.runner.version ?? t("ready")}`}</span>
+      )}
+    </div>
+  );
+
   return (
     <>
     <Splash stage={stage} />
@@ -527,7 +550,8 @@ export function App() {
                 <Gear size={21} />
                 {wide && <span>{t("Settings")}</span>}
               </button>
-              <span className={`rail-dot dot ${boot.runner ? (boot.runner.running ? "warn" : "ok") : "bad"}`} title={boot.runner ? `${tr(boot.runner.name)} ${boot.runner.version ?? ""}` : t("Vodka not set up")} />
+              {status}
+              {wide && <small className="ver">Palm {versionText(boot)}</small>}
             </nav>
           ) : (
           <nav aria-label={t("Main")}>
@@ -603,27 +627,7 @@ export function App() {
               <ScrollText size={17} />
               <span>{t("Release notes")}</span>
             </button>
-            <div className="status">
-              <span className={`dot ${boot.runner ? (boot.runner.running ? "warn" : "ok") : "bad"}`} />
-              {boot.targets.length > 1 ? (
-                <select
-                  value={boot.settings.runnerExe ?? ""}
-                  aria-label={t("Runner whose mods Palm shows")}
-                  title={t("Palm shows and installs mods for this runner")}
-                  onChange={(e) => void store.useRunner(e.target.value)}
-                >
-                  {boot.targets.map((x) => (
-                    <option key={x.exe} value={x.exe} disabled={!!x.error}>
-                      {x.current && boot.runner?.running ? t("{name} is running", { name: tr(x.name) }) : `${tr(x.name)}${x.current && boot.runner?.version ? ` ${boot.runner.version}` : ""}`}
-                    </option>
-                  ))}
-                </select>
-              ) : boot.runner ? (
-                boot.runner.running ? t("{name} is running", { name: tr(boot.runner.name) }) : `${tr(boot.runner.name)} ${boot.runner.version ?? t("ready")}`
-              ) : (
-                t("Vodka not set up")
-              )}
-            </div>
+            {status}
             <small className="ver">Palm {versionText(boot)}</small>
           </nav>
           )}
