@@ -93,6 +93,7 @@ fn convert(e: Entry) -> Option<ModInfo> {
         works: e.works,
         said: vec![],
         spare: None,
+            beside: false,
         archived: gh.archived,
     })
 }

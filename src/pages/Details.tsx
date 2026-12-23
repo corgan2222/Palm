@@ -11,6 +11,7 @@ const RAW: Record<string, (r: string) => string> = {
   github: (r) => `https://raw.githubusercontent.com/${r}/HEAD/`,
   codeberg: (r) => `https://codeberg.org/${r}/raw/HEAD/`,
   codefloe: (r) => `https://codefloe.com/${r}/raw/HEAD/`,
+  gtahub: (r) => `https://git.gtahub.st/${r}/raw/HEAD/`,
   gitlab: (r) => `https://gitlab.com/${r}/-/raw/HEAD/`,
 };
 const absolute = (url: string | undefined, base: string) => {
@@ -54,9 +55,11 @@ export function Details({ uid, near, onBack }: { uid: string; near: string[] | n
   const words = listed?.runners ?? here?.runners;
   const repo = mod?.repo;
   /** Its page lists versions, but only a person may download there. */
-  const byHand = !repo && (mod?.source === "gta6mods" || mod?.source === "gta6modsfr");
+  const byHand = !repo && ["gta6mods", "gta6modsfr", "libertycity", "vicemods"].includes(mod?.source ?? "");
+  /** aVIary names the files itself when a repository holds several mods. */
+  const listsFiles = !repo && mod?.source === "aviary";
   /** Its description is read from its page, like a README. */
-  const told = !!repo || mod?.source === "gta6modsfr";
+  const told = !!repo || listsFiles || (byHand && mod?.source !== "gta6mods");
   const [rels, setRels] = useState<Release[] | null>(null);
   const [relError, setRelError] = useState("");
   const [tag, setTag] = useState("");
@@ -65,7 +68,7 @@ export function Details({ uid, near, onBack }: { uid: string; near: string[] | n
   const [view, setView] = useState("about");
 
   useEffect(() => {
-    if (!repo && !byHand) return setRels([]);
+    if (!repo && !byHand && !listsFiles) return setRels([]);
     api
       .releases(uid)
       .then((r) => {
@@ -78,7 +81,7 @@ export function Details({ uid, near, onBack }: { uid: string; near: string[] | n
       .readme(uid)
       .then(setAbout)
       .catch((e) => setAbout(t("Could not load the description: {why}", { why: tr(String(e)) })));
-  }, [uid, repo, byHand, told]);
+  }, [uid, repo, byHand, listsFiles, told]);
   useEffect(() => void api.precheck(uid).then(setReport, () => {}), [uid, s.tick]);
   const at = near?.indexOf(uid) ?? -1;
   const prev = at > 0 ? near![at - 1] : null;
@@ -144,7 +147,7 @@ export function Details({ uid, near, onBack }: { uid: string; near: string[] | n
             <Fav mod={mod} />
             <Lists mod={mod} />
           </div>
-          {report && (
+          {report && !mod.beside && (
             <p className={`health ${report.verdict} ${verdictLook(report)}`}>
               <span className={`dot ${verdictLook(report)}`} />
               {verdictText(report)}

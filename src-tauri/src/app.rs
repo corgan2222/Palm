@@ -32,7 +32,7 @@ use crate::{
     sets::{self, Sets},
     signin,
     transfer,
-    sources::{self, ModInfo, SourceInfo, facts::{self, Facts, IMAGE_HOSTS}, forge, gta6mods, gta6modsfr},
+    sources::{self, ModInfo, SourceInfo, facts::{self, Facts, IMAGE_HOSTS}, aviary, boards, forge, gta6mods, gta6modsfr},
     txn::BackupSet,
 };
 
@@ -782,7 +782,8 @@ pub(crate) async fn catalogue_now(s: &App, fresh: bool) -> Catalogue {
         }
     }
     // Compared with what is really shown, so a mod is never hidden by a listing that is not.
-    gta6modsfr::drop_known(&mut mods);
+    let mine = s.library.load().unwrap_or_default().into_iter().map(|r| r.info.uid).collect();
+    gta6modsfr::drop_known(&mut mods, &mine);
     for m in mods.iter_mut().filter(|m| m.image.is_none()) {
         m.image = m.spare.take();
     }
@@ -822,6 +823,9 @@ async fn releases(s: Tauri<'_, App>, uid: String, fresh: bool) -> Res<Vec<forge:
 
 pub(crate) async fn releases_now(s: &App, uid: &str, fresh: bool) -> Result<Vec<forge::Release>> {
     let m = s.find(uid)?;
+    if m.repo.is_empty() && m.source == aviary::ID {
+        return aviary::versions(&s.net, &m, fresh).await;
+    }
     if m.repo.is_empty() && let Ok((_, all)) = at_home(s, &m).await {
         return Ok(all);
     }
@@ -830,6 +834,10 @@ pub(crate) async fn releases_now(s: &App, uid: &str, fresh: bool) -> Result<Vec<
     }
     if m.source == gta6modsfr::ID {
         return gta6modsfr::versions(&s.net, &m, fresh).await;
+    }
+    if m.repo.is_empty() && sources::by_hand(&m.source) {
+        // These sites name a version in the listing at most.
+        return Ok(m.version.map(|tag| forge::Release { tag, at: m.updated, ..Default::default() }).into_iter().collect());
     }
     builds(s, &m, fresh).await
 }
@@ -863,8 +871,8 @@ async fn readme(s: Tauri<'_, App>, uid: String) -> Res<String> {
 
 pub(crate) async fn readme_now(s: &App, uid: &str) -> Result<String> {
     let m = s.find(uid)?;
-    if m.source == gta6modsfr::ID {
-        return gta6modsfr::page(&s.net, &m, false).await.map(|p| p.about);
+    if let Some(page) = sources::page(&s.net, &m, false).await {
+        return page.map(|p| p.about);
     }
     forge::readme(&s.net, &m).await
 }
@@ -930,9 +938,9 @@ pub(crate) async fn download_now(s: &App, uid: String, mut tag: Option<String>, 
     if policy::unlisted(&m) {
         return Err(policy::refused(&m).unwrap_or("Palm does not support this mod.").into());
     }
-    if m.source == gta6modsfr::ID && m.repo.is_empty() {
-        // The list has neither the version nor the description; both are needed from here on.
-        let page = gta6modsfr::page(&s.net, &m, false).await.map_err(text)?;
+    if let Some(page) = sources::page(&s.net, &m, false).await {
+        // The list may have neither the version nor the description; both are needed from here on.
+        let page = page.map_err(text)?;
         if let Some(why) = policy::refused(&ModInfo { summary: page.about, ..m.clone() }) {
             return Err(why.into());
         }
@@ -941,7 +949,9 @@ pub(crate) async fn download_now(s: &App, uid: String, mut tag: Option<String>, 
         }
         m.version = page.version;
     }
-    let all = if m.repo.is_empty() {
+    let all = if m.repo.is_empty() && m.source == aviary::ID {
+        aviary::versions(&s.net, &m, false).await.map_err(text)?
+    } else if m.repo.is_empty() {
         match at_home(s, &m).await {
             Ok((home, all)) => {
                 s.say(&format!("Download {uid} ({}): from its own repository {}", m.source, home.repo));
@@ -993,7 +1003,7 @@ pub(crate) async fn download_now(s: &App, uid: String, mut tag: Option<String>, 
 async fn site_open(app: AppHandle, uid: String) -> Res<()> {
     let s = app.state::<App>();
     let m = s.find(&uid).map_err(text)?;
-    if policy::unlisted(&m) || ![gta6mods::ID, gta6modsfr::ID].contains(&m.source.as_str()) {
+    if policy::unlisted(&m) || !sources::by_hand(&m.source) {
         return Err("Palm does not support this mod.".into());
     }
     handoff::open(&app, &m, s.settings().download_dir).map_err(text)
@@ -1951,6 +1961,8 @@ pub(crate) fn keybindings_now(s: &App) -> Result<Vec<ModKeys>> {
         // A mod without a repository has its description on its page, not in a README.
         let readme = if m.source == gta6modsfr::ID {
             gta6modsfr::about_seen(&s.net, m).unwrap_or_default()
+        } else if [boards::LIBERTY, boards::VICE].contains(&m.source.as_str()) {
+            boards::seen(&s.net, m).map(|p| p.about).unwrap_or_default()
         } else {
             let url = forge::raw_base(m).filter(|_| !m.repo.is_empty()).map(|b| format!("{b}/README.md"));
             url.and_then(|u| s.net.peek(&u)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
@@ -3303,10 +3315,12 @@ mod tests {
         let used = |s: &Settings| all.iter().filter(|i| s.uses(i)).map(|i| i.id).collect::<Vec<_>>();
         // Settings saved by an earlier Palm do not know the new list.
         let mut s: Settings = serde_json::from_str(r#"{"sourcesOff":["github"]}"#).unwrap();
-        assert_eq!(used(&s), ["portwatch", "gta6mods"]);
+        assert_eq!(used(&s), ["portwatch", "gta6mods", "gtahub"]);
         assert!(s.lists.is_empty(), "lists are new and start empty");
         s.sources_on.push(gta6modsfr::ID.into());
-        assert_eq!(used(&s), ["portwatch", "gta6mods", gta6modsfr::ID]);
+        assert_eq!(used(&s), ["portwatch", "gta6mods", "gtahub", gta6modsfr::ID]);
+        s.sources_on.push(boards::LIBERTY.into());
+        assert_eq!(used(&s).last(), Some(&boards::LIBERTY));
     }
 
     #[test]

@@ -50,7 +50,7 @@ pub type Facts = HashMap<String, Fact>;
 pub const IMAGE_HOSTS: &[&str] = &[
     "raw.githubusercontent.com", "github.com", "user-images.githubusercontent.com",
     "camo.githubusercontent.com", "codeberg.org", "codefloe.com", "gitlab.com", "media.gta6-mods.io",
-    "img.gta6-mods.fr", "repository-images.githubusercontent.com",
+    "img.gta6-mods.fr", "files.libertycity.net", "vicemods.net", "git.gtahub.st", "repository-images.githubusercontent.com",
 ];
 
 static GTA_VI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:\b|_)(?:gta|grand theft auto)[\s_-]*(?:vi|6)(?:\b|[_-])").unwrap());
@@ -96,8 +96,8 @@ pub fn verified(m: &ModInfo, f: Option<&Fact>) -> bool {
     if m.source == super::gta6mods::ID {
         return true; // the source itself checks the page's GTA 6 label
     }
-    if m.source == super::gta6modsfr::ID {
-        return true; // the site takes GTA 6 mods only, each with a file
+    if [super::gta6modsfr::ID, super::boards::LIBERTY, super::boards::VICE, super::aviary::ID, super::gtahub::ID].contains(&m.source.as_str()) {
+        return true; // the site, or its section Palm reads, takes GTA 6 mods only, each with a file
     }
     let vi = names_gta_vi(&format!("{} {} {}", m.name, m.summary, m.repo))
         // Testers only report on builds of GTA VI, so a success there proves the game.
@@ -105,7 +105,8 @@ pub fn verified(m: &ModInfo, f: Option<&Fact>) -> bool {
         || f.is_some_and(|f| f.vi);
     // PortWatch says when a project has never released anything.
     let files = f.and_then(|f| f.files).unwrap_or(m.source != "portwatch" || m.version.is_some());
-    vi && files
+    // A tool is got from its page, so it needs no file Palm can install.
+    vi && (files || super::tool(m).is_some())
 }
 
 fn fresh(m: &ModInfo, f: Option<&Fact>) -> bool {

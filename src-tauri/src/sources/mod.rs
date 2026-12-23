@@ -1,16 +1,23 @@
 //! Mod sources. To add one: implement `Source`, then list it in `all()`.
 //! Only sites that permit automated reading belong here: check robots.txt and the terms.
 
+pub mod aviary;
+pub mod boards;
 pub mod facts;
 pub mod forge;
 mod github;
 pub mod gta6mods;
 pub mod gta6modsfr;
+pub mod gtahub;
 mod portwatch;
 pub mod said;
+mod twins;
+
+use std::sync::LazyLock;
 
 use anyhow::Result;
 use futures_util::future::BoxFuture;
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::net::Net;
@@ -46,6 +53,8 @@ pub struct ModInfo {
     /// The picture of the same mod on another site, for one whose own page shows none.
     pub spare: Option<String>,
     pub archived: bool,
+    /// A program that runs beside the game: the user gets it from its page.
+    pub beside: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -98,17 +107,71 @@ pub async fn home(net: &Net, m: &ModInfo) -> Result<Option<String>> {
 }
 
 pub fn all() -> Vec<Box<dyn Source>> {
-    vec![Box::new(portwatch::PortWatch), Box::new(github::GitHub), Box::new(gta6mods::Gta6Mods), Box::new(gta6modsfr::Gta6ModsFr)]
+    vec![Box::new(portwatch::PortWatch), Box::new(github::GitHub), Box::new(gta6mods::Gta6Mods), Box::new(gtahub::GtaHub), Box::new(aviary::Aviary), Box::new(gta6modsfr::Gta6ModsFr), Box::new(boards::LibertyCity), Box::new(boards::ViceMods)]
+}
+
+/// Save editors and converters.
+pub const SAVES: &str = "saves";
+/// Programs and kits for people who make mods.
+pub const TOOLS: &str = "tools";
+
+/// `SAVES`, `TOOLS` or neither, from the mod's own words. What players need
+/// for other mods to run, such as VISE, ViceHook or Keywright, is a loader and not a tool.
+pub fn tool(m: &ModInfo) -> Option<&'static str> {
+    static SAVE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)save[ -]?editor|\bsave (?:garage|forge|lab|sync|to anything)|garlictransfer").unwrap());
+    static SAVE_ABOUT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bsave[ -]editor (?:for|source)").unwrap());
+    static NAME: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"(?i)\bsdk\b|\brpf|ttpf|mp3 builder|hot ?reload",
+            r"|kaynex mod studio|city-studio|viceline studio|vinylstudio|plonk explorer|percystar|vehicle forge|project oasis|openrage|\bshadcn",
+            r"|agents for making mods|^awesome gta|^(?:xmp|gta6x|opensix|openvi|vicerpf|sixng|rageforge)\b",
+        ))
+        .unwrap()
+    });
+    static ABOUT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\bopeniv[ -](?:style|alternative)|modding toolkit|mod creation toolkit|modding tools for|\bmod sdk for|\brpf9? archive explorer").unwrap()
+    });
+    // A trainer that also has an SDK is still a trainer.
+    if m.category == "menus" {
+        return None;
+    }
+    if SAVE.is_match(&m.name) || SAVE_ABOUT.is_match(&m.summary) {
+        return Some(SAVES);
+    }
+    (m.category == TOOLS || NAME.is_match(&m.name) || ABOUT.is_match(&m.summary)).then_some(TOOLS)
 }
 
 /// A site with GTA VI mod pages of its own. GitHub search finds any repository, and a pasted link anything.
 pub fn is_mod_site(id: &str) -> bool {
-    ["portwatch", "gta6mods", "gta6modsfr"].contains(&id)
+    ["portwatch", "gta6mods", "gta6modsfr", aviary::ID, boards::LIBERTY, boards::VICE].contains(&id)
+}
+
+/// Lists its mods without a repository; only a person may download the files there.
+pub fn by_hand(id: &str) -> bool {
+    [gta6mods::ID, gta6modsfr::ID, boards::LIBERTY, boards::VICE].contains(&id)
+}
+
+/// What the page of a mod without a repository says, for the sites whose description is there.
+pub async fn page(net: &Net, m: &ModInfo, fresh: bool) -> Option<Result<gta6modsfr::Page>> {
+    match m.source.as_str() {
+        _ if !m.repo.is_empty() => None,
+        gta6modsfr::ID => Some(gta6modsfr::page(net, m, fresh).await),
+        boards::LIBERTY | boards::VICE => Some(boards::page(net, m, fresh).await),
+        aviary::ID => Some(aviary::page(net, m, fresh).await),
+        _ => None,
+    }
 }
 
 /// Sorts mods the sites only call "scripts" or "other" by what they change, from their own
 /// words. Trainers, loaders, fixes and multiplayer keep their kind: compat and policy use it.
 pub fn genre(m: &mut ModInfo) {
+    if let Some(kind) = tool(m) {
+        m.category = kind.into();
+        // Hot reload is a plugin for mod makers and goes into the game like any mod.
+        m.beside = !m.name.to_lowercase().replace(' ', "").contains("hotreload");
+        return;
+    }
     if !["fun", "other", "unsorted"].contains(&m.category.as_str()) {
         return;
     }
@@ -168,6 +231,18 @@ mod tests {
         assert_eq!(m.category, "vehicles");
         // Whole words only: "scar" is not a car.
         assert_eq!(kind("other", "Scarface tribute"), "other");
+        // Tools for mod makers and saves, but not what players need to run mods.
+        for n in ["GTA6 SaveEditor", "Xbox Save Sync", "GTA 6 Save to Anything"] {
+            assert_eq!(kind("fun", n), SAVES, "{n}");
+        }
+        assert_eq!(kind(TOOLS, "Vice Custom - Save Editor"), SAVES);
+        for n in ["vicerpf", "KAYNEX MOD SDK", "RPF9 Explorer v1.4", "Hot Reload"] {
+            assert_eq!(kind("fun", n), TOOLS, "{n}");
+        }
+        for n in ["Keywright", "phone kit", "VISE", "Relationship Editor", "Enhanced Save Manager", "s21's CarLoader"] {
+            assert!(![SAVES, TOOLS].contains(&kind("hooks", n).as_str()), "{n}");
+        }
+        assert_eq!(kind("menus", "Nod Menu and ScriptHookVI SDK"), "menus");
         // Kinds other code relies on stay put.
         assert_eq!(kind("menus", "Car spawner trainer"), "menus");
         assert_eq!(kind("graphics", "Car reflections"), "graphics");

@@ -31,6 +31,8 @@ export type ModInfo = {
   repo: string;
   works: Works[];
   archived: boolean;
+  /** A program that runs beside the game: the user gets it from its page. */
+  beside: boolean;
 };
 export type Listed = ModInfo & { runners: Word[] };
 
@@ -484,10 +486,12 @@ export const CATEGORIES: Record<string, string> = {
   hooks: en("Loaders"),
   fixes: en("Fixes"),
   multiplayer: en("Multiplayer"),
+  saves: en("Saves"),
+  tools: en("Developer tools"),
   other: en("Other"),
   unsorted: en("Other"),
 };
-export const SOURCES: Record<string, string> = { portwatch: "PortWatch", github: "GitHub", gta6mods: "GTA6-Mods.io", gta6modsfr: "GTA6-Mods.fr", link: en("Your link"), file: en("From your PC") };
+export const SOURCES: Record<string, string> = { portwatch: "PortWatch", github: "GitHub", gta6mods: "GTA6-Mods.io", gta6modsfr: "GTA6-Mods.fr", gtahub: "GTAHub", aviary: "aVIary", libertycity: "LibertyCity", vicemods: "ViceMods", link: en("Your link"), file: en("From your PC") };
 export const VISE = "github:letilav0/vise";
 export const VICEHOOK = "github:0x000null/vicehook";
 /** "0.7.6 · 428925b": the commit tells a self-built copy from an official one. */

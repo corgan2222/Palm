@@ -4,7 +4,7 @@
 //! that mod. Nothing says programs may download, so the site's files are left to the user;
 //! a mod whose description names its GitHub repository is downloaded from there.
 
-use std::sync::LazyLock;
+use std::{collections::HashSet, sync::LazyLock};
 
 use anyhow::{Context, Result, ensure};
 use futures_util::future::BoxFuture;
@@ -12,7 +12,7 @@ use regex::Regex;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{Listing, ModInfo, Source, SourceInfo, forge::{self, Release}};
+use super::{Listing, ModInfo, Source, SourceInfo, forge::{self, Release}, twins};
 use crate::net::Net;
 
 pub const ID: &str = "gta6modsfr";
@@ -40,7 +40,7 @@ struct Post {
 }
 
 /// HTML character references, as the site writes them.
-fn unescape(s: &str) -> String {
+pub(super) fn unescape(s: &str) -> String {
     let re = Regex::new(r"&(#x[0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-z]+);").unwrap();
     re.replace_all(s, |c: &regex::Captures| {
         let name = &c[1];
@@ -118,10 +118,12 @@ pub struct Page {
     pub version: Option<String>,
     /// The description and the install steps, as Markdown.
     pub about: String,
+    /// The mod's own GitHub repository, where the page has a field for it.
+    pub home: Option<String>,
 }
 
 /// The author's formatted text as Markdown. Anything else in it is dropped.
-fn markdown(html: &str) -> String {
+pub(super) fn markdown(html: &str) -> String {
     let mut s = html.replace(['\n', '\r'], " ");
     for (from, to) in [
         (r#"(?i)<a\s[^>]*href="(https://[^"\s)]+)"[^>]*>(.*?)</a>"#, "[$2]($1)"),
@@ -149,6 +151,7 @@ fn read(html: &str) -> Page {
     Page {
         version: version.captures(html).map(|c| unescape(c[1].trim())).filter(|v| !v.is_empty()),
         about: about.into_iter().flatten().collect::<Vec<_>>().join("\n\n"),
+        home: None,
     }
 }
 
@@ -178,23 +181,49 @@ pub(super) fn keys(name: &str) -> (String, String) {
     (plain(name), plain(head.split(" - ").next().unwrap_or_default()))
 }
 
-/// Leaves out what is listed here and by another source too: the others win. The site does not
-/// link repositories in its list, so the names decide: equal, or one continues the other.
-pub fn drop_known(mods: &mut Vec<ModInfo>) {
+/// Leaves out what one of these sites lists and an earlier source too: the earlier wins. Most do
+/// not link repositories in their lists, so the names decide: equal, or one continues the other.
+/// What is installed (`mine`) stays, or its mod would be offered again under another entry.
+pub fn drop_known(mods: &mut Vec<ModInfo>, mine: &HashSet<String>) {
+    for id in [super::aviary::ID, ID, super::boards::LIBERTY, super::boards::VICE] {
+        drop_from(mods, id, mine);
+    }
+    twins::drop(mods, mine);
+}
+
+fn drop_from(mods: &mut Vec<ModInfo>, id: &str, mine: &HashSet<String>) {
+    const ORDER: [&str; 4] = [super::aviary::ID, ID, super::boards::LIBERTY, super::boards::VICE];
+    let rank = |s: &str| ORDER.iter().position(|o| *o == s).map_or(0, |i| i + 1);
+    let earlier = |m: &ModInfo| rank(&m.source) < rank(id) || m.source != id && mine.contains(&m.uid);
+    // aVIary's entries name their files, so only the very same name leaves one out.
+    let strict = id == super::aviary::ID;
+    let repo = |m: &ModInfo| Some(m.repo_url.to_lowercase()).filter(|u| u.starts_with("https://github.com/") && u.split('/').count() == 5);
+    let repos: std::collections::HashMap<String, String> = mods.iter().filter(|m| earlier(m)).filter_map(|m| Some((repo(m)?, m.uid.clone()))).collect();
     let others: Vec<_> = mods
         .iter()
-        .filter(|m| m.source != ID)
-        .flat_map(|m| [keys(&m.name), keys(m.repo.rsplit('/').next().unwrap_or_default())].map(|k| (m.uid.clone(), k)))
-        .filter(|(_, (whole, _))| !whole.is_empty())
+        .filter(|m| earlier(m))
+        .flat_map(|m| [keys(&m.name), keys(m.repo.rsplit('/').next().unwrap_or_default())].map(|k| (m.uid.clone(), k, twins::owner(m))))
+        .filter(|(_, (whole, _), _)| !whole.is_empty())
         .collect();
     let mut spares: Vec<(String, String)> = vec![];
     mods.retain(|m| {
-        let (a, head) = if m.source == ID { keys(&m.name) } else { return true };
-        let twin = others.iter().find(|(_, (b, b_head))| {
+        let (a, head) = if m.source == id && !mine.contains(&m.uid) { keys(&m.name) } else { return true };
+        let owner = twins::owner(m);
+        // aVIary lists the mods of a shared repository one by one.
+        let same_repo = repo(m).filter(|_| !strict).and_then(|r| repos.get(&r)).map(|uid| (uid, ()));
+        let twin = others.iter().find(|(_, (b, b_head), theirs)| {
+            // Two people's repositories are two mods, though both may be called "Radio Subtitles".
+            if theirs.is_some() && owner.is_some() && *theirs != owner {
+                return false;
+            }
+            if a.is_empty() || strict {
+                return !a.is_empty() && a == *b;
+            }
             let continues = a.len().min(b.len()) >= 8 && (a.starts_with(b.as_str()) || b.starts_with(&a));
             a == *b || continues || head.len() >= 4 && head == *b_head
         });
-        if let (Some((uid, _)), Some(image)) = (twin, &m.image) {
+        let twin = twin.map(|(uid, ..)| (uid, ())).or(same_repo);
+        if let (Some((uid, ())), Some(image)) = (twin, &m.image) {
             spares.push((uid.clone(), image.clone()));
         }
         twin.is_none()
@@ -288,7 +317,7 @@ mod tests {
             let here = ModInfo { source: ID.into(), name: name.into(), ..Default::default() };
             let there = ModInfo { source: "github".into(), name: other.into(), repo: repo.into(), ..Default::default() };
             let mut all = vec![here.clone(), here, there];
-            drop_known(&mut all);
+            drop_known(&mut all, &HashSet::new());
             assert_eq!(all.last().unwrap().source, "github");
             all.len() == 1
         };

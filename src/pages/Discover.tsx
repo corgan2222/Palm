@@ -287,7 +287,7 @@ export function Discover() {
       )}
       {adding && (
         <Modal
-          title={t("Add a mod from GitHub")}
+          title={t("Add a mod by link")}
           onClose={() => setAdding(false)}
           foot={
             <Button kind="main" busy={busy} disabled={!link.trim()} onClick={add}>

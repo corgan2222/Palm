@@ -105,12 +105,13 @@ pub fn guess(names: &[String], listed: &[ModInfo]) -> Vec<ModInfo> {
 /// A listing to manage a recognised mod under when no source lists it right now.
 pub fn info(h: &Hit) -> ModInfo {
     let (source, repo) = h.uid.split_once(':').unwrap_or(("file", h.uid.as_str()));
-    let forge = ["github", "codeberg", "codefloe", "gitlab"].contains(&source).then(|| source.to_string()).unwrap_or_default();
+    let forge = ["github", "codeberg", "codefloe", "gitlab", "gtahub"].contains(&source).then(|| source.to_string()).unwrap_or_default();
     let host = match source {
         "github" => "github.com",
         "codeberg" => "codeberg.org",
         "codefloe" => "codefloe.com",
         "gitlab" => "gitlab.com",
+        "gtahub" => "git.gtahub.st",
         _ => "",
     };
     ModInfo {
