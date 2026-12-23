@@ -229,7 +229,7 @@ function Row({ mod }: { mod: Installed }) {
         <Flags mod={mod} on={sw.on} open={open} onOpen={flip} />
         {s.jobs[r.info.uid] && <Get mod={r.info} />}
         {(!sw.on || !mod.active || !sw.can) && <Status mod={mod} on={sw.on} />}
-        <WhatsNew mod={mod} />
+        <WhatsNew of={mod.record} />
         <Quick mod={mod} />
         {sw.control}
         <button type="button" className="icon" aria-expanded={open} aria-label={t("Details of {name}", { name: r.info.name })} onClick={flip}>
@@ -304,7 +304,7 @@ function Inside({ mod, sw, row }: { mod: Installed; sw: ReturnType<typeof useSwi
             <b>{t("Version {version} is out", { version: fresh.tag })}</b>
             <p className="soft">{t("You have {version}.", { version: r.version ?? t("an unknown version") })}</p>
           </div>
-          <WhatsNew mod={mod} />
+          <WhatsNew of={mod.record} />
           {s.jobs[r.info.uid] ? (
             <Get mod={r.info} />
           ) : (
