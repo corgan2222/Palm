@@ -354,6 +354,7 @@ export function SettingsPage() {
               <option value="auto">{t("Automatic")}</option>
               <option value="en">English</option>
               <option value="de">Deutsch</option>
+              <option value="zh">中文</option>
             </select>
           </Line>
           {toggle("classicLayout", t("Classic layout"), t("The older wide sidebar and mod cards instead of the icon rail and list."))}

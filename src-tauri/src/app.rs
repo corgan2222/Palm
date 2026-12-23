@@ -85,7 +85,7 @@ pub struct Settings {
     pub seen_notes: String,
     /// Show the notice about game files each time Palm starts.
     pub startup_notice: bool,
-    /// "auto" follows the Windows language; otherwise "en" or "de".
+    /// "auto" follows the Windows language; otherwise "en", "de" or "zh".
     pub language: String,
     /// The older sidebar and card grid instead of the icon rail and list.
     pub classic_layout: bool,

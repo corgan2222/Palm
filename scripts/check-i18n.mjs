@@ -1,14 +1,17 @@
-// Checks the German dictionary against the code: every t(), tn() and en() text in src/ needs an
-// entry, and an entry must keep its key's {placeholders}. Run with `npm run check:i18n`.
+// Checks the dictionaries against the code: every t(), tn() and en() text in src/ needs a German
+// entry, and an entry must keep its key's {placeholders}. Chinese may cover only part of the UI,
+// so a missing zh entry is fine (it falls back to English), but its placeholders must still match.
+// Run with `npm run check:i18n`.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const src = join(import.meta.dirname, "..", "src");
 const { de, patterns } = await import(new URL("../src/de.ts", import.meta.url).href);
+const { zh } = await import(new URL("../src/zh.ts", import.meta.url).href);
 
 const files = readdirSync(src, { recursive: true })
   .map(String)
-  .filter((f) => /\.tsx?$/.test(f) && !/^(de|i18n)\.ts$/.test(f));
+  .filter((f) => /\.tsx?$/.test(f) && !/^(de|zh|i18n)\.ts$/.test(f));
 const str = String.raw`(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')`;
 const unquote = (s, single) => JSON.parse(`"${single ? s.replace(/\\'/g, "'").replace(/"/g, '\\"') : s}"`);
 const calls = [new RegExp(String.raw`\b(?:t|en)\(\s*` + str, "g"), new RegExp(String.raw`\btn\([^,()]+,\s*` + str + String.raw`\s*,\s*` + str, "g")];
@@ -24,9 +27,12 @@ for (const f of files) {
   for (const m of code.matchAll(/\b(?:t|tn|en)\(\s*`/g))
     errors.push(`${f}: a template string in t() at offset ${m.index}. Use a plain string with {placeholders} and pass the values.`);
 }
+// German is complete: every text the code shows needs an entry.
 for (const key of used) if (!(key in de)) errors.push(`Missing German text: ${JSON.stringify(key)}. Add it to src/de.ts.`);
-for (const [key, text] of Object.entries(de))
-  if (holes(key) !== holes(text)) errors.push(`Placeholders differ: ${JSON.stringify(key)} -> ${JSON.stringify(text)}. Use the same {names} in both.`);
+// Chinese is partial by design; only the entries it does have are held to the same rules.
+for (const [name, dict] of [["German", de], ["Chinese", zh]])
+  for (const [key, text] of Object.entries(dict))
+    if (holes(key) !== holes(text)) errors.push(`Placeholders differ in ${name}: ${JSON.stringify(key)} -> ${JSON.stringify(text)}. Use the same {names} in both.`);
 for (const [re, to] of patterns) {
   const groups = new RegExp(re.source + "|").exec("").length - 1;
   for (const m of to.matchAll(/\$(\d)/g)) if (Number(m[1]) > groups) errors.push(`Pattern ${re} uses $${m[1]} but has ${groups} groups.`);
@@ -39,4 +45,4 @@ if (errors.length) {
   console.error(`check-i18n: ${errors.length} problems`);
   process.exit(1);
 }
-console.log(`check-i18n: ${used.size} texts, ${Object.keys(de).length} German entries, ${patterns.length} patterns, all fine`);
+console.log(`check-i18n: ${used.size} texts, ${Object.keys(de).length} German entries, ${Object.keys(zh).length} Chinese entries, ${patterns.length} patterns, all fine`);

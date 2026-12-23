@@ -1,29 +1,46 @@
 // Interface languages. The English text is the key, so a missing translation shows English.
-import { de, patterns } from "./de";
+import { de, patterns as dePatterns } from "./de";
+import { zh, patterns as zhPatterns } from "./zh";
 
-export type Lang = "en" | "de";
+export type Lang = "en" | "de" | "zh";
 type Vars = Record<string, string | number>;
 
-/** "auto" follows Windows: German for a German system, English for any other. */
-export const resolve = (setting?: string): Lang =>
-  setting === "en" || setting === "de" ? setting : navigator.language.toLowerCase().startsWith("de") ? "de" : "en";
+type Translated = Exclude<Lang, "en">;
+
+const dicts: Record<Translated, Record<string, string>> = { de, zh };
+const rules: Record<Translated, [RegExp, string][]> = { de: dePatterns, zh: zhPatterns };
+const tags: Record<Lang, string> = { en: "en", de: "de", zh: "zh-CN" };
+
+/** "auto" follows Windows: German for a German system, Chinese for a Chinese one, English for any other. */
+export const resolve = (setting?: string): Lang => {
+  if (setting === "en" || setting === "de" || setting === "zh") return setting;
+  const system = navigator.language.toLowerCase();
+  if (system.startsWith("de")) return "de";
+  if (system.startsWith("zh")) return "zh";
+  return "en";
+};
 
 let lang: Lang = resolve();
 
 export const setLang = (l: Lang) => {
   lang = l;
-  document.documentElement.lang = l;
+  document.documentElement.lang = tags[l];
 };
 
 /** Dates and numbers follow the chosen language, not the system's. */
-export const locale = () => (lang === "de" ? "de-DE" : navigator.language.toLowerCase().startsWith("en") ? navigator.language : "en-GB");
+export const locale = () => {
+  const system = navigator.language.toLowerCase();
+  if (lang === "de") return "de-DE";
+  if (lang === "zh") return system.startsWith("zh") ? navigator.language : "zh-CN";
+  return system.startsWith("en") ? navigator.language : "en-GB";
+};
 
 const fill = (s: string, vars?: Vars) => (vars ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : s);
 
-/** Interface text, with {placeholders}. */
-export const t = (key: string, vars?: Vars) => fill(lang === "de" ? (de[key] ?? key) : key, vars);
+/** Interface text, with {placeholders}. A missing Chinese entry falls back to the English key. */
+export const t = (key: string, vars?: Vars) => fill(lang === "en" ? key : (dicts[lang][key] ?? key), vars);
 
-/** One text for one, another for any other number; German counts the same way. */
+/** One text for one, another for any other number; German and Chinese count the same way. */
 export const tn = (n: number, one: string, many: string, vars?: Vars) => t(n === 1 ? one : many, { n, ...vars });
 
 /** Marks English text kept in a table, for the dictionary check; t() translates it where it is shown. */
@@ -32,9 +49,10 @@ export const en = (s: string) => s;
 /** Text made by the app's core, such as errors and check results: a whole entry first, then a pattern. */
 export const tr = (text: string | null | undefined) => {
   if (!text || lang === "en") return text ?? "";
-  const hit = de[text];
+  const table = dicts[lang];
+  const hit = table[text];
   if (hit) return hit;
-  for (const [re, to] of patterns) {
+  for (const [re, to] of rules[lang]) {
     const m = re.exec(text);
     if (m) return to.replace(/\$(\d)/g, (_: string, i: string) => m[Number(i)] ?? "");
   }

@@ -63,7 +63,7 @@ fn german(language: &str) -> bool {
     let windows = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3FF == 7;
     #[cfg(not(windows))]
     let windows = false;
-    language == "de" || (language != "en" && windows)
+    language == "de" || (language == "auto" && windows)
 }
 
 /// Text from mod pages goes into the script, so nothing in it may end the string it stands in.

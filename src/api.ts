@@ -99,7 +99,7 @@ export type Settings = {
   /** Show the notice about game files each time Palm starts. */
   startupNotice: boolean;
   /** "auto" follows the Windows language. */
-  language: "auto" | "en" | "de";
+  language: "auto" | "en" | "de" | "zh";
   /** The older sidebar and card grid. */
   classicLayout: boolean;
   /** The runner's new place the user said "later" to. */
