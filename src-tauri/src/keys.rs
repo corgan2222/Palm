@@ -338,6 +338,24 @@ pub fn keyed_file(path: &Path) -> Vec<(String, String)> {
     if led.len() > named.len() { led } else { named }
 }
 
+/// Settings files of mods whose keys all belong to their own map or menu, as their pages say.
+const INSIDE: [&str; 1] = ["LeonidaNativeMap.ini"];
+
+/// Which of a file's keys work only inside the mod. A file that also names the keys for up and down
+/// describes a menu: just the ones that open it work in the game.
+pub fn inside(path: &Path, named: &[(String, String)]) -> Vec<bool> {
+    let whole = path.file_name().is_some_and(|n| INSIDE.iter().any(|i| n.eq_ignore_ascii_case(i)));
+    let has = |word: &str| named.iter().any(|(n, _)| n.trim_end_matches(|c: char| c.is_ascii_digit()).eq_ignore_ascii_case(word));
+    let menu = has("up") && has("down");
+    named
+        .iter()
+        .map(|(n, _)| {
+            let n = n.to_ascii_lowercase();
+            whole || menu && !["open", "menu", "toggle"].iter().any(|w| n.contains(w))
+        })
+        .collect()
+}
+
 /// The options that name a key in one file; nothing for files that are not short text options.
 pub fn bindings_file(path: &Path) -> Vec<(String, String)> {
     let kind = path.extension().is_some_and(|e| ["ini", "toml", "cfg", "conf", "json"].iter().any(|x| e.eq_ignore_ascii_case(x)));
@@ -421,6 +439,17 @@ mod tests {
         ] {
             assert!(read(text).is_empty(), "{text}: {:?}", read(text));
         }
+    }
+
+    #[test]
+    fn keys_that_only_work_in_a_mods_own_menu_are_told_apart() {
+        let look = |file: &str, text: &str| {
+            let named = bindings(text);
+            inside(Path::new(file), &named).into_iter().zip(named).map(|(i, (n, _))| format!("{n} {i}")).collect::<Vec<_>>()
+        };
+        assert_eq!(look("ViceMenu.ini", "[keys]\nopen=F4\nup=NUMPAD8\ndown=NUMPAD2\nhotkey2=HOME\n"), ["open false", "up true", "down true", "hotkey2 true"]);
+        assert_eq!(look("LeonidaNativeMap.ini", "[keys]\nmenu_key=N\n"), ["menu_key true"]);
+        assert_eq!(look("other.ini", "[keys]\nmenu_key=N\nup=J\n"), ["menu_key false", "up false"]);
     }
 
     #[test]

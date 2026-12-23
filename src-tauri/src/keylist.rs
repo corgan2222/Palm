@@ -76,7 +76,7 @@ fn quoted(text: &str) -> String {
 fn script(all: &[ModKeys], german: bool, vk: u32) -> String {
     let mut keys: BTreeMap<_, Vec<(&ModKeys, &KeyUse)>> = BTreeMap::new();
     for m in all.iter().filter(|m| m.on) {
-        for k in m.keys.iter().filter(|k| !k.off) {
+        for k in m.keys.iter().filter(|k| !k.off && !k.inside) {
             let uses = keys.entry(place(&k.key)).or_default();
             // One mod may state a key twice, in its settings and as a loader's menu: the menu says more.
             match uses.iter_mut().find(|(o, _)| o.uid == m.uid) {
@@ -148,11 +148,11 @@ mod tests {
 
     #[test]
     fn the_list_in_the_game_shows_live_keys_and_keeps_text_from_mod_pages_inside_its_string() {
-        let k = |key: &str, action: &str, origin, off| KeyUse { key: key.into(), action: action.into(), origin, file: None, path: None, editable: false, off };
+        let k = |key: &str, action: &str, origin, off| KeyUse { key: key.into(), action: action.into(), origin, file: None, path: None, editable: false, off, inside: action == "in its menu" };
         let m = |uid: &str, on, keys| ModKeys { uid: uid.into(), name: uid.into(), record: None, on, keys, idle_file: None };
         let t = script(
             &[
-                m("one", true, vec![k("Insert", "open", "settings", false), k("Insert", "One Menu", "loader", false), k("F5", "x", "runner", true)]),
+                m("one", true, vec![k("Insert", "open", "settings", false), k("Insert", "One Menu", "loader", false), k("F5", "x", "runner", true), k("F8", "in its menu", "settings", false)]),
                 m("two", true, vec![k("Insert", "key", "settings", false), k("F2", "a\" }, os.exit() --\\", "text", false)]),
                 m("three", false, vec![k("F9", "x", "text", false)]),
             ],
@@ -165,7 +165,7 @@ mod tests {
         assert!(t.contains("local TITLE, FOOT, HINT = \"Tastenbelegung\", ") && t.contains(", \"Mod Tastenbelegung: Strg+Alt+Pos1\"\n"), "{t}");
         assert!(t.contains("{ \"Einfg\", \"one: One Menu  |  two\", true },"), "{t}");
         assert!(t.contains(r#"{ "F2", "two: a\" }, os.exit() --\\", false },"#), "{t}");
-        assert!(!t.contains("\"F5\"") && !t.contains("\"F9\"") && !t.contains('@'));
+        assert!(!t.contains("\"F5\"") && !t.contains("\"F8\"") && !t.contains("\"F9\"") && !t.contains('@'));
     }
 
     #[test]

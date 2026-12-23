@@ -148,6 +148,14 @@ impl Record {
             _ => State::Off,
         }
     }
+    /// Whether the program these settings belong to is switched off while the rest of the mod may be
+    /// on, as `ViceMenu.asi` beside its `ViceMenu.ini`.
+    pub fn parked_with(&self, settings: &Path) -> bool {
+        let stem = settings.file_stem();
+        self.files.iter().any(|f| {
+            stem.is_some() && f.path.file_stem().zip(stem).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b)) && f.slot.is_some() && f.locate().is_some_and(|(_, on)| !on)
+        })
+    }
     /// Files it uses that another mod brought.
     pub fn shared(&self) -> impl Iterator<Item = PathBuf> {
         self.needs.iter().filter_map(|n| n.strip_prefix("file:")).map(|p| self.runner_dir.join(p))
