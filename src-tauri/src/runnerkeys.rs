@@ -132,6 +132,26 @@ fn from_readme(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// What the runner's `settings.ini` says about its built-in keys: the performance overlay may have
+/// another key or none, and F7 does nothing while first-person view is off.
+pub fn chosen(keys: &mut [RunnerKey], text: &str) {
+    let value = |name: &str| {
+        text.lines().filter_map(|l| l.split_once('=')).find(|(n, _)| n.trim().eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_ascii_lowercase())
+    };
+    let (view, panel) = (value("first_person"), value("panel_key"));
+    for k in keys.iter_mut().filter(|k| k.built_in) {
+        match k.key.as_str() {
+            "F7" => k.off |= view.as_deref() == Some("off"),
+            "F9" => match panel.as_deref() {
+                Some("off") => k.off = true,
+                Some(p) => k.key = keys::known(p).unwrap_or_else(|| k.key.clone()),
+                None => {}
+            },
+            _ => {}
+        }
+    }
+}
+
 /// The keys this runner takes.
 pub fn list(r: &Runner) -> Found {
     let toml = lmb_toml(r);
@@ -203,6 +223,18 @@ mod tests {
         assert_eq!(controls_file(&look()), None, "Palm never writes lmb.toml");
         std::fs::write(home.join("lmb.toml"), "[controls]\nkbm_enabled = false\n[controls.bindings]\njump = \"Space\"\n").unwrap();
         assert!(list(&look()).idle);
+    }
+
+    #[test]
+    fn the_runners_settings_switch_its_keys_off_or_move_them() {
+        let look = |text: &str| {
+            let mut keys: Vec<_> = VODKA.iter().map(|(k, a, _)| RunnerKey { key: (*k).into(), action: (*a).into(), built_in: true, off: false }).collect();
+            chosen(&mut keys, text);
+            [2, 4].map(|i| format!("{} {}", keys[i].key, keys[i].off))
+        };
+        assert_eq!(look("; first_person: F7 toggles it\nfirst_person = off\npanel_key = f9\n"), ["F7 true", "F9 false"]);
+        assert_eq!(look("first_person = on\npanel_key = insert\n"), ["F7 false", "Insert false"]);
+        assert_eq!(look("panel_key = off\n"), ["F7 false", "F9 true"]);
     }
 
     #[test]

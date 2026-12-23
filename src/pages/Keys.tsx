@@ -9,12 +9,14 @@ import { keyLabel } from "./Loaders";
 import { t, tn, tr } from "../i18n";
 
 const from = (k: KeyUse) =>
-  k.origin === "settings" ? t("from {file}", { file: k.file ?? "" }) : k.origin === "loader" ? t("menu of the loader") : k.origin === "runner" ? t("built into the runner") : t("from the description");
+  k.file ? t("from {file}", { file: k.file }) : k.origin === "loader" ? t("menu of the loader") : k.origin === "runner" ? t("built into the runner") : t("from the description");
 
 /** Change one key in the mod's own settings file: press the new key, or type it. Only that line changes. */
 function KeyEdit({ mod, use, onClose }: { mod: ModKeys; use: KeyUse; onClose: () => void }) {
   const s = useStore();
   const [was, setWas] = useState<string | null>(null);
+  // The menu's own file calls the key that opens it `open`.
+  const option = use.origin === "loader" ? "open" : use.action;
   const [value, setVal] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -22,14 +24,14 @@ function KeyEdit({ mod, use, onClose }: { mod: ModKeys; use: KeyUse; onClose: ()
     api.readOptions(mod.record!, use.path!).then(
       (text) => {
         setWas(text);
-        setVal(fields(text.replace(/\r\n/g, "\n")).find((f) => f.name === use.action)?.value ?? "");
+        setVal(fields(text.replace(/\r\n/g, "\n")).find((f) => f.name === option)?.value ?? "");
       },
       (e) => setError(String(e)),
     );
-  }, [mod.record, use.path, use.action]);
+  }, [mod.record, use.path, option]);
   const unix = was?.replace(/\r\n/g, "\n") ?? "";
   // Two sections may each have an option of this name; Palm cannot tell which one is meant, so it changes neither.
-  const named = fields(unix).filter((f) => f.name === use.action);
+  const named = fields(unix).filter((f) => f.name === option);
   const field = named.length === 1 ? named[0] : undefined;
   const save = async () => {
     setBusy(true);
@@ -101,10 +103,13 @@ function KeyEdit({ mod, use, onClose }: { mod: ModKeys; use: KeyUse; onClose: ()
 
 /** How many keys of one mod show before the rest is asked for. */
 const MOST = 12;
+/** The ones shown at first. Keys that work only in the mod's own menu wait behind "Show more". */
+const first = (m: ModKeys) => m.keys.filter((k) => !k.inside).slice(0, MOST);
+const showMore = (n: number) => tn(n, "Show 1 more key", "Show {n} more keys");
 
 /** The keys two switched-on mods both state. A loader's menu that is off does not count. */
 function clashes(all: ModKeys[]): { key: string; names: string[] }[] {
-  const uses = all.filter((m) => m.on).flatMap((m) => [...new Set(m.keys.filter((k) => !k.off).map((k) => k.key))].map((key) => ({ key, name: m.name })));
+  const uses = all.filter((m) => m.on).flatMap((m) => [...new Set(m.keys.filter((k) => !k.off && !k.inside).map((k) => k.key))].map((key) => ({ key, name: m.name })));
   return [...new Set(uses.map((u) => u.key))].map((key) => ({ key, names: uses.filter((u) => u.key === key).map((u) => u.name) })).filter((c) => c.names.length > 1);
 }
 
@@ -117,7 +122,7 @@ function InGame({ all }: { all: ModKeys[] }) {
   if (!s.boot.runner) return null;
   const name = t("Show in the game");
   const change = (on?: boolean, key?: number) => void s.attempt(async () => (setNow(await api.keysInGame(on, key)), await s.reload()));
-  const taken = now ? all.filter((m) => m.on && m.keys.some((k) => !k.off && k.key === now.key)).map((m) => m.name) : [];
+  const taken = now ? all.filter((m) => m.on && m.keys.some((k) => !k.off && !k.inside && k.key === now.key)).map((m) => m.name) : [];
   return (
     <div className="keys-game">
       <div>
@@ -177,6 +182,7 @@ function Keys() {
   const [file, setFile] = useState<{ mod: ModKeys; path: string } | null>(null);
   // A mod that is the game's controls names a hundred keys; the first ones show until the rest is asked for.
   const [whole, setWhole] = useState<string[]>([]);
+  const [withOff, setWithOff] = useState(false);
   // A mod's description comes from the catalogue, which Discover loads; here it is asked for when it is not there yet.
   useEffect(() => {
     if (!s.catalogue && !s.loading) void s.refreshCatalogue(false);
@@ -187,6 +193,11 @@ function Keys() {
   const shared = clashes(all);
   const twice = shared.map((c) => c.key);
   const running = s.boot.runner?.running;
+  // What is switched off does nothing in the game, so it shows only when asked for.
+  const active = all.filter((m) => m.on).map((m) => ({ ...m, keys: m.keys.filter((k) => !k.off) })).filter((m) => m.keys.length || m.idleFile);
+  const count = (list: ModKeys[]) => list.reduce((n, m) => n + m.keys.length, 0);
+  const idle = count(all) - count(active);
+  const list = withOff ? all : active;
   return (
     <>
       <InGame all={all} />
@@ -201,9 +212,12 @@ function Keys() {
           ))}
         </section>
       )}
-      {all.length ? (
+      {idle > 0 && (
+        <Button onClick={() => setWithOff(!withOff)}>{withOff ? t("Hide keys that are switched off") : tn(idle, "Show 1 key that is switched off", "Show {n} keys that are switched off")}</Button>
+      )}
+      {list.length ? (
         <ul className="keys-list">
-          {all.map((m) => (
+          {list.map((m) => (
             <li key={m.uid} className={m.on ? "" : "dim"}>
               <div className="who">
                 <button type="button" onClick={() => (m.uid === "runner" ? s.go("runners") : m.uid.startsWith("game:") ? s.go("installed", "game") : s.openMod(m.uid))}>
@@ -220,14 +234,14 @@ function Keys() {
                 )}
               </div>
               <ul className="uses">
-                {(whole.includes(m.uid) ? m.keys : m.keys.slice(0, MOST)).map((k) => (
-                  <li key={k.key + k.action} className={`${m.on && !k.off && twice.includes(k.key) ? "clash" : ""} ${k.off ? "dim" : ""}`}>
+                {(whole.includes(m.uid) ? m.keys : first(m)).map((k) => (
+                  <li key={k.key + k.action} className={`${m.on && !k.off && !k.inside && twice.includes(k.key) ? "clash" : ""} ${k.off || k.inside ? "dim" : ""}`}>
                     <kbd>{keyLabel(k.key)}</kbd>
                     <span>
                       {k.origin === "loader" || k.origin === "runner" ? t(k.action) : k.action}
-                      {k.off && ` (${t("off")})`}
+                      {k.off ? ` (${t("off")})` : k.inside && ` (${t("only inside the mod")})`}
                     </span>
-                    {k.origin === "settings" && k.path && m.record ? (
+                    {k.path && m.record ? (
                       <button type="button" className="src-link" title={k.path} onClick={() => setFile({ mod: m, path: k.path! })}>
                         {from(k)}
                       </button>
@@ -250,10 +264,10 @@ function Keys() {
                     </button>
                   </li>
                 ))}
-                {m.keys.length > MOST && (
+                {m.keys.length > first(m).length && (
                   <li>
                     <button type="button" className="src-link" aria-expanded={whole.includes(m.uid)} onClick={() => setWhole(whole.includes(m.uid) ? whole.filter((u) => u !== m.uid) : [...whole, m.uid])}>
-                      {whole.includes(m.uid) ? t("Show fewer keys") : tn(m.keys.length - MOST, "Show 1 more key", "Show {n} more keys")}
+                      {whole.includes(m.uid) ? t("Show fewer keys") : showMore(m.keys.length - first(m).length)}
                     </button>
                   </li>
                 )}
@@ -262,7 +276,7 @@ function Keys() {
           ))}
         </ul>
       ) : (
-        <p className="soft">{t("No installed mod names a key.")}</p>
+        !all.length && <p className="soft">{t("No installed mod names a key.")}</p>
       )}
       {edit && <KeyEdit mod={edit.mod} use={edit.use} onClose={() => setEdit(null)} />}
       {file && (

@@ -1763,8 +1763,10 @@ pub struct KeyUse {
     pub path: Option<PathBuf>,
     /// The key stands in an ini-like file as one option, so Palm can write another key in its place.
     pub editable: bool,
-    /// A loader's menu that is switched off: its key does nothing right now.
+    /// The part of the mod or runner it belongs to is switched off: the key does nothing right now.
     pub off: bool,
+    /// Works only in the mod's own menu or map, so it takes no key from the game or another mod.
+    pub inside: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1861,6 +1863,21 @@ fn game_mods(s: Tauri<App>) -> Vec<GameModInfo> {
 /// A description that names more keys than this is a manual; the first ones are the mod's own.
 const TOLD: usize = 6;
 
+/// A loader's keys with its menus. The key that opens a menu also stands in that menu's own file, as
+/// `open` in `ViceMenu.ini`: it is one key, so it shows once. The keys in a menu that is off do nothing.
+fn with_menus(mut keys: Vec<KeyUse>, mut menus: Vec<KeyUse>) -> Vec<KeyUse> {
+    for m in &mut menus {
+        let ours = |k: &KeyUse| k.path.as_deref().and_then(Path::file_stem).is_some_and(|s| s.eq_ignore_ascii_case(&m.action));
+        let open = keys.iter().find(|k| ours(k) && k.action == "open").cloned();
+        keys.retain(|k| !ours(k) || !m.off && k.action != "open");
+        if let Some(o) = open {
+            (m.file, m.path, m.editable) = (o.file, o.path, o.editable);
+        }
+    }
+    menus.extend(keys);
+    menus
+}
+
 pub(crate) fn keybindings_now(s: &App) -> Result<Vec<ModKeys>> {
     let listed: Vec<ModInfo> = lock(&s.catalogue).clone();
     // The README as an earlier look at the mod's page left it in the cache. Nothing is fetched here.
@@ -1879,7 +1896,7 @@ pub(crate) fn keybindings_now(s: &App) -> Result<Vec<ModKeys>> {
     let bases = runner.as_ref().map(|r| s.bases(r, &records)).unwrap_or_default();
     // Every menu a loader brings, also one that is off: it is still the answer to "which key was that".
     let menus = |b: &foundation::Foundation| -> Vec<KeyUse> {
-        b.menus.iter().map(|m| KeyUse { key: m.key.clone(), action: m.name.into(), origin: "loader", file: None, path: None, editable: false, off: !m.enabled }).collect()
+        b.menus.iter().map(|m| KeyUse { key: m.key.clone(), action: m.name.into(), origin: "loader", file: None, path: None, editable: false, off: !m.enabled, inside: false }).collect()
     };
     let mut out = vec![];
     for r in &records {
@@ -1887,17 +1904,20 @@ pub(crate) fn keybindings_now(s: &App) -> Result<Vec<ModKeys>> {
         for p in s.options_of(r) {
             let file = p.file_name().map(|n| n.to_string_lossy().into_owned());
             let editable = p.extension().is_some_and(|e| ["ini", "cfg", "conf", "toml"].iter().any(|x| e.eq_ignore_ascii_case(x)));
-            keys.extend(crate::keys::bindings_file(&p).into_iter().map(|(action, key)| KeyUse { key, action, origin: "settings", file: file.clone(), path: Some(p.clone()), editable, off: false }));
+            let named = crate::keys::bindings_file(&p);
+            let inside = crate::keys::inside(&p, &named);
+            let off = r.parked_with(&p);
+            keys.extend(named.into_iter().zip(inside).map(|((action, key), inside)| KeyUse { key, action, origin: "settings", file: file.clone(), path: Some(p.clone()), editable, off, inside }));
         }
         let base = bases.iter().find(|b| b.record.as_deref() == Some(r.id.as_str()));
         if let Some(b) = base {
-            keys.extend(menus(b));
+            keys = with_menus(keys, menus(b));
         }
         // What the description says, for a mod whose settings state no key. A loader's README is
         // written for mod authors and names keys of other mods, so its menus above are the whole answer.
         if keys.is_empty() && base.is_none() {
             let info = listed.iter().find(|m| m.uid == r.info.uid).unwrap_or(&r.info);
-            keys.extend(told(info).into_iter().take(TOLD).map(|(key, action)| KeyUse { key, action, origin: "text", file: None, path: None, editable: false, off: false }));
+            keys.extend(told(info).into_iter().take(TOLD).map(|(key, action)| KeyUse { key, action, origin: "text", file: None, path: None, editable: false, off: false, inside: false }));
         }
         if !keys.is_empty() {
             let name = base.map_or(r.info.name.as_str(), |b| b.name);
@@ -1916,7 +1936,7 @@ pub(crate) fn keybindings_now(s: &App) -> Result<Vec<ModKeys>> {
             .iter()
             .flat_map(|p| {
                 let file = p.file_name().map(|n| n.to_string_lossy().into_owned());
-                crate::keys::keyed_file(p).into_iter().map(move |(action, key)| KeyUse { key, action, origin: "settings", file: file.clone(), path: Some(p.clone()), editable: false, off: false })
+                crate::keys::keyed_file(p).into_iter().map(move |(action, key)| KeyUse { key, action, origin: "settings", file: file.clone(), path: Some(p.clone()), editable: false, off: false, inside: false })
             })
             .collect();
         if !keys.is_empty() {
@@ -1926,7 +1946,12 @@ pub(crate) fn keybindings_now(s: &App) -> Result<Vec<ModKeys>> {
     }
     // The runner's own keys: the ones built into it, and its keyboard and mouse controls.
     if let Some(r) = runner.as_ref().filter(|r| !r.custom) {
-        let found = runnerkeys::list(r);
+        let mut found = runnerkeys::list(r);
+        // What the player chose in the runner's menu. The folder it wrote to last is the one in use.
+        let set = s.titles(r).into_iter().map(|t| t.join("settings.ini")).filter_map(|p| Some((std::fs::metadata(&p).ok()?.modified().ok()?, p))).max();
+        if let Some(text) = set.and_then(|(_, p)| std::fs::read_to_string(p).ok()) {
+            runnerkeys::chosen(&mut found.keys, &text);
+        }
         let name = found.file.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
         let keys: Vec<KeyUse> = found
             .keys
@@ -1939,6 +1964,7 @@ pub(crate) fn keybindings_now(s: &App) -> Result<Vec<ModKeys>> {
                 path: found.file.clone().filter(|_| !k.built_in),
                 editable: !k.built_in && !found.locked,
                 off: k.off,
+                inside: false,
             })
             .collect();
         if !keys.is_empty() || found.idle {
@@ -3089,6 +3115,16 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_key_of_a_menu_shows_once_and_a_menu_that_is_off_hides_its_own_keys() {
+        let k = |action: &str, origin, file: Option<&str>, off| KeyUse { key: "F4".into(), action: action.into(), origin, file: file.map(Into::into), path: file.map(Into::into), editable: file.is_some(), off, inside: action == "up" };
+        let set = |off| vec![k("open", "settings", Some("ViceMenu.ini"), off), k("up", "settings", Some("ViceMenu.ini"), off), k("other", "settings", Some("x.ini"), false)];
+        let got = |off| with_menus(set(off), vec![k("ViceMenu", "loader", None, off), k("Console", "loader", None, false)]).into_iter().map(|k| (k.action, k.editable)).collect::<Vec<_>>();
+        let is = |l: &[(&str, bool)]| l.iter().map(|(a, e)| (a.to_string(), *e)).collect::<Vec<_>>();
+        assert_eq!(got(false), is(&[("ViceMenu", true), ("Console", false), ("up", true), ("other", true)]));
+        assert_eq!(got(true), is(&[("ViceMenu", true), ("Console", false), ("other", true)]));
+    }
 
     #[test]
     fn a_retry_with_another_file_than_the_blocked_one_stops() {

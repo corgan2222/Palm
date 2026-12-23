@@ -280,7 +280,7 @@ export type Foundation = {
 /** A menu or key a loader brings. `file` is null for a key without a file, such as plugin reload. `chosen`: read from its settings, not the default. */
 export type LoaderMenu = { name: string; file: string | null; enabled: boolean; key: string; chosen: boolean };
 /** One key a mod uses. `origin`: read from its settings, a loader's menu, or named in its description. */
-export type KeyUse = { key: string; action: string; origin: "settings" | "loader" | "text" | "runner"; file: string | null; path: string | null; editable: boolean; off: boolean };
+export type KeyUse = { key: string; action: string; origin: "settings" | "loader" | "text" | "runner"; file: string | null; path: string | null; editable: boolean; off: boolean; /** Works only in the mod's own menu or map. */ inside: boolean };
 /** `uid` and `record` are "runner" for the runner's own keys. `idleFile`: its bindings.ini while keyboard and mouse controls are off. */
 export type ModKeys = { uid: string; name: string; record: string | null; on: boolean; keys: KeyUse[]; idleFile: string | null };
 /** A finding of the folder check, with the one way out Palm offers. */
