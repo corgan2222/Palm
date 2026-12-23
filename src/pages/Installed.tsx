@@ -11,9 +11,8 @@ const base = (p: string) => p.replace(/^.*[\\/]/, "");
 const bare = (v: string | null) => (v ?? "").replace(/^v/i, "");
 
 /** What the waiting update brings: the notes of every version newer than the installed one. */
-export function WhatsNew({ mod }: { mod: Installed }) {
+export function WhatsNew({ of: r }: { of: { id: string; info: ModInfo; version: string | null } }) {
   const s = useStore();
-  const r = mod.record;
   const to = s.updates?.updates[r.id] ?? s.updates?.kept?.[r.id];
   const [open, setOpen] = useState(false);
   const [rels, setRels] = useState<Release[] | null>(null);
@@ -473,6 +472,8 @@ export function Base({ f, flag }: { f: Foundation; flag?: ReactNode }) {
   const running = s.boot.runner?.running;
   const rec = s.installed.find((m) => m.record.id === f.record)?.record;
   const update = rec ? s.updates?.updates[rec.id] ?? s.updates?.kept?.[rec.id] : s.updates?.updates[`foundation:${f.id}`];
+  // Put there by hand it has no record; the list of mods knows its page all the same.
+  const about = rec?.info ?? s.catalogue?.mods.find((m) => m.uid === f.uid);
   const needed = f.neededBy.length > 0;
   const switchTo = async (on: boolean) => {
     setAsk(false);
@@ -515,6 +516,7 @@ export function Base({ f, flag }: { f: Foundation; flag?: ReactNode }) {
           {f.id === "vicehook" && f.present && f.enabled && f.viaVise && <small>{t("Runs side by side with VISE: VISE notices this ViceHook and leaves its own bridge out.")}</small>}
         </div>
         {flag}
+        {f.present && about && <WhatsNew of={{ id: rec?.id ?? `foundation:${f.id}`, info: about, version: rec?.version ?? f.version }} />}
         {update && f.present && (
           <Button kind="main" icon={<Download size={15} />} disabled={running || !!s.jobs[f.uid]} onClick={() => s.install({ key: f.uid, name: f.name })}>
             {t("Update to {version}", { version: update.tag })}
