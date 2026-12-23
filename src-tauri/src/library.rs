@@ -119,6 +119,10 @@ impl RecFile {
         if self.path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("xinput1_4.dll.off")) {
             out.push(self.path.with_file_name("xinput1_4.dll"));
         }
+        // So is a plugin of VISE, such as its menu, that was off during the update. On, it lies one folder up.
+        if let Some((dir, name)) = self.path.parent().zip(self.path.file_name()).filter(|(d, _)| d.file_name().is_some_and(|n| n.eq_ignore_ascii_case(".disabled"))) {
+            out.extend(dir.parent().map(|d| d.join(name)));
+        }
         out
     }
     /// Where the file is now, and whether it is switched on.
@@ -1163,6 +1167,19 @@ mod tests {
         let b = f.install("b", &[("mods/b.asi", "MZ 2")]).unwrap();
         assert_eq!(b.state(), State::Off);
         assert!(!f.p("mods/b.asi").exists() && f.p("mods/b.asi.disabled").exists() && !f.p("mods/b (2).asi.disabled").exists());
+    }
+
+    #[test]
+    fn a_plugin_recorded_while_off_is_found_once_it_is_on() {
+        let mut f = Fx::new();
+        let mut a = f.install("menu", &[("mods/menu.asi", "MZ menu")]).unwrap();
+        // As an update writes it down while the menu is off.
+        a.files[0].path = f.p("mods/.disabled/menu.asi");
+        a.files[0].slot = None;
+        assert_eq!(a.state(), State::Fixed);
+        assert!(a.owns(&f.p("mods/menu.asi")));
+        fs::remove_file(f.p("mods/menu.asi")).unwrap();
+        assert_eq!(a.state(), State::Damaged);
     }
 
     #[test]
