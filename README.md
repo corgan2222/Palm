@@ -105,7 +105,7 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 | Page | What you can do |
 | --- | --- |
 | Home | Start the game, switch mod sets, see updates, new mods and anything that needs attention |
-| Discover | Browse by type and source, search, filter and sort GTA VI mods, save favourites, keep your own lists, and install one with a click. Each tile shows its source and, where the source gives them, stars, likes and downloads |
+| Discover | Browse by type and source, search, filter and sort GTA VI mods, save favourites, keep your own lists, and install one with a click. Each tile shows its source and, where the source gives them, stars, likes and downloads. Mods of the week shows up to five well-liked mods that are confirmed to work |
 | Your mods (bottom left, `Ctrl I`) | VISE and ViceHook on top, with their menus and switches, then every mod as a tile or in a list, with the tabs All mods, Enabled, Disabled and Updates, a search, a type filter and sorting. A tile shows the installed version, a waiting update and possible problems, and links to the mod's page and settings. Click it for everything else. The list also shows mod sets and files put there by hand. Tools holds mod sets, loaders, files put there by hand, and sharing or copying your list |
 | Key bindings (under Search) | Which mod uses which key, keys two mods share, changing a key in place, and switching single keys or controller buttons off |
 | Downloads | Progress, pause, resume, cancel, retry, one by one or all at once |
@@ -144,6 +144,8 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 **Installed by hand:** Palm recognises mod files it finds but did not put there, by file name, confirmed by checksum. Such a file shows as "Leonida-Map-Tracker, installed by hand" with a button "Manage". When the checksum matches a release, Palm knows the version and offers updates once it manages the mod; when it does not, the mod reads "changed or self-built" and is kept at its version. Without a matching checksum, Palm shows the version the file states next to its own name, when it states exactly one. Palm ships the names of known files and learns the names of every mod it installs. It never takes a file over by itself.
 
 **Own mods:** a file Palm cannot recognise becomes your own mod with one click: a name of your choice, a note, an on/off switch, backups and undo, and updates from a GitHub repository once you enter one under "Change source". Several own mods can be merged into one. Files Palm does not manage yet are under Your mods > Tools > Files in your folders, where one click resolves each.
+
+**Other languages:** Translate with Google on a mod's page opens that page translated in your browser. To translate the pages Palm opens for a download, switch on **Open mod pages in my browser** in Settings, Mod sources.
 
 **Keep this version** takes a mod out of "Update all". A new version then shows only as a hint, and updating asks first. Palm turns it on by itself when a mod's files changed since install, such as a translation or your own build, so an update never replaces them unasked. **Change source** lets updates come from another GitHub repository, for example a fork.
 
