@@ -205,7 +205,7 @@ export function SettingsPage() {
     const p = await pickFolder(title);
     if (p) await save({ [k]: p });
   };
-  const toggle = (k: "reduceMotion" | "sounds" | "refreshOnStart" | "deleteAfterInstall" | "startupNotice" | "loadersByHand" | "fetchLoaders" | "classicLayout", name: string, text?: string) => (
+  const toggle = (k: "reduceMotion" | "sounds" | "refreshOnStart" | "deleteAfterInstall" | "startupNotice" | "loadersByHand" | "fetchLoaders" | "pagesInBrowser" | "classicLayout", name: string, text?: string) => (
     <Line name={name} text={text}>
       <Switch on={set[k]} label={name} onChange={(v) => void save({ [k]: v })} />
     </Line>
@@ -340,6 +340,7 @@ export function SettingsPage() {
               </Line>
             );
           })}
+          {toggle("pagesInBrowser", t("Open mod pages in my browser"), t("For sites that let only people download. Your browser can translate the page. Palm then takes the file from your Downloads folder."))}
           <GitHubSignIn />
           <Line name={t("Saved listings and pictures")} text={t("Palm keeps these so it asks each site as little as possible.")}>
             <Button onClick={() => void s.attempt(api.clearCache, t("Cleared"))}>{t("Clear")}</Button>

@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
-import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, Languages } from "lucide-react";
 import { ago, api, day, size, SOURCES, thumb, type ModInfo, type Release, type Report } from "../api";
 import { byFeatured } from "./Discover";
-import { t, tr } from "../i18n";
+import { t, tr, translated } from "../i18n";
 import { Art, Button, Category, Empty, Fav, Findings, Get, Link, Lists, ModCard, Tabs, useStore, verdictLook, verdictText, RunList } from "../ui";
 
 const RAW: Record<string, (r: string) => string> = {
@@ -14,6 +14,8 @@ const RAW: Record<string, (r: string) => string> = {
   gtahub: (r) => `https://git.gtahub.st/${r}/raw/HEAD/`,
   gitlab: (r) => `https://gitlab.com/${r}/-/raw/HEAD/`,
 };
+/** These sites turn Google Translate away. */
+const NOT_TRANSLATED = ["codeberg", "codefloe"];
 const absolute = (url: string | undefined, base: string) => {
   try {
     return new URL(url ?? "", base).href;
@@ -114,6 +116,8 @@ export function Details({ uid, near, onBack }: { uid: string; near: string[] | n
   const rest = (s.catalogue?.mods ?? []).filter((m) => m.uid !== uid).sort(byFeatured);
   const author = mod.author ? rest.filter((m) => m.author === mod.author).slice(0, 3) : [];
   const alike = ["other", "unsorted"].includes(mod.category) ? [] : rest.filter((m) => m.category === mod.category && !author.includes(m)).slice(0, 3);
+  // A repository's page shows the README, which is the description.
+  const source = mod.repoUrl || mod.page;
   const watch = report?.findings.filter((f) => f.level === "warn" || f.level === "block").length;
 
   return (
@@ -167,6 +171,13 @@ export function Details({ uid, near, onBack }: { uid: string; near: string[] | n
       />
       <div className="split">
         <section className="panel">
+          {view === "about" && source && !NOT_TRANSLATED.includes(mod.forge) && (
+            <div className="row">
+              <Button kind="quiet" icon={<Languages size={15} />} title={t("Opens its page in Google Translate, in your browser")} onClick={() => void s.attempt(() => api.openUrl(translated(source)))}>
+                {t("Translate with Google")}
+              </Button>
+            </div>
+          )}
           {view === "versions" ? (
             relError ? (
               <p className="bad-text">{tr(relError)}</p>

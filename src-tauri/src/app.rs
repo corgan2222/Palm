@@ -97,6 +97,8 @@ pub struct Settings {
     pub loaders_by_hand: bool,
     /// Get a missing VISE or ViceHook together with the mod that needs it, without asking.
     pub fetch_loaders: bool,
+    /// Mod pages open in the user's own browser, which can translate them, instead of Palm's window.
+    pub pages_in_browser: bool,
     /// The list of keys shows in the game. Kept here, not by its script alone: a runner update may take that away.
     pub keys_in_game: bool,
     /// The Windows key code that shows and hides that list, with the modifiers of `keys::pressed`.
@@ -177,6 +179,7 @@ impl Default for Settings {
             agents_may_change: false,
             loaders_by_hand: true,
             fetch_loaders: false,
+            pages_in_browser: false,
             keys_in_game: false,
             keys_in_game_key: crate::keylist::KEY,
         }

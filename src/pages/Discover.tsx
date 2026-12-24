@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Grid2x2, LayoutGrid, Link2, List, type LucideIcon, RefreshCw, Rows3, Search, Shapes, X } from "lucide-react";
+import { Grid2x2, LayoutGrid, Link2, List, type LucideIcon, RefreshCw, Rows3, Search, Shapes, Trophy, X } from "lucide-react";
 import { ago, api, CATEGORIES, SOURCES, type Listed } from "../api";
-import { Button, Empty, Ghosts, ICONS, isNew, isToday, markSeen, Modal, ModCard, ModRow, ModWide, RunnerPick, shownList, Tabs, useStore, wordNow } from "../ui";
+import { Art, Button, Category, Empty, Fav, Get, Ghosts, ICONS, isNew, isToday, markSeen, Modal, ModCard, ModRow, ModWide, RunnerPick, shownList, SourceTag, Tabs, useStore, wordNow } from "../ui";
 import { en, t, tn, tr } from "../i18n";
+import { modOfWeek, weekOf } from "../week";
 
 const proof = (m: Listed) => ({ works: 6, author: 4, early: 3, none: 1, mixed: 0, broken: -6 })[wordNow(m).kind];
 const score = (m: Listed) => (m.image ? 8 : 0) + proof(m) + Math.log2(1 + m.stars + m.likes * 2 + wordNow(m).yes);
@@ -33,6 +34,54 @@ const VIEW_KEY = "palm.discover.view";
 const kept = { q: "", cat: "", sort: "listed", works: false, saved: false, fresh: false, today: false, hide: false, list: "", source: "" };
 /** Open Discover on one filter alone. */
 export const showOnly = (f: "saved" | "fresh") => Object.assign(kept, { q: "", cat: "", works: false, saved: false, fresh: false, today: false, hide: false, list: "", source: "", [f]: true });
+
+const WEEK_KEY = "palm.discover.week";
+
+/** One mod to look at, above the list. It can be put away until the next one. */
+function Week({ all }: { all: Listed[] }) {
+  const s = useStore();
+  const week = weekOf(Date.now());
+  const [away, setAway] = useState(localStorage.getItem(WEEK_KEY) === String(week));
+  const mod = useMemo(() => modOfWeek(all, week), [all, week]);
+  if (away || !mod) return null;
+  return (
+    <section className="week" aria-label={t("Mod of the week")}>
+      <Art mod={mod} />
+      <div className="week-text">
+        <span className="eyebrow" title={t("Changes every Monday. Palm picks from the best-liked mods that testers or their authors have confirmed.")}>
+          <Trophy size={15} aria-hidden /> {t("Mod of the week")}
+        </span>
+        <h2>
+          <button type="button" title={mod.name} onClick={() => s.openMod(mod.uid)}>
+            {mod.name}
+          </button>
+        </h2>
+        <p>{mod.summary}</p>
+        <div className="week-foot">
+          <Category id={mod.category} />
+          {mod.author && <small>{t("by {author}", { author: mod.author })}</small>}
+          <SourceTag mod={mod} />
+        </div>
+      </div>
+      <div className="week-do">
+        <Fav mod={mod} />
+        <Get mod={mod} />
+      </div>
+      <button
+        type="button"
+        className="icon week-x"
+        aria-label={t("Hide until next week")}
+        title={t("Hide until next week")}
+        onClick={() => {
+          localStorage.setItem(WEEK_KEY, String(week));
+          setAway(true);
+        }}
+      >
+        <X size={16} />
+      </button>
+    </section>
+  );
+}
 
 export function Discover() {
   const s = useStore();
@@ -87,6 +136,7 @@ export function Discover() {
     [t("Saved"), saved, setSaved, t("Mods you marked with the heart")],
     [t("Hide installed"), hide, setHide, t("Leave out mods you already have")],
   ];
+  const filtered = !!(q || cat || list || source || filters.some((f) => f[1]));
   const reset = () => {
     setQ("");
     setCat("");
@@ -187,7 +237,7 @@ export function Discover() {
           {name}
         </button>
       ))}
-      {(q || cat || list || source || filters.some((f) => f[1])) && (
+      {filtered && (
         <Button kind="quiet" onClick={reset}>
           {t("Clear filters")}
         </Button>
@@ -195,6 +245,8 @@ export function Discover() {
       {rail && <small className="apart">{tn(shown.length, "1 mod", "{n} mods")}</small>}
     </div>
   );
+  // Someone who searches or filters is after something else.
+  const best = !filtered && <Week all={all} />;
   const notes = s.catalogue?.sources
     .filter((x) => x.error || x.stale)
     .map((x) => (
@@ -259,6 +311,7 @@ export function Discover() {
         <div className="disc">
           <section className="disc-main">
             {tools}
+            {best}
             <div className="cats" role="group" aria-label={t("Type of mod")}>
               {["", ...cats].map((c) => {
                 const Icon = (c ? ICONS[c] : LayoutGrid) ?? Shapes;
@@ -279,6 +332,7 @@ export function Discover() {
       ) : (
         <>
           {tools}
+          {best}
           <Tabs label={t("Type of mod")} value={cat} onChange={setCat} items={["", ...cats].map((c) => [c, c ? t(CATEGORIES[c]) : t("All"), count(c)])} />
           {chips}
           {notes}

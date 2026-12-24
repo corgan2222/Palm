@@ -114,6 +114,8 @@ export type Settings = {
   loadersByHand: boolean;
   /** Get a missing VISE or ViceHook with the mod that needs it, without asking. */
   fetchLoaders: boolean;
+  /** Mod pages open in the user's own browser instead of Palm's window. */
+  pagesInBrowser: boolean;
   /** The list of keys shows in the game. */
   keysInGame: boolean;
   /** The Windows key code that shows it, with its modifiers as in `keyCode`. */

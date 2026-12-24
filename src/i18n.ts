@@ -35,6 +35,13 @@ export const locale = () => {
   return system.startsWith("en") ? navigator.language : "en-GB";
 };
 
+/** A page in Google Translate, in Palm's language, or in the system's when Palm shows English. */
+export const translated = (url: string) => {
+  const to = lang === "en" ? navigator.language : locale();
+  const tl = /^zh/i.test(to) ? (/hant|tw|hk|mo/i.test(to) ? "zh-TW" : "zh-CN") : to.split("-")[0]!;
+  return `https://translate.google.com/translate?${new URLSearchParams({ sl: "auto", tl, u: url })}`;
+};
+
 const fill = (s: string, vars?: Vars) => (vars ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : s);
 
 /** Interface text, with {placeholders}. A missing Chinese entry falls back to the English key. */

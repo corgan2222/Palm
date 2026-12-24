@@ -18,7 +18,7 @@ const onlyMenus = (r: Review) => {
 export function AskDialog({ ask }: { ask: Ask }) {
   if (ask.blocked) return <Stopped key={ask.uid} ask={ask} b={ask.blocked} />;
   if (ask.word) return <Doubt ask={ask} word={ask.word} />;
-  return ask.review ? <Problem ask={ask} first={ask.review} /> : <ByHand ask={ask} />;
+  return ask.review ? <Problem ask={ask} first={ask.review} /> : <ByHand key={ask.uid} ask={ask} />;
 }
 
 /** Nobody has confirmed the mod on the runner in use, or somebody confirmed that it fails there. */
@@ -133,8 +133,10 @@ function ByHand({ ask }: { ask: Ask }) {
   const mod = s.catalogue?.mods.find((m) => m.uid === ask.uid);
   const close = () => ask.answer(null);
   const [opened, setOpened] = useState(false);
+  // Fixed when the question comes up, so a catalogue refresh cannot switch windows halfway.
+  const [own] = useState(!!ask.site && s.boot.settings.pagesInBrowser && !!mod?.page);
   // What the window on the mod's page is doing. It opens by itself, so one press on the site's Download is all that is left.
-  const [page, setPage] = useState<SiteNews["state"] | "open" | "broken" | null>(ask.site ? "open" : null);
+  const [page, setPage] = useState<SiteNews["state"] | "open" | "broken" | null>(ask.site && !own ? "open" : null);
   const [tries, setTries] = useState(0);
   const [maybe, setMaybe] = useState<NewFile[]>([]);
   const answer = useRef(ask.answer);
@@ -161,8 +163,14 @@ function ByHand({ ask }: { ask: Ask }) {
       clearTimeout(timer);
     };
   }, [opened, ask.uid]);
+  const sent = useRef(false);
   useEffect(() => {
-    if (!ask.site || !ask.uid) return;
+    if (!own || sent.current) return;
+    sent.current = true;
+    void s.attempt(() => api.openUrl(mod!.page)).then((ok) => ok && setOpened(true));
+  }, [own, mod, s]);
+  useEffect(() => {
+    if (!ask.site || !ask.uid || own) return;
     let stop = false;
     setPage("open");
     const off = listen<SiteNews>("site", ({ payload: n }) => {
@@ -176,7 +184,7 @@ function ByHand({ ask }: { ask: Ask }) {
       void off.then((f) => f());
       void api.siteClose();
     };
-  }, [ask.site, ask.uid, tries]);
+  }, [ask.site, ask.uid, own, tries]);
   if (page && page !== "broken" && !opened)
     return (
       <Modal

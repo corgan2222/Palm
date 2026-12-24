@@ -84,6 +84,7 @@ const HELP: { id: string; name: string; icon: ReactNode; list: Entry[] }[] = [
           en("Palm opens the mod's page in a window. Press Download there."),
           en("Palm checks the file, installs it and closes the window."),
           en("If the page does not work there, press Use my browser. Palm then waits for the file in your Downloads folder."),
+          en("To always use your browser, for example because it can translate pages, turn on Open mod pages in my browser in Settings, Mod sources."),
         ],
       },
       {
