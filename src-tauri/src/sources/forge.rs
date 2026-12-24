@@ -117,9 +117,42 @@ pub async fn releases(net: &Net, m: &ModInfo, fresh: bool) -> Result<Vec<Release
         "gitlab" => format!("https://gitlab.com/api/v4/projects/{}/releases?per_page=10", m.repo.replace('/', "%2F")),
         other => bail!("Palm cannot look up downloads on {other}. Open the mod's page instead."),
     };
-    let (json, _) = net.json::<Value>(&url, 1800, fresh).await?;
+    let json = match net.json::<Value>(&url, 1800, fresh).await {
+        Ok((json, _)) => json,
+        // Nothing saved and the API's limit is used up. If the website does not help, the limit is the reason to show.
+        Err(e) if m.forge == "github" && net.waiting("api.github.com").is_some() => return latest_page(net, m, fresh).await.map(|r| vec![r]).map_err(|_| e),
+        Err(e) => return Err(e),
+    };
     let list = json.as_array().context("Unexpected release list")?;
     Ok(list.iter().filter(|r| r["draft"] != true).map(|r| read_release(r, m.forge == "gitlab")).collect())
+}
+
+/// The newest full release as GitHub's website shows it, which does not count against the API's limit.
+async fn latest_page(net: &Net, m: &ModInfo, fresh: bool) -> Result<Release> {
+    let base = format!("https://github.com/{}/releases", m.repo);
+    let page = |url: String| async move { net.get(&url, 1800, 4 << 20, fresh).await.map(|b| String::from_utf8_lossy(&b.bytes).into_owned()) };
+    let tag = page_tag(&page(format!("{base}/latest")).await?).context("No full release")?;
+    let assets = page_assets(&page(format!("{base}/expanded_assets/{tag}")).await?);
+    ensure!(assets.iter().any(|a| a.recommended), "No file Palm can install");
+    Ok(Release { tag, assets, ..Default::default() })
+}
+
+/// The tag a "latest release" page is about. Without a full release GitHub shows the list instead.
+fn page_tag(html: &str) -> Option<String> {
+    static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"property="og:url" content="[^"]*/releases/tag/([^"%&]+)""#).unwrap());
+    Some(TAG.captures(html)?[1].to_string())
+}
+
+/// The files on a release's list of assets. It rounds their sizes, so those stay unknown.
+fn page_assets(html: &str) -> Vec<Asset> {
+    static FILE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"href="(/[^"]+/releases/download/[^"]+/([^"/%&]+))""#).unwrap());
+    static SHA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"sha256:([0-9a-f]{64})").unwrap());
+    let read = |row: &str| {
+        let c = FILE.captures(row)?;
+        let sha256 = SHA.captures(row).map(|c| c[1].to_string());
+        Some(Asset { name: c[2].into(), url: format!("https://github.com{}", &c[1]), size: 0, sha256, unusable: None, recommended: false, score: 0 })
+    };
+    finish(html.split("<li").filter_map(read).collect())
 }
 
 fn read_release(r: &Value, gitlab: bool) -> Release {
@@ -299,6 +332,41 @@ mod tests {
         assert_eq!(own("Radio Wheel", "ann", &["ann/one", "ann/two"]), None);
         assert_eq!(own("Radio", "", &["a/radio", "b/radio"]), None, "two that fit are a guess");
         assert_eq!(own("Radio", "", &[]), None);
+    }
+
+    // Cut from VISE's real pages.
+    #[test]
+    fn reads_a_release_from_its_page() {
+        let page = |path: &str| page_tag(&format!(r#"<meta property="og:url" content="{path}" />"#));
+        assert_eq!(page("/letilav0/VISE/releases/tag/v0.9.10").as_deref(), Some("v0.9.10"));
+        assert_eq!(page("/letilav0/VISE/releases"), None, "a list, which may hold only test versions");
+        let row = |file: &str, sha: &str| format!(r#"<li data-view-component="true" class="Box-row"><a href="/letilav0/VISE/{file}" rel="nofollow"><span class="text-bold">Any title</span></a>{sha}<span>17 MB</span></li>"#);
+        let sha = "41347f3544e188437c1a8f82ca8f8cfaa033301bb4f0f22086ae75ad530d2468";
+        let all = page_assets(&[
+            row("releases/download/v0.9.10/VISE-Developer-SDK-0.9.10-windows-x64.zip", ""),
+            row("releases/download/v0.9.10/VISE-Runner-Bundle-0.9.10-windows-x64.zip", &format!("<span>sha256:{sha}</span>")),
+            row("archive/refs/tags/v0.9.10.zip", ""),
+        ].concat());
+        let seen: Vec<_> = all.iter().map(|a| (a.name.as_str(), a.sha256.as_deref(), a.recommended)).collect();
+        assert_eq!(seen, [("VISE-Runner-Bundle-0.9.10-windows-x64.zip", Some(sha), true), ("VISE-Developer-SDK-0.9.10-windows-x64.zip", None, false)]);
+        assert_eq!(all[0].url, "https://github.com/letilav0/VISE/releases/download/v0.9.10/VISE-Runner-Bundle-0.9.10-windows-x64.zip");
+        assert_eq!(all[0].size, 0, "17 MB is rounded");
+    }
+
+    #[tokio::test]
+    #[ignore = "reads VISE's release pages on github.com"]
+    async fn a_used_up_limit_does_not_stop_an_install() {
+        let t = tempfile::tempdir().unwrap();
+        let net = Net::new(t.path().join("cache"), None).unwrap();
+        net.hold("api.github.com");
+        let m = |repo: &str| ModInfo { forge: "github".into(), repo: repo.into(), ..Default::default() };
+        let all = releases(&net, &m("letilav0/VISE"), false).await.unwrap();
+        let (r, a) = super::best(&all).unwrap();
+        println!("{} {} {:?}", r.tag, a.url, a.sha256);
+        assert!(a.name.contains("Runner-Bundle") && a.sha256.is_some());
+        // No releases there: the reason stays the limit.
+        let e = releases(&net, &m("torvalds/linux"), false).await.unwrap_err();
+        assert!(e.to_string().starts_with("api.github.com limits"), "{e}");
     }
 
     #[test]

@@ -94,6 +94,11 @@ impl Net {
         Some(format!("{host} limits how often it can be asked. Try again in {} min.{hint}", left.div_ceil(60)))
     }
 
+    #[cfg(test)]
+    pub fn hold(&self, host: &str) {
+        self.wait.lock().unwrap().insert(host.into(), unix() + 600);
+    }
+
     fn is_api(&self, host: &str) -> bool {
         reqwest::Url::parse(&self.api).is_ok_and(|u| u.host_str() == Some(host))
     }
