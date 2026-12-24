@@ -188,7 +188,14 @@ pub fn build(stage: &Path, r: &Runner, variant: Option<&str>, place: Place) -> R
         }
         if let Some(root) = choose(main, Some(r), variant, &mut plan) {
             for root in std::iter::once(&root).chain(&packed) {
+                // What the scripts beside those folders say, to know which files they load.
+                let beside: String = files.iter().filter(|f| ext(f) == "luau" && parent(f) == root).filter_map(|f| fs::read_to_string(stage.join(f)).ok()).collect();
                 for f in &files {
+                    let own = |rel: &str| files.iter().any(|o| under(o, root).is_some_and(|o| o.eq_ignore_ascii_case(&format!("scripts/{rel}"))));
+                    if under(f, root).is_some_and(|rel| script_beside(rel, &beside) && !own(rel)) && !refuse(f, &mut plan) {
+                        script(stage, f, under(f, root).unwrap_or(f), r, &mut plan);
+                        continue;
+                    }
                     laid_out(stage, f, root, r, &mut plan);
                 }
             }
@@ -327,6 +334,24 @@ fn refuse(f: &str, plan: &mut Plan) -> bool {
     false
 }
 
+/// A script that lies beside the `plugins` or `mods` folder instead of in `scripts`, or a file in a folder there
+/// that such a script loads by this path, such as `fonts/bold.ttf`. Only VISE runs scripts, so there is one place for them.
+fn script_beside(rel: &str, beside: &str) -> bool {
+    match rel.split_once('/') {
+        None => ext(rel) == "luau",
+        Some((top, _)) => !["mods", "plugins", "scripts"].contains(&top.to_ascii_lowercase().as_str()) && !in_side_dir(rel) && !loadable(rel) && beside.contains(rel),
+    }
+}
+
+/// Place a file in VISE's scripts folder.
+fn script(stage: &Path, f: &str, rest: &str, r: &Runner, plan: &mut Plan) {
+    let slot = (!rest.contains('/') && ext(f) == "luau").then_some(Slot::Script);
+    let dir = r.vise.as_ref().map_or("scripts", |v| v.scripts.as_str());
+    push(stage, plan, f, Root::Runner, format!("{dir}/{rest}"), slot);
+    plan.needs.vise = true;
+    plan.needs.luau |= ext(f) == "luau";
+}
+
 /// Map one file of an archive that already has `mods`, `plugins` or `scripts` folders.
 fn laid_out(stage: &Path, f: &str, root: &str, r: &Runner, plan: &mut Plan) {
     let Some(rel) = under(f, root) else { return };
@@ -347,21 +372,13 @@ fn laid_out(stage: &Path, f: &str, root: &str, r: &Runner, plan: &mut Plan) {
         return;
     }
     let direct = !rest.contains('/');
-    let vise_dir = |pick: fn(&crate::runner::Vise) -> &String, default: &str| {
-        r.vise.as_ref().map_or(default.to_string(), |v| pick(v).clone())
-    };
     match top.as_str() {
         "plugins" => {
             let slot = (direct && ext(f) == "asi").then_some(Slot::Plugin);
-            push(stage, plan, f, Root::Runner, format!("{}/{rest}", vise_dir(|v| &v.plugins, "plugins")), slot);
+            push(stage, plan, f, Root::Runner, format!("{}/{rest}", r.vise.as_ref().map_or("plugins", |v| v.plugins.as_str())), slot);
             plan.needs.vise = true;
         }
-        "scripts" => {
-            let slot = (direct && ext(f) == "luau").then_some(Slot::Script);
-            push(stage, plan, f, Root::Runner, format!("{}/{rest}", vise_dir(|v| &v.scripts, "scripts")), slot);
-            plan.needs.vise = true;
-            plan.needs.luau |= ext(f) == "luau";
-        }
+        "scripts" => script(stage, f, rest, r, plan),
         _ => {
             let first = rest.split('/').next().unwrap_or_default().to_ascii_lowercase();
             if !direct && ["stream", "common", "platform", "g"].contains(&first.as_str()) {
@@ -670,6 +687,17 @@ mod tests {
         assert_eq!(rels(&p), ["Runner:plugins/PoolPlus.asi", "Runner:plugins/PoolPlus.ini", "Runner:scripts/hud.luau"]);
         assert!(p.needs.vise && p.needs.luau);
         assert_eq!(p.needs.vise_min.unwrap().0, "0.5.0");
+    }
+
+    // Radio Subtitles keeps its script and the font it loads beside `plugins`; its own installer puts both in `scripts`.
+    #[test]
+    fn a_script_beside_the_plugins_folder_goes_to_scripts() {
+        let p = plan_for(&[("R/mod/plugins/r.asi", "MZ"), ("R/mod/r.luau", "font = \"fonts/bold.ttf\""), ("R/mod/fonts/bold.ttf", ""), ("R/mod/fonts/other.ttf", ""), ("R/mod/setup.ps1", ""), ("R/scripts/install.ps1", "")], None);
+        assert_eq!(rels(&p), ["Runner:scripts/fonts/bold.ttf", "Runner:plugins/r.asi", "Runner:scripts/r.luau"]);
+        assert!(p.needs.luau && p.files.iter().filter(|f| f.slot.is_some()).count() == 2);
+        // A copy of a script that is in `scripts` already stays out.
+        let p = plan_for(&[("scripts/a.luau", ""), ("a.luau", "")], None);
+        assert_eq!(rels(&p), ["Runner:scripts/a.luau"]);
     }
 
     #[test]
