@@ -822,7 +822,10 @@ fn catalogue_kept(s: Tauri<App>) -> Option<Catalogue> {
 
 fn kept_now(s: &App) -> Option<Catalogue> {
     let mut mods: Vec<ModInfo> = s.net.recall(KEPT);
-    mods.retain(|m| !policy::unlisted(m));
+    let settings = s.settings();
+    let used: Vec<_> = sources::all().iter().map(|x| x.info()).filter(|x| settings.uses(x)).map(|x| x.id).collect();
+    // A source switched off since then may still be in the file, when another one did not answer.
+    mods.retain(|m| !policy::unlisted(m) && (used.iter().any(|id| *id == m.source) || settings.links.iter().any(|l| l.uid == m.uid)));
     let mut now = lock(&s.catalogue);
     if mods.is_empty() || !now.is_empty() {
         return None;
@@ -3466,7 +3469,11 @@ mod tests {
         let open = || App::open(t.path().join("data"), true, &|| Box::new(|_| {})).unwrap();
         let s = open();
         assert!(kept_now(&s).is_none(), "nothing was read yet");
-        s.net.keep(KEPT, &vec![ModInfo { uid: "github:a/b".into(), name: "A".into(), ..Default::default() }]).unwrap();
+        let listed = |uid: &str, source: &str| ModInfo { uid: uid.into(), name: "A".into(), source: source.into(), ..Default::default() };
+        s.net.keep(KEPT, &vec![listed("github:a/b", "github"), listed("vice:c", boards::VICE), listed("vice:d", boards::VICE)]).unwrap();
+        lock(&s.settings).links = vec![listed("vice:d", boards::VICE)];
+        let kept: Vec<_> = kept_now(&s).unwrap().mods.into_iter().map(|m| m.info.uid).collect();
+        assert_eq!(kept, ["github:a/b", "vice:d"], "a source that is off stays out, the user's own link does not");
         let s = open();
         assert_eq!(kept_now(&s).unwrap().mods[0].info.name, "A");
         assert_eq!(lock(&s.catalogue).len(), 1, "its page opens before the sources answer");

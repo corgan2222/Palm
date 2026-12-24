@@ -765,10 +765,12 @@ pub fn switched_script(text: &str, script: &str, name: &str, on: bool, was: Opti
 /// ponytail: a macro pad that sends F24 still reaches the mod; then choose another key there.
 fn off_word(all: &[Opt], text: &str, o: &Opt, pad: bool) -> &'static str {
     let says = all.iter().any(|x| x.value.eq_ignore_ascii_case("none")) || text.lines().any(|l| l.trim_start().starts_with([';', '#', '/']) && NONE.is_match(l));
-    if pad || says && !NEVER_NONE.is_match(&o.hint) {
+    let low = o.value.to_ascii_lowercase();
+    // A mod that reads a number may not know the word, unless the comment on this very option names it.
+    let code = low.starts_with("0x") || number(&low).is_some();
+    if pad || says && !NEVER_NONE.is_match(&o.hint) && (!code || NONE.is_match(&o.hint)) {
         return "none";
     }
-    let low = o.value.to_ascii_lowercase();
     if low.starts_with("0x") {
         "0x87"
     } else if low.starts_with("vk_") {
@@ -858,6 +860,14 @@ local other = { { "off", "F9" } }
         assert_eq!((up.as_str(), old.as_str(), new.as_str()), (json.replace(r#""pad":"off""#, r#""pad":"up""#).as_str(), "off", "up"));
         assert_eq!(turn(&up, "Controller Shortcut", false, None).unwrap().0, json);
         assert!(turn(json, "Controller Shortcut", true, Some("gone")).unwrap().0.contains(r#""pad":"down""#));
+    }
+
+    #[test]
+    fn a_key_code_stays_a_number_when_only_another_option_speaks_of_none() {
+        let off = |t: &str| switched(t, "open_key", false, None).unwrap().2;
+        assert_eq!(off("open_key=119\n; two buttons, or none\nPadButtons = RB+LS\n"), "135");
+        assert_eq!(off("open_key=0x77\nOtherKey = none\n"), "0x87");
+        assert_eq!(off("; a key code, or none\nopen_key=119\n"), "none");
     }
 
     #[test]

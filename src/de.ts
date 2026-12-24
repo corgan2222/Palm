@@ -1079,7 +1079,7 @@ export const de: Record<string, string> = {
   "empty: the mod may use its own default": "leer: der Mod nimmt evtl. seinen eigenen Standard",
   "The switch takes a key or controller button away from a mod; the rest of the mod keeps working. Palm remembers it for switching it on again. It counts from the next start of the game.": "Der Schalter nimmt einem Mod eine Taste oder Controller-Taste weg, der Rest des Mods läuft weiter. Palm merkt sie sich zum Wiedereinschalten. Es gilt ab dem nächsten Start des Spiels.",
   "Close the game to change keys.": "Schließ das Spiel, um Tasten zu ändern.",
-  "Change this key in the mod's own menu in the game": "Diese Taste änderst du im Menü der Mod im Spiel",
+  "Change this key in the mod's own menu in the game": "Diese Taste änderst du im Menü des Mods im Spiel",
   "Change this key in the menu itself": "Diese Taste änderst du im Menü selbst",
   "Palm found this key in the description, not in a settings file, so it cannot change it": "Palm hat diese Taste in der Beschreibung gefunden, nicht in einer Einstellungsdatei, und kann sie deshalb nicht ändern",
   "Change the key for {option}": "Taste für {option} ändern",

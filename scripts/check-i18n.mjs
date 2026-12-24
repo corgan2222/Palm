@@ -1,6 +1,5 @@
 // Checks the dictionaries against the code: every t(), tn() and en() text in src/ needs a German
-// entry, and an entry must keep its key's {placeholders}. Chinese may cover only part of the UI,
-// so a missing zh entry is fine (it falls back to English), but its placeholders must still match.
+// entry, every German entry needs a Chinese one, and an entry must keep its key's {placeholders}.
 // Run with `npm run check:i18n`.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -29,7 +28,8 @@ for (const f of files) {
 }
 // German is complete: every text the code shows needs an entry.
 for (const key of used) if (!(key in de)) errors.push(`Missing German text: ${JSON.stringify(key)}. Add it to src/de.ts.`);
-// Chinese is partial by design; only the entries it does have are held to the same rules.
+// The German list also has the texts of the app's core, so Chinese is held against that.
+for (const key of Object.keys(de)) if (!(key in zh)) errors.push(`Missing Chinese text: ${JSON.stringify(key)}. Add it to src/zh.ts.`);
 for (const [name, dict] of [["German", de], ["Chinese", zh]])
   for (const [key, text] of Object.entries(dict))
     if (holes(key) !== holes(text)) errors.push(`Placeholders differ in ${name}: ${JSON.stringify(key)} -> ${JSON.stringify(text)}. Use the same {names} in both.`);

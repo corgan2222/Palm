@@ -1,4 +1,4 @@
-// 中文（简体）语言包 —— 完整覆盖 src/de.ts 全部 1627 条（v0.9.9），无缺项、无英文回退。
+// 中文（简体）语言包 —— 完整覆盖 src/de.ts 的全部条目，无缺项、无英文回退。
 // 对齐 src/de.ts 的结构：英文原文即 key，{name} 这类占位符原样保留。
 export const zh: Record<string, string> = {
   // —— 导航与窗口框架 ——
@@ -1701,6 +1701,18 @@ export const zh: Record<string, string> = {
   "Show 1 key that is switched off": "显示 1 个已关闭的按键",
   "Show {n} keys that are switched off": "显示 {n} 个已关闭的按键",
   "ViceHook takes one key here, without Ctrl, Shift or Alt.": "ViceHook 这里只接受单个按键，不带 Ctrl、Shift 或 Alt。",
+  "Choose the controller buttons to hold together": "选择要同时按住的手柄按键",
+  "Controller buttons": "手柄按键",
+  "fixed": "固定",
+  "Switch it at the loader under Your mods": "请在「你的模组」里的加载器处开关",
+  "only in game": "仅限游戏内",
+  "Palm finds this key only in the description. If it can be changed, then in the mod's own menu in the game.": "Palm 只在模组说明里找到这个按键。如果它可以更改，只能在游戏内该模组自己的菜单里改。",
+  "Switch all off": "全部关闭",
+  "{option} in {name}": "{name} 里的「{option}」",
+  "empty: the mod may use its own default": "留空：模组可能会使用它自己的默认按键",
+  "The switch takes a key or controller button away from a mod; the rest of the mod keeps working. Palm remembers it for switching it on again. It counts from the next start of the game.": "这个开关会停用模组的某个按键或手柄按键，模组的其余功能照常工作。Palm 会记住原来的按键，方便你重新开启。下次启动游戏时生效。",
+  "Close the game to change keys.": "请先关闭游戏再更改按键。",
+  "Change this key in the mod's own menu in the game": "请在游戏内该模组自己的菜单里更改这个按键",
   // —— 更多来源与开发工具 ——
   "Off until you turn it on. Reads aVIary's public registry file on GitHub, whose mods are reviewed by its curators. Downloads come from each mod's own repository.": "默认关闭，由你开启。读取 aVIary 在 GitHub 上公开的登记文件，其中的模组由它的维护者审核。下载来自每个模组自己的仓库。",
   "Developer tools": "开发工具",
