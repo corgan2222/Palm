@@ -195,11 +195,21 @@ fn age(path: &Path) -> Option<u64> {
     fs::metadata(path).ok()?.modified().ok()?.elapsed().ok().map(|d| d.as_secs())
 }
 
+fn runner_name(r: Option<&runner::Runner>) -> String {
+    r.map(|r| format!("{} {}", r.name, r.version.as_deref().unwrap_or_default()).trim().to_owned()).unwrap_or_default()
+}
+
 /// Everything a report holds. `window`: errors the interface noted.
 pub fn make(s: &App, draft: Draft, window: &[String]) -> Made {
+    let current = s.runner();
+    let os = sysinfo::System::long_os_version().unwrap_or_default();
+    // A suggested feature: the form promises that no logs or lists go with it.
+    if draft.category == "idea" {
+        let runner = runner_name(current.as_ref().ok().and_then(Option::as_ref));
+        return tidy(Made { draft, version: env!("CARGO_PKG_VERSION").into(), build: env!("PALM_COMMIT").into(), os, runner, ..Default::default() });
+    }
     let set = s.settings();
     let targets = s.targets();
-    let current = s.runner();
     let mut files: BTreeMap<String, String> = BTreeMap::new();
     let mut add = |name: &str, text: &str| {
         let text = clean(end(text, FILE_MOST));
@@ -222,7 +232,6 @@ pub fn make(s: &App, draft: Draft, window: &[String]) -> Made {
         add("vise.log", end(&or_nothing(&r.dir.join("vise.log")), 40_000));
     }
 
-    let os = sysinfo::System::long_os_version().unwrap_or_default();
     let memory = sysinfo::System::new_with_specifics(sysinfo::RefreshKind::nothing().with_memory(sysinfo::MemoryRefreshKind::nothing().with_ram())).map(|x| x.total_memory() >> 20).ok();
     let game = set.game_dir.as_deref().map(|d| (d, runner::validate_game(d).err().map(text)));
     let failed: Vec<_> = s.downloads.list().into_iter().filter(|i| i.state == downloads::State::Failed).map(|i| json!({"mod": i.info.name, "uid": i.info.uid, "source": i.info.source, "version": i.version, "file": i.file, "from": i.url, "added": i.added, "received": i.received, "size": i.size, "error": i.error})).collect();
@@ -261,8 +270,7 @@ pub fn make(s: &App, draft: Draft, window: &[String]) -> Made {
     let loose: Vec<_> = here.map(runner::scan).unwrap_or_default().into_iter().filter(|f| !records.iter().any(|r| r.owns(&f.path))).map(|f| json!({"name": f.name, "slot": f.slot, "on": f.enabled})).collect();
     files.insert("mod-info.json".into(), page(json!({"error": broken, "mods": mods, "filesPutThereByHand": loose})));
 
-    let name = here.map(|r| format!("{} {}", r.name, r.version.as_deref().unwrap_or_default()).trim().to_owned()).unwrap_or_default();
-    tidy(Made { fingerprint: fingerprint(&draft.error), draft, version: env!("CARGO_PKG_VERSION").into(), build: env!("PALM_COMMIT").into(), os, runner: name, files })
+    tidy(Made { fingerprint: fingerprint(&draft.error), draft, version: env!("CARGO_PKG_VERSION").into(), build: env!("PALM_COMMIT").into(), os, runner: runner_name(here), files })
 }
 
 /// The user's own words are cleaned too, and `report.json` says the same as the fields.
@@ -514,6 +522,17 @@ mod tests {
         assert!(!again.files.contains_key("mod-info.json") && again.files["frontend.log"] == "password=<removed>");
         assert_eq!(crashed(&s.data).as_deref(), Some("panicked at <email> 0: here"));
         assert_eq!(crashed(&s.data), None, "offered once");
+    }
+
+    #[test]
+    fn an_idea_holds_no_logs() {
+        let t = tempfile::tempdir().unwrap();
+        let s = app(t.path());
+        say(&s.data, "Something happened");
+        let d = Draft { key: KEY.into(), title: "A dark map".into(), category: "idea".into(), frequency: "once".into(), ..Default::default() };
+        let m = make(&s, d, &["12:00 TypeError".into()]);
+        assert_eq!(m.files.keys().collect::<Vec<_>>(), ["report.json"]);
+        assert_eq!((m.draft.title.as_str(), m.version.as_str()), ("A dark map", env!("CARGO_PKG_VERSION")));
     }
 
     #[test]

@@ -218,6 +218,8 @@ When an install runs into a problem, "Ask an AI" prepares a request with what yo
 - Passwords, keys, cookies, sign-ins, email addresses and user names are removed where Palm recognises them. It looks for patterns, so read the report yourself too. Your files, saves, lists and notes are never part of it.
 - A sent report can be read by Palm's developer only. You can also save the report as a file instead of sending it.
 
+**Suggest a feature**, the light bulb in the side bar, sends an idea to the same place. Only your text and the versions of Palm, Windows and your runner go with it.
+
 How the inbox works and how to set one up is in [reports/README.md](reports/README.md).
 
 </details>

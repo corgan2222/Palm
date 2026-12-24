@@ -28,6 +28,12 @@ try {
   const both = await Promise.all([send(report(2, { version: "0.9.9", title: "Again\u001b[31m" })), send(report(2, { version: "0.9.9" }))]);
   assert.equal(both[0][1].id, both[1][1].id);
 
+  // A suggested feature comes the same way and is found by its category.
+  const [idea, { id: wish }] = await send(report(5, { title: "A dark map", category: "idea", error: "", fingerprint: "", files: {} }));
+  assert.equal(idea, 201);
+  assert.deepEqual((await call("v1/reports?category=idea"))[1].reports.map((r) => r.id), [wish]);
+  await call(`v1/reports/${wish}`, "DELETE");
+
   // What is not a report is refused.
   for (const bad of [report(3, { title: " " }), report(3, { category: "x" }), report(3, { frequency: 1 }), report(3, { key: "../x" }), report(3, { files: { "../x.log": "" } }), report(3, { files: { "a.exe": "" } }), report(3, { files: { "a.log": 1 } }), "no json", "[]"])
     assert.equal((await send(bad))[0], 400, JSON.stringify(bad));

@@ -1710,6 +1710,14 @@ export const de: Record<string, string> = {
   "Switch the other mod off, or uninstall it.": "Schalte die andere Mod aus oder deinstallier sie.",
   "Turn VISE on in Your mods.": "Schalte VISE unter „Deine Mods“ ein.",
   "VISE's vise-luau.asi is missing or off": "VISEs vise-luau.asi fehlt oder ist aus",
+  // Suggest a feature
+  "Suggest a feature": "Idee vorschlagen",
+  "Thank you. Your idea was sent.": "Danke. Deine Idee wurde gesendet.",
+  "Send idea": "Idee senden",
+  "What would make Palm better? Only Palm's developer reads it.": "Was würde Palm besser machen? Nur Palms Entwickler liest es.",
+  "What is your idea?": "Was ist deine Idee?",
+  "How would it work, and what would it help with? (optional)": "Wie würde es funktionieren, und wobei würde es helfen? (freiwillig)",
+  "Palm sends this text and the versions of Palm, Windows and your runner. No logs, no list of mods.": "Palm sendet diesen Text und die Versionen von Palm, Windows und deinem Runner. Keine Protokolle, keine Liste deiner Mods.",
   // Report a problem
   "{name} could not be installed": "{name} ließ sich nicht installieren",
   "Something went wrong in Palm.": "In Palm ist etwas schiefgegangen.",

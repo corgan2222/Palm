@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ArrowUpCircle, Check, CircleHelp, Compass, Cpu, Download, House, Keyboard, ScrollText, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
+import { ArrowUpCircle, Check, CircleHelp, Compass, Cpu, Download, House, Keyboard, Lightbulb, ScrollText, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
 import { api, MOD_FILES, pickLauncher, versionText, type Boot, type Catalogue, type Draft, type Installed, type Item, type Updates, type Word, VICEHOOK, VISE } from "./api";
 import { again, useInstaller, type Failed } from "./install";
 import { en, resolve, setLang, t, tn, tr } from "./i18n";
@@ -26,6 +26,7 @@ import { Legal } from "./pages/Legal";
 import { Runners } from "./pages/Runners";
 import { AskAi, type AiCase } from "./pages/AskAi";
 import { Report } from "./pages/Report";
+import { Suggest } from "./pages/Suggest";
 import { note, reported } from "./problems";
 
 // The look chosen last time, so the start screen has it before the settings are read.
@@ -106,6 +107,7 @@ export function App() {
   const [tick, setTick] = useState(0);
   const [toasts, setToasts] = useState<{ id: number; text: string; bad?: boolean; leaving?: boolean; action?: Action; report?: Partial<Draft> }[]>([]);
   const [reporting, setReporting] = useState<Partial<Draft> | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
   const version = boot?.version ?? "";
   const versionRef = useRef(version);
   versionRef.current = version;
@@ -356,6 +358,7 @@ export function App() {
         boot, setBoot, setPalmUpdate, catalogue, loading, refreshCatalogue, installed, updates: live, reload, tick, items, page, jobs, toast, attempt,
         askAi: setAi,
         report: (start) => setReporting(start ?? {}),
+        suggest: () => setSuggesting(true),
         install: (t) => void install(t),
         putBack: (list) =>
           void (async () => {
@@ -572,6 +575,10 @@ export function App() {
                   {wide && <span>{playLabel(boot)}</span>}
                 </button>
               )}
+              <button type="button" aria-label={t("Suggest a feature")} title={t("Suggest a feature")} onClick={store.suggest}>
+                <Lightbulb size={21} />
+                {wide && <span>{t("Suggest a feature")}</span>}
+              </button>
               <button type="button" aria-label={t("FAQ")} title={`${t("FAQ")}: ${t("Help and answers to common questions")}`} aria-current={page === "help" && !mod ? "page" : undefined} onClick={() => {
                   if (page !== "help" || mod) play("nav");
                   store.go("help");
@@ -636,6 +643,10 @@ export function App() {
                 <span>{playLabel(boot)}</span>
               </Button>
             )}
+            <button type="button" onClick={store.suggest}>
+              <Lightbulb size={19} />
+              <span>{t("Suggest a feature")}</span>
+            </button>
             <button type="button" title={t("Help and answers to common questions")} aria-current={page === "help" && !mod ? "page" : undefined} onClick={() => {
                 if (page !== "help" || mod) play("nav");
                 store.go("help");
@@ -696,6 +707,7 @@ export function App() {
       )}
       {ask && <AskDialog key={ask.review?.token ?? ask.uid} ask={ask} />}
       {ai && <AskAi c={ai} onClose={() => setAi(null)} />}
+      {suggesting && <Suggest onClose={() => setSuggesting(false)} />}
       {reporting && <Report start={reporting} repo={boot.repo} version={boot.version} onClose={() => setReporting(null)} />}
       {finding && <Finder onClose={() => setFinding(false)} />}
       {legal && store && (

@@ -1,6 +1,6 @@
 # Palm's report inbox
 
-Where "Report a problem" in Palm sends its reports: a Cloudflare Worker (`worker.js`) with a D1 database
+Where "Report a problem" and "Suggest a feature" in Palm send what users write: a Cloudflare Worker (`worker.js`) with a D1 database
 (`schema.sql`). Both fit Cloudflare's free plan, which needs no payment card.
 
 - Anyone can send a report (`POST /v1/reports`). Palm is open source, so a key inside it would protect nothing.
@@ -35,6 +35,7 @@ On another PC, copy `.palm-reports.json` there. To change the key, delete that f
 
 - Claude Code: "Check for new Palm reports, investigate the latest problems, and fix anything you can reproduce."
   It follows `.claude/skills/palm-reports`.
+- Suggested features: `node scripts/reports.mjs list --category idea`, or the category on the Worker's page.
 - By hand: `node scripts/reports.mjs`, or open the Worker's address and enter the key (`node scripts/reports.mjs key`).
 - Someone wants their report gone: `node scripts/reports.mjs delete <id> --yes`.
 

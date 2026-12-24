@@ -2,7 +2,7 @@
 // is open source and a key inside it would be no secret. Everything else needs the developer's key.
 import { page } from "./dashboard.js";
 
-const CATEGORIES = ["crash", "install", "download", "runner", "compatibility", "ui", "performance", "other"];
+const CATEGORIES = ["crash", "install", "download", "runner", "compatibility", "ui", "performance", "other", "idea"];
 const FREQUENCIES = ["once", "sometimes", "always"];
 const STATUSES = ["new", "investigating", "fixing", "resolved", "closed"];
 const OPEN = "('new', 'investigating', 'fixing')";

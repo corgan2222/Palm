@@ -47,6 +47,8 @@ export type Store = {
   askAi: (c: AiCase) => void;
   /** Open "Report a problem", filled in as far as known. */
   report: (start?: Partial<Draft>) => void;
+  /** Open "Suggest a feature". */
+  suggest: () => void;
   /** Run something, showing any failure. Returns whether it worked. */
   attempt: (f: () => Promise<unknown>, done?: string) => Promise<boolean>;
 };

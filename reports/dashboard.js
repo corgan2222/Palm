@@ -46,7 +46,7 @@ textarea { width: 100%; min-height: 70px; } summary { cursor: pointer; padding: 
 "use strict";
 const $ = (id) => document.getElementById(id);
 const NAMES = { new: "New", investigating: "Investigating", fixing: "Fix in progress", resolved: "Resolved", closed: "Closed" };
-const CATS = { crash: "Application crash", install: "Mod installation", download: "Download", runner: "Runner", compatibility: "Compatibility", ui: "Interface", performance: "Performance", other: "Other" };
+const CATS = { crash: "Application crash", install: "Mod installation", download: "Download", runner: "Runner", compatibility: "Compatibility", ui: "Interface", performance: "Performance", other: "Other", idea: "Feature suggestion" };
 for (const k in CATS) $("category").append(new Option(CATS[k], k));
 let open = "", asked = 0;
 function el(tag, text, more) { const e = document.createElement(tag); if (text) e.textContent = text; return Object.assign(e, more || {}); }
@@ -84,7 +84,7 @@ async function show(id) {
   box.replaceChildren(el("h2", r.title), el("p", [r.id, when(r.at), CATS[r.category], "Palm " + r.version + " (" + r.build + ")", r.os, r.runner].filter(Boolean).join(" · "), { className: "soft" }));
   const part = (name, text) => text && box.append(el("h3", name), el("p", text, { className: "text" }));
   part("Description", r.description); part("Steps", r.steps); part("Expected", r.expected); part("What happened", r.actual);
-  part("How often", { once: "Once", sometimes: "Now and then", always: "Every time" }[r.frequency]); part("Error", r.error);
+  if (r.category !== "idea") part("How often", { once: "Once", sometimes: "Now and then", always: "Every time" }[r.frequency]); part("Error", r.error);
   if (r.fingerprint) box.append(el("button", "Show reports of the same error", { type: "button", onclick: guard(async () => { $("q").value = r.error.slice(0, 80); $("status").value = ""; await load(); }) }));
   box.append(el("h3", "Diagnostic files"));
   for (const name in r.files) {

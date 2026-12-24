@@ -9,7 +9,7 @@ import { parseArgs } from "node:util";
 const HELP = `node scripts/reports.mjs <command>
 
   list [--status new|investigating|fixing|resolved|closed|open|all] [--category c] [--version v] [--search text]
-                        open reports, newest first
+                        open reports, newest first; suggested features are --category idea
   get <id>...           save reports with their diagnostic files under .reports/<id>/
   fetch                 the same for every new report
   groups                the same errors together, with their Palm versions and fixes

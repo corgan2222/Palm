@@ -1422,7 +1422,7 @@ dialog .body > * + * {
     grid-template-columns: repeat(2, max-content minmax(0, 1fr));
   }
   .shell {
-    grid-template-columns: 178px minmax(0, 1fr);
+    grid-template-columns: 190px minmax(0, 1fr);
   }
   main {
     padding-inline: 20px;
@@ -2482,8 +2482,14 @@ nav.rail > button {
 }
 /* Room for the update button in the smallest window. */
 @media (max-height: 700px) {
+  nav > button {
+    padding-block: 4px;
+  }
+  nav.rail {
+    gap: 2px;
+  }
   nav.rail > button:not(.rail-logo) {
-    height: 36px;
+    height: 33px;
   }
 }
 nav.rail > button[aria-current] {
@@ -3593,7 +3599,7 @@ nav.rail > .rail-logo b {
   color: var(--text);
 }
 [data-layout="rail"][data-rail="wide"].shell {
-  grid-template-columns: 196px minmax(0, 1fr);
+  grid-template-columns: 206px minmax(0, 1fr);
 }
 nav.rail.wide {
   align-items: stretch;
