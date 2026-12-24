@@ -343,6 +343,8 @@ export const api = {
   importSaves: (from: string, to: string) => invoke<void>("import_saves", { from, to }),
   copyUndo: (to: string, done: Copied[]) => invoke<string[]>("copy_undo", { to, done }),
   findFolders: () => invoke<{ games: Candidate[]; runners: Candidate[] }>("find_folders"),
+  /** The list from last time, at once; null when there is none or a newer one is loaded. */
+  catalogueKept: () => invoke<Catalogue | null>("catalogue_kept"),
   catalogue: (fresh: boolean) => invoke<Catalogue>("catalogue", { fresh }),
   releases: (uid: string, fresh = false) => invoke<Release[]>("releases", { uid, fresh }),
   readme: (uid: string) => invoke<string>("readme", { uid }),
