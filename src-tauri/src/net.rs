@@ -259,6 +259,15 @@ impl Net {
         std::fs::read(self.dir.join(&key)).ok().filter(|_| meta.url == url)
     }
 
+    /// Where the small copy of a saved picture belongs, and whether it is there and as new as the picture.
+    pub fn small_copy(&self, url: &str) -> (PathBuf, bool) {
+        let body = self.dir.join(hex::encode(Sha256::digest(url.as_bytes())));
+        let copy = body.with_extension("small");
+        let at = |p: &PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+        let good = at(&copy).zip(at(&body)).is_some_and(|(c, b)| c >= b);
+        (copy, good)
+    }
+
     /// `None` means "not modified".
     async fn fetch(&self, url: &str, etag: Option<&str>, max: usize) -> Result<Option<(Vec<u8>, Option<String>)>> {
         let host = reqwest::Url::parse(url)?.host_str().unwrap_or_default().to_string();
@@ -313,12 +322,44 @@ impl Net {
         fsx::read_json(&self.dir.join(format!("{name}.kept"))).unwrap_or_default()
     }
 
+    /// Delete saved pictures last checked before `before`. One that a list still shows is checked again
+    /// every week. Pages stay: some are kept until the site changes them, to ask less of it.
+    pub fn tidy(&self, before: u64) -> Result<u64> {
+        let mut freed = 0;
+        for e in std::fs::read_dir(&self.dir)?.flatten() {
+            let note = e.path();
+            if note.extension().is_none_or(|x| x != "json") {
+                continue;
+            }
+            let Ok(meta) = fsx::read_json::<Meta>(&note) else { continue };
+            let body = note.with_extension("");
+            if meta.at >= before || !starts_as_picture(&body) {
+                continue;
+            }
+            let size = std::fs::metadata(&body).map_or(0, |m| m.len());
+            // One that is being read right now goes next time.
+            if std::fs::remove_file(&body).is_ok() {
+                let _ = std::fs::remove_file(&note);
+                let _ = std::fs::remove_file(note.with_extension("small"));
+                freed += size;
+            }
+        }
+        Ok(freed)
+    }
+
     pub fn clear(&self) -> Result<()> {
         if self.dir.exists() {
             std::fs::remove_dir_all(&self.dir)?;
         }
         Ok(())
     }
+}
+
+fn starts_as_picture(file: &std::path::Path) -> bool {
+    use std::io::Read;
+    let mut b = [0; 12];
+    std::fs::File::open(file).and_then(|mut f| f.read_exact(&mut b)).is_ok()
+        && (b.starts_with(b"\x89PNG") || b.starts_with(&[0xFF, 0xD8]) || b.starts_with(b"GIF8") || (b.starts_with(b"RIFF") && b.ends_with(b"WEBP")))
 }
 
 pub fn friendly(host: &str, e: &reqwest::Error) -> anyhow::Error {
@@ -364,6 +405,28 @@ mod tests {
 
     fn ok(body: &str) -> String {
         format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+    }
+
+    #[test]
+    fn tidying_takes_only_old_pictures() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("cache");
+        std::fs::create_dir_all(&dir).unwrap();
+        let net = Net::new(dir.clone(), None).unwrap();
+        let png = b"\x89PNG\r\n\x1a\n and the rest";
+        for (name, bytes, at) in [("old", &png[..], 10), ("new", png, 100), ("page", b"<html>an old page</html>", 10)] {
+            std::fs::write(dir.join(name), bytes).unwrap();
+            fsx::write_json(&dir.join(format!("{name}.json")), &Meta { url: name.into(), etag: None, at }).unwrap();
+        }
+        std::fs::write(dir.join("old.small"), "small").unwrap();
+        std::fs::write(dir.join("new.small"), "small").unwrap();
+        std::fs::write(dir.join("list.kept"), "[]").unwrap();
+        std::fs::write(dir.join("damaged.json"), "{").unwrap();
+        assert_eq!(net.tidy(50).unwrap(), png.len() as u64);
+        let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["damaged.json", "list.kept", "new", "new.json", "new.small", "page", "page.json"]);
+        assert_eq!(net.tidy(50).unwrap(), 0);
     }
 
     fn signed_in(api: &str, dir: &std::path::Path) -> Net {

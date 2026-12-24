@@ -28,6 +28,7 @@ pub mod saves;
 pub mod security;
 pub mod sets;
 pub mod signin;
+pub mod small;
 pub mod sources;
 pub mod streamdeck;
 pub mod transfer;

@@ -209,7 +209,7 @@ export function Art({ mod, big }: { mod: Pick<ModInfo, "image" | "name" | "categ
         </span>
       ) : (
         <img
-          src={thumb(mod.image!)}
+          src={thumb(mod.image!, !big)}
           alt=""
           loading="lazy"
           decoding="async"
