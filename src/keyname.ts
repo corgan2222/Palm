@@ -31,6 +31,18 @@ export function keyCode(e: Pressed): number | null {
   return e.keyCode + (e.ctrlKey ? 0x100 : 0) + (e.shiftKey ? 0x200 : 0) + (e.altKey ? 0x400 : 0);
 }
 
+const CODES: Record<number, string> = { 19: "Pause", 33: "PageUp", 34: "PageDown", 35: "End", 36: "Home", 45: "Insert", 46: "Delete", 106: "Multiply", 107: "Add", 109: "Subtract", 110: "Decimal", 111: "Divide" };
+
+/** The name of the key a file writes as a key code, such as `119` or `Ctrl+0x77`: F8. Null where the value is no code. */
+export function codeName(value: string): string | null {
+  const parts = value.trim().replace(/^["']|["']$/g, "").split("+");
+  const last = parts.pop()!.trim();
+  if (!(/^0x[0-9a-f]+$/i.test(last) || (!parts.length && /^\d{2,3}$/.test(last)))) return null;
+  const n = Number(last);
+  const key = n >= 0x70 && n <= 0x87 ? `F${n - 0x6f}` : (n >= 48 && n <= 57) || (n >= 65 && n <= 90) ? String.fromCharCode(n) : n >= 96 && n <= 105 ? `Numpad${n - 96}` : CODES[n];
+  return key ? [...parts.map((p) => p.trim()), key].join("+") : null;
+}
+
 /**
  * The pressed key written the way `old` is written: `0x75` stays a key code, `VK_F6` keeps its prefix,
  * `INSERT` stays upper case. A modifier held with the key is written in front, as `Alt+F11`:
@@ -41,6 +53,8 @@ export function keyText(e: Pressed, old: string): string | null {
   if (!name) return null;
   const was = old.trim().replace(/^["']|["']$/g, "");
   const last = was.split("+").pop()!.trim();
+  // A plain number is a Windows key code; it has no room for Ctrl, Shift or Alt.
+  if (/^\d{2,3}$/.test(was)) return String(e.keyCode);
   let key: string;
   if (/^0x[0-9a-f]+$/i.test(last)) key = last.slice(0, 2) + e.keyCode.toString(16).toUpperCase().padStart(2, "0");
   else if (/^VK_/i.test(last)) key = name.length === 1 ? name : `VK_${name.toUpperCase()}`;

@@ -202,7 +202,8 @@ pub fn is_settings(p: &Path) -> bool {
 /// Text files with a mod's options: its own, or ones it made beside itself.
 pub fn option_files(rec: &Record) -> Vec<PathBuf> {
     let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-    let stem = |p: &Path| p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+    // `native_input.dll` keeps its options in `native-input.ini`.
+    let stem = |p: &Path| p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase().replace(['-', ' '], "_");
     let opts = |p: &Path| is_settings(p) && !name(p).ends_with(".txt") && name(p) != "mod.json" && name(p) != "vise-bundle.json";
     let mut out: Vec<PathBuf> = rec.files.iter().filter(|f| !f.game && opts(&f.path) && f.path.is_file()).map(|f| f.path.clone()).collect();
     for f in rec.files.iter().filter(|f| f.slot.is_some()) {

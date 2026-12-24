@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
 import { api, VICEHOOK, type KeyUse, type ModKeys } from "../api";
 import { Button, Head, Modal, Switch, useStore } from "../ui";
 import { fields, setValue } from "../ini";
-import { keyCode, keyText } from "../keyname";
+import { keyCode, keyText, codeName } from "../keyname";
 import { Options } from "./Installed";
 import { Keyboard, own } from "./Keyboard";
 import { keyLabel } from "./Loaders";
@@ -12,6 +12,12 @@ import { t, tn, tr } from "../i18n";
 
 const from = (k: KeyUse) =>
   k.file ? t("from {file}", { file: k.file }) : k.origin === "loader" ? t("menu of the loader") : k.origin === "runner" ? t("built into the runner") : t("from the description");
+
+/** Xbox and PlayStation name of each button. Mods write the Xbox one. */
+const PADS: Record<string, string> = { A: "✕", B: "○", X: "□", Y: "△", LB: "L1", RB: "R1", LT: "L2", RT: "R2", LS: "L3", RS: "R3", View: "Create", Menu: "Options", Up: "↑", Down: "↓", Left: "←", Right: "→" };
+const onPlayStation = (key: string) => key.replace(/^Pad /, "").split("+").map((b) => PADS[b] ?? b).sort((a, b) => Number(/[↑↓←→]/.test(a)) - Number(/[↑↓←→]/.test(b))).join("+");
+/** A button the way this file writes it: `DPAD_UP` where it does so, else `UP`. */
+const padWord = (b: string, seen: string) => (/^(Up|Down|Left|Right)$/.test(b) ? (/dpad_/i.exec(seen)?.[0] ?? "") : "").toUpperCase() + b.toUpperCase();
 
 /** Change one key in the mod's own settings file: press the new key, or type it. Only that line changes. */
 function KeyEdit({ mod, use, onClose }: { mod: ModKeys; use: KeyUse; onClose: () => void }) {
@@ -35,6 +41,10 @@ function KeyEdit({ mod, use, onClose }: { mod: ModKeys; use: KeyUse; onClose: ()
   // Two sections may each have an option of this name; Palm cannot tell which one is meant, so it changes neither.
   const named = fields(unix).filter((f) => f.name === option);
   const field = named.length === 1 ? named[0] : undefined;
+  // A file may keep the key as a number, 119 for F8. That number says nothing to people: they see the key.
+  const coded = !use.pad && !!field && codeName(field.value) !== null;
+  const shown = (v: string) => (use.pad ? null : codeName(v)) ?? v;
+  const label = (v: string) => (coded ? keyLabel(shown(v)) : v);
   const save = async () => {
     setBusy(true);
     try {
@@ -77,14 +87,16 @@ function KeyEdit({ mod, use, onClose }: { mod: ModKeys; use: KeyUse; onClose: ()
       {field && (
         <>
           <label className="field">
-            {t("Press the new key here, or type it")}
+            {use.pad ? t("Choose the controller buttons to hold together") : coded ? t("Press the new key here") : t("Press the new key here, or type it")}
             <input
               autoFocus
               className="keybox"
-              value={value}
+              value={label(value)}
+              readOnly={coded}
               spellCheck={false}
               onChange={(e) => setVal(e.target.value)}
               onKeyDown={(e) => {
+                if (use.pad) return;
                 // Editing keys and Escape keep their meaning; everything that names a key is taken as the key.
                 if (["Backspace", "Tab", "Escape", "Enter", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
                 const key = keyText(e, field.value);
@@ -94,9 +106,23 @@ function KeyEdit({ mod, use, onClose }: { mod: ModKeys; use: KeyUse; onClose: ()
               }}
             />
           </label>
+          {use.pad && (
+            <div className="padkeys" role="group" aria-label={t("Controller buttons")}>
+              {Object.entries(PADS).map(([b, ps]) => {
+                const word = padWord(b, `${field.hint} ${field.value}`);
+                const held = value.split("+").map((v) => v.trim().toUpperCase()).filter((v) => v && v !== "NONE");
+                const on = held.includes(word);
+                return (
+                  <button key={b} type="button" aria-pressed={on} onClick={() => setVal((on ? held.filter((v) => v !== word) : [...held, word]).join("+"))}>
+                    <b>{b}</b> <small>{ps}</small>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {field.hint && <p className="soft">{t("The file says: {hint}", { hint: field.hint })}</p>}
-          <p className="soft">{t("Now: {value}. Palm writes the key the way this file already writes it and changes only this line. Most mods read it when the game starts.", { value: field.value })}</p>
-          <p className="soft">{t("Hold Ctrl, Shift or Alt with the key for a combination such as Alt+F11. Not every mod reads combinations: its own notes say.")}</p>
+          <p className="soft">{t("Now: {value}. Palm writes the key the way this file already writes it and changes only this line. Most mods read it when the game starts.", { value: label(field.value) })}</p>
+          {!use.pad && !/^\d+$/.test(field.value) && <p className="soft">{t("Hold Ctrl, Shift or Alt with the key for a combination such as Alt+F11. Not every mod reads combinations: its own notes say.")}</p>}
         </>
       )}
     </Modal>
@@ -105,6 +131,11 @@ function KeyEdit({ mod, use, onClose }: { mod: ModKeys; use: KeyUse; onClose: ()
 
 /** ViceHook's own keys have no line in its settings until one is chosen, so Palm writes it by name. */
 const ofHook = (m: ModKeys, k: KeyUse) => m.uid === VICEHOOK && k.origin === "loader" && k.action !== "ViceMenu";
+/** Saved by a mod's script, not a line in a settings file. */
+const ofScript = (k: KeyUse) => k.origin === "settings" && !!k.path?.toLowerCase().endsWith(".json");
+const why = (k: KeyUse) => (ofScript(k) ? t("Change this key in the mod's own menu in the game") : k.origin === "loader" ? t("Switch it at the loader under Your mods") : k.origin === "text" ? t("Palm finds this key only in the description. If it can be changed, then in the mod's own menu in the game.") : t("This key is built into the runner and cannot be changed"));
+/** The runner's keys are the game's own controls; they are not switched off here. */
+const canSwitch = (m: ModKeys, k: KeyUse) => k.can && !!m.record && m.uid !== "runner";
 const canEdit = (k: KeyUse, m: ModKeys) => k.editable || ofHook(m, k);
 
 function HookEdit({ use, onClose }: { use: KeyUse; onClose: () => void }) {
@@ -152,7 +183,7 @@ const showMore = (n: number) => tn(n, "Show 1 more key", "Show {n} more keys");
 
 /** The keys two switched-on mods both state. A loader's menu that is off does not count. */
 function clashes(all: ModKeys[]): { key: string; names: string[] }[] {
-  const uses = all.filter((m) => m.on).flatMap((m) => [...new Set(m.keys.filter((k) => !k.off && !k.inside).map((k) => k.key))].map((key) => ({ key, name: m.name })));
+  const uses = all.filter((m) => m.on).flatMap((m) => [...new Set(m.keys.filter((k) => k.key && !k.off && !k.inside).map((k) => k.key))].map((key) => ({ key, name: m.name })));
   return [...new Set(uses.map((u) => u.key))].map((key) => ({ key, names: uses.filter((u) => u.key === key).map((u) => u.name) })).filter((c) => c.names.length > 1);
 }
 
@@ -228,6 +259,12 @@ function Keys() {
   // A mod that is the game's controls names a hundred keys; the first ones show until the rest is asked for.
   const [whole, setWhole] = useState<string[]>([]);
   const [withOff, setWithOff] = useState(false);
+  // One switched here stays in the list until the page is left, so the switch does not vanish under the mouse.
+  const [touched, setTouched] = useState<string[]>([]);
+  const mark = (m: ModKeys, k: KeyUse) => `${m.uid}|${k.path}|${k.action}`;
+  const clicks = useRef(0);
+  const queue = useRef(Promise.resolve());
+  const touch = (m: ModKeys, uses: KeyUse[]) => setTouched((was) => [...was, ...uses.map((k) => mark(m, k))]);
   // A mod's description comes from the catalogue, which Discover loads; here it is asked for when it is not there yet.
   useEffect(() => {
     if (!s.catalogue && !s.loading) void s.refreshCatalogue(false);
@@ -239,10 +276,27 @@ function Keys() {
   const twice = shared.map((c) => c.key);
   const running = s.boot.runner?.running;
   // What is switched off does nothing in the game, so it shows only when asked for.
-  const active = all.filter((m) => m.on).map((m) => ({ ...m, keys: m.keys.filter((k) => !k.off) })).filter((m) => m.keys.length || m.idleFile);
+  const active = all.filter((m) => m.on).map((m) => ({ ...m, keys: m.keys.filter((k) => !k.off || touched.includes(mark(m, k))) })).filter((m) => m.keys.length || m.idleFile);
   const count = (list: ModKeys[]) => list.reduce((n, m) => n + m.keys.length, 0);
   const idle = count(all) - count(active);
   const list = withOff ? all : active;
+  // The keyboard and the Stream Deck know keys only, not controller buttons or an empty option.
+  const pressable = all.map((m) => ({ ...m, keys: m.keys.filter((k) => k.key && !k.pad) }));
+  // The switch moves at once and the file is written behind it, one click after the other. Then the list
+  // is read again: it says what the files really hold, also when a change failed.
+  const flip = (m: ModKeys, uses: KeyUse[], on: boolean, write: () => Promise<void>) => {
+    const mine = uses.map((k) => mark(m, k));
+    touch(m, uses);
+    setAll((was) => was && was.map((x) => (x.uid !== m.uid ? x : { ...x, keys: x.keys.map((k) => (mine.includes(mark(x, k)) ? { ...k, off: !on, back: true } : k)) })));
+    const turn = ++clicks.current;
+    queue.current = queue.current.then(async () => {
+      await s.attempt(write);
+      const now = turn === clicks.current ? await api.keybindings().catch(() => null) : null;
+      if (now && turn === clicks.current) setAll(now);
+    });
+  };
+  const turn = (m: ModKeys, uses: KeyUse[], on: boolean) => flip(m, uses, on, () => api.switchKeys(m.record!, uses, on));
+  const loose = (m: ModKeys) => m.keys.filter((k) => canSwitch(m, k) && !k.off && !k.inside);
   return (
     <>
       <InGame all={all} now={now} setNow={setNow} />
@@ -259,6 +313,8 @@ function Keys() {
           ))}
         </section>
       )}
+      <p className="soft">{t("The switch takes a key or controller button away from a mod; the rest of the mod keeps working. Palm remembers it for switching it on again. It counts from the next start of the game.")}</p>
+      {running && <p className="soft">{t("Close the game to change keys.")}</p>}
       {idle > 0 && (
         <Button onClick={() => setWithOff(!withOff)}>{withOff ? t("Hide keys that are switched off") : tn(idle, "Show 1 key that is switched off", "Show {n} keys that are switched off")}</Button>
       )}
@@ -271,6 +327,11 @@ function Keys() {
                   {m.name}
                 </button>
                 {!m.on && <small> {t("off")}</small>}
+                {m.on && loose(m).length > 1 && (
+                  <button type="button" className="all-off" disabled={running} onClick={() => turn(m, loose(m), false)}>
+                    {t("Switch all off")}
+                  </button>
+                )}
                 {m.idleFile && (
                   <small className="idle">
                     {t("Keyboard and mouse controls are off, so the keys in {file} do nothing.", { file: m.idleFile.replace(/^.*[\\/]/, "") })}{" "}
@@ -283,9 +344,11 @@ function Keys() {
               <ul className="uses">
                 {(whole.includes(m.uid) ? m.keys : first(m)).map((k) => (
                   <li key={k.key + k.action} className={`${m.on && !k.off && !k.inside && twice.includes(k.key) ? "clash" : ""} ${k.off || k.inside ? "dim" : ""}`}>
-                    <kbd>{keyLabel(k.key)}</kbd>
+                    <kbd>{k.key ? keyLabel(k.key) : k.off ? "–" : "?"}</kbd>
                     <span>
                       {k.origin === "loader" || k.origin === "runner" ? t(k.action) : k.action}
+                      {!k.key && !k.off && ` (${t("empty: the mod may use its own default")})`}
+                      {k.pad && k.key && <span className="ps"> · PlayStation: {onPlayStation(k.key)}</span>}
                       {k.off ? ` (${t("off")})` : k.inside && ` (${t("only inside the mod")})`}
                     </span>
                     {k.path && m.record ? (
@@ -302,13 +365,24 @@ function Keys() {
                     <button
                       type="button"
                       className="icon"
+                      style={k.origin === "text" ? { visibility: "hidden" } : undefined}
                       disabled={!canEdit(k, m) || running}
-                      title={canEdit(k, m) ? t("Change this key") : k.origin === "loader" ? t("Change this key in the menu itself") : k.origin === "runner" ? t("This key is built into the runner and cannot be changed") : m.uid === "runner" ? t("Change this key in the runner's own launcher") : t("Palm found this key in the description, not in a settings file, so it cannot change it")}
+                      title={canEdit(k, m) ? t("Change this key") : ofScript(k) ? why(k) : k.origin === "loader" ? t("Change this key in the menu itself") : k.origin === "runner" ? t("This key is built into the runner and cannot be changed") : m.uid === "runner" ? t("Change this key in the runner's own launcher") : t("Palm found this key in the description, not in a settings file, so it cannot change it")}
                       aria-label={t("Change the key for {option}", { option: k.action })}
                       onClick={() => setEdit({ mod: m, use: k })}
                     >
                       <Pencil size={15} />
                     </button>
+                    {canSwitch(m, k) ? (
+                      // Palm does not know a key that was already off when it came: then it asks for one.
+                      <Switch on={!k.off} disabled={running} label={t("{option} in {name}", { option: k.action, name: m.name })} onChange={(on) => (on && !k.back ? setEdit({ mod: m, use: k }) : turn(m, [k], on))} />
+                    ) : ofHook(m, k) ? (
+                      <Switch on={!k.off} disabled={running} label={t("{option} in {name}", { option: t(k.action), name: m.name })} onChange={(on) => flip(m, [k], on, () => api.hookKeys(on, k.action))} />
+                    ) : (
+                      <i className="no-switch" title={why(k)}>
+                        {k.origin === "runner" ? t("fixed") : k.origin === "text" || ofScript(k) ? t("only in game") : ""}
+                      </i>
+                    )}
                   </li>
                 ))}
                 {m.keys.length > first(m).length && (
@@ -326,8 +400,8 @@ function Keys() {
         !all.length && <p className="soft">{t("No installed mod names a key.")}</p>
       )}
       </section>
-      <Keyboard all={[...all, ...own(now)]} shared={twice} canEdit={(k, m) => canEdit(k, m) && !running} onEdit={(mod, use) => setEdit({ mod, use })} />
-      <StreamDeck all={[...all, ...own(now)]} />
+      <Keyboard all={[...pressable, ...own(now)]} shared={twice} canEdit={(k, m) => canEdit(k, m) && !running} onEdit={(mod, use) => setEdit({ mod, use })} />
+      <StreamDeck all={[...pressable, ...own(now)]} />
       {edit && (ofHook(edit.mod, edit.use) ? <HookEdit use={edit.use} onClose={() => setEdit(null)} /> : <KeyEdit mod={edit.mod} use={edit.use} onClose={() => setEdit(null)} />)}
       {file && (
         <Options
