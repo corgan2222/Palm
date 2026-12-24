@@ -404,10 +404,14 @@ impl App {
     pub(crate) fn options_of(&self, rec: &Record) -> Vec<PathBuf> {
         // The data folder is the one the game's title folder lies in.
         let roots: Vec<PathBuf> = match self.runner() {
-            Ok(Some(r)) if runner::same_path(&r.dir, &rec.runner_dir) => self.titles(&r).iter().filter_map(|t| t.parent().map(Path::to_path_buf)).collect(),
+            Ok(Some(r)) if runner::same_path(&r.dir, &rec.runner_dir) => self.data_roots(&r),
             _ => vec![],
         };
         library::all_option_files(rec, &roots)
+    }
+    /// The data folders of the runner's titles, where some mods keep their settings.
+    fn data_roots(&self, r: &Runner) -> Vec<PathBuf> {
+        self.titles(r).iter().filter_map(|t| t.parent().map(Path::to_path_buf)).collect()
     }
     fn titles(&self, r: &Runner) -> Vec<PathBuf> {
         saves::folders(r, launcher().as_ref(), &local())
@@ -1788,7 +1792,7 @@ impl App {
 }
 
 /// One key a mod uses, and how Palm knows.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyUse {
     pub key: String,
@@ -1806,6 +1810,82 @@ pub struct KeyUse {
     pub off: bool,
     /// Works only in the mod's own menu or map, so it takes no key from the game or another mod.
     pub inside: bool,
+    /// Controller buttons, not a key.
+    pub pad: bool,
+    /// Palm can switch it off in the mod's settings.
+    pub can: bool,
+    /// Palm knows what to write to switch it on again.
+    pub back: bool,
+}
+
+/// What Palm switched off: by settings file and option, the value before and the one Palm wrote.
+type KeysOff = BTreeMap<String, BTreeMap<String, (String, String)>>;
+
+impl App {
+    fn keys_off_file(&self) -> PathBuf {
+        self.data.join("keys-off.json")
+    }
+    /// A missing or damaged file only means that Palm asks for the key when one is switched on again.
+    fn keys_off(&self) -> KeysOff {
+        fs::read(self.keys_off_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    /// The README as an earlier look at the mod's page left it in the cache. Nothing is fetched here.
+    fn readme_seen(&self, m: &ModInfo) -> String {
+        // A mod without a repository has its description on its page, not in a README.
+        if m.source == gta6modsfr::ID {
+            return gta6modsfr::about_seen(&self.net, m).unwrap_or_default();
+        }
+        if [boards::LIBERTY, boards::VICE].contains(&m.source.as_str()) {
+            return boards::seen(&self.net, m).map(|p| p.about).unwrap_or_default();
+        }
+        let url = forge::raw_base(m).filter(|_| !m.repo.is_empty()).map(|b| format!("{b}/README.md"));
+        url.and_then(|u| self.net.peek(&u)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
+    }
+
+    /// Key options the README of a mod lists for the `.ini` beside it, which may not be there yet.
+    fn documented_keys(&self, rec: &Record) -> Vec<(PathBuf, Vec<crate::keys::Stated>)> {
+        let info = lock(&self.catalogue).iter().find(|m| m.uid == rec.info.uid).cloned();
+        let readme = self.readme_seen(info.as_ref().unwrap_or(&rec.info));
+        let ini = rec.files.iter().filter(|f| f.slot.is_some() && f.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("asi") || e.eq_ignore_ascii_case("dll"))).map(|f| f.path.with_extension("ini"));
+        ini.map(|p| (crate::keys::documented(&readme, &p.file_name().unwrap_or_default().to_string_lossy()), p)).filter(|(k, _)| !k.is_empty()).map(|(k, p)| (p, k)).collect()
+    }
+
+    /// Switch keys of one mod off or on again in its own settings files.
+    fn switch_keys(&self, id: &str, uses: &[(PathBuf, String)], on: bool) -> Result<()> {
+        self.idle_runner()?;
+        let mut known = self.keys_off();
+        let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
+        for (path, option) in uses {
+            let text = match texts.get(path) {
+                Some(t) => t.clone(),
+                None => self.option_file(id, path)?,
+            };
+            let file = known.entry(test_key(path)).or_default();
+            let was = file.get(option).map(|(was, _)| was.clone());
+            let done = match crate::keys::script_of(path) {
+                Some(script) => crate::keys::switched_script(&text, &script, option, on, was.as_deref()),
+                None => crate::keys::switched(&text, option, on, was.as_deref()),
+            };
+            let (new, old, now) = done.with_context(|| format!("Palm cannot switch {option} by itself. Open the mod's settings to change it."))?;
+            if !on && old != now {
+                file.insert(option.clone(), (old, now));
+            }
+            texts.insert(path.clone(), new);
+        }
+        // First what brings the keys back, then the files.
+        fsx::write_json(&self.keys_off_file(), &known)?;
+        for (path, text) in &texts {
+            fsx::write_atomic(path, text.as_bytes())?;
+        }
+        Ok(())
+    }
+}
+
+/// Keys and controller buttons of one mod, off or on again. `uses`: settings file and option of each.
+#[tauri::command]
+async fn keys_switch(app: AppHandle, id: String, uses: Vec<(PathBuf, String)>, on: bool) -> Res<()> {
+    work(app, "Switching keys of a mod", move |s| s.switch_keys(&id, &uses, on)).await
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1985,36 +2065,59 @@ fn with_menus(mut keys: Vec<KeyUse>, mut menus: Vec<KeyUse>) -> Vec<KeyUse> {
 
 pub(crate) fn keybindings_now(s: &App) -> Result<Vec<ModKeys>> {
     let listed: Vec<ModInfo> = lock(&s.catalogue).clone();
-    // The README as an earlier look at the mod's page left it in the cache. Nothing is fetched here.
-    let told = |m: &ModInfo| -> Vec<(String, String)> {
-        // A mod without a repository has its description on its page, not in a README.
-        let readme = if m.source == gta6modsfr::ID {
-            gta6modsfr::about_seen(&s.net, m).unwrap_or_default()
-        } else if [boards::LIBERTY, boards::VICE].contains(&m.source.as_str()) {
-            boards::seen(&s.net, m).map(|p| p.about).unwrap_or_default()
-        } else {
-            let url = forge::raw_base(m).filter(|_| !m.repo.is_empty()).map(|b| format!("{b}/README.md"));
-            url.and_then(|u| s.net.peek(&u)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
-        };
-        crate::keys::mentions(&format!("{}\n{readme}", m.summary))
-    };
     let runner = s.runner()?;
     let records: Vec<Record> = s.library.load()?.into_iter().filter(|r| runner.as_ref().is_some_and(|x| runner::same_path(&x.dir, &r.runner_dir))).collect();
     let bases = runner.as_ref().map(|r| s.bases(r, &records)).unwrap_or_default();
     // Every menu a loader brings, also one that is off: it is still the answer to "which key was that".
     let menus = |b: &foundation::Foundation| -> Vec<KeyUse> {
-        b.menus.iter().map(|m| KeyUse { key: m.key.clone(), action: m.name.into(), origin: "loader", file: None, path: None, editable: false, off: !m.enabled, inside: false }).collect()
+        b.menus.iter().map(|m| KeyUse { key: m.key.clone(), action: m.name.into(), origin: "loader", file: None, path: None, editable: false, off: !m.enabled, inside: false, ..Default::default() }).collect()
     };
+    let switched_off = s.keys_off();
+    // Once for all mods: asking for the runner looks at every running program.
+    let roots = runner.as_ref().map(|r| s.data_roots(r)).unwrap_or_default();
     let mut out = vec![];
     for r in &records {
         let mut keys: Vec<KeyUse> = vec![];
-        for p in s.options_of(r) {
+        let is_loader = bases.iter().any(|b| b.record.as_deref() == Some(r.id.as_str()));
+        let listed_keys = if is_loader { vec![] } else { s.documented_keys(r) };
+        let mut paths = library::all_option_files(r, &roots);
+        paths.extend(listed_keys.iter().map(|(p, _)| p.clone()).filter(|p| !paths.contains(p)).collect::<Vec<_>>());
+        for p in paths {
             let file = p.file_name().map(|n| n.to_string_lossy().into_owned());
             let editable = p.extension().is_some_and(|e| ["ini", "cfg", "conf", "toml"].iter().any(|x| e.eq_ignore_ascii_case(x)));
-            let named = crate::keys::bindings_file(&p);
+            let mut stated = crate::keys::stated_file(&p);
+            for k in listed_keys.iter().filter(|(x, _)| *x == p).flat_map(|(_, k)| k) {
+                if !stated.iter().any(|x| x.name == k.name) {
+                    stated.push(k.clone());
+                }
+            }
+            // A loader's keys have their own switches under Loaders; its open options say nothing new.
+            let loader = is_loader;
+            stated.retain(|k| !loader || !k.pad && !k.key.is_empty());
+            let named: Vec<(String, String)> = stated.iter().map(|k| (k.name.clone(), k.key.clone())).collect();
             let inside = crate::keys::inside(&p, &named);
             let off = r.parked_with(&p);
-            keys.extend(named.into_iter().zip(inside).map(|((action, key), inside)| KeyUse { key, action, origin: "settings", file: file.clone(), path: Some(p.clone()), editable, off, inside }));
+            let mine = switched_off.get(&test_key(&p));
+            keys.extend(stated.into_iter().zip(inside).map(|(k, inside)| {
+                let by_palm = mine.and_then(|m| m.get(&k.name)).filter(|(_, now)| *now == k.value && !k.flips);
+                let back = k.flips || by_palm.is_some() || !k.home.is_empty();
+                // What a script saves has no line to edit: such a key is switched on again only when Palm knows which.
+                let script = !k.says.is_empty();
+                KeyUse {
+                    // One Palm switched off still says which key it had.
+                    key: by_palm.map_or(k.key, |(was, _)| k.says.iter().find(|(v, _)| v == was).map(|(_, x)| x.clone()).or_else(|| crate::keys::named(was, k.pad)).unwrap_or_default()),
+                    action: k.name,
+                    origin: "settings",
+                    file: file.clone(),
+                    path: Some(p.clone()),
+                    editable,
+                    off: off || k.off || by_palm.is_some(),
+                    inside,
+                    pad: k.pad,
+                    can: k.can && (editable || script && (!k.off || back)) && !off && !loader,
+                    back,
+                }
+            }));
         }
         let base = bases.iter().find(|b| b.record.as_deref() == Some(r.id.as_str()));
         if let Some(b) = base {
@@ -2022,9 +2125,14 @@ pub(crate) fn keybindings_now(s: &App) -> Result<Vec<ModKeys>> {
         }
         // What the description says, for a mod whose settings state no key. A loader's README is
         // written for mod authors and names keys of other mods, so its menus above are the whole answer.
-        if keys.is_empty() && base.is_none() {
-            let info = listed.iter().find(|m| m.uid == r.info.uid).unwrap_or(&r.info);
-            keys.extend(told(info).into_iter().take(TOLD).map(|(key, action)| KeyUse { key, action, origin: "text", file: None, path: None, editable: false, off: false, inside: false }));
+        let info = listed.iter().find(|m| m.uid == r.info.uid).unwrap_or(&r.info);
+        let page = if base.is_none() { format!("{}\n{}", info.summary, s.readme_seen(info)) } else { String::new() };
+        // The same for controller buttons, on their own: many settings files state only the key.
+        if !keys.iter().any(|k| k.pad) {
+            keys.extend(crate::keys::mentions_pad(&page).into_iter().take(TOLD).map(|(key, action)| KeyUse { key, action, origin: "text", pad: true, ..Default::default() }));
+        }
+        if !keys.iter().any(|k| !k.pad) {
+            keys.extend(crate::keys::mentions(&page).into_iter().take(TOLD).map(|(key, action)| KeyUse { key, action, origin: "text", file: None, path: None, editable: false, off: false, inside: false, ..Default::default() }));
         }
         if !keys.is_empty() {
             let name = base.map_or(r.info.name.as_str(), |b| b.name);
@@ -2043,7 +2151,7 @@ pub(crate) fn keybindings_now(s: &App) -> Result<Vec<ModKeys>> {
             .iter()
             .flat_map(|p| {
                 let file = p.file_name().map(|n| n.to_string_lossy().into_owned());
-                crate::keys::keyed_file(p).into_iter().map(move |(action, key)| KeyUse { key, action, origin: "settings", file: file.clone(), path: Some(p.clone()), editable: false, off: false, inside: false })
+                crate::keys::keyed_file(p).into_iter().map(move |(action, key)| KeyUse { key, action, origin: "settings", file: file.clone(), path: Some(p.clone()), editable: false, off: false, inside: false, ..Default::default() })
             })
             .collect();
         if !keys.is_empty() {
@@ -2071,7 +2179,7 @@ pub(crate) fn keybindings_now(s: &App) -> Result<Vec<ModKeys>> {
                 path: found.file.clone().filter(|_| !k.built_in),
                 editable: !k.built_in && !found.locked,
                 off: k.off,
-                inside: false,
+                ..Default::default()
             })
             .collect();
         if !keys.is_empty() || found.idle {
@@ -2705,7 +2813,14 @@ impl App {
             ensure!(found.settings.iter().any(|p| runner::same_path(p, path)), "That is not a settings file of this mod");
         } else {
             let rec = self.library.load()?.into_iter().find(|r| r.id == id).context("This mod is no longer installed")?;
-            ensure!(self.options_of(&rec).iter().any(|p| p == path), "That is not a settings file of this mod");
+            let there = self.options_of(&rec).iter().any(|p| p == path);
+            // An option only the README names is written out at its default, so it can be changed like any other.
+            if let Some((_, keys)) = self.documented_keys(&rec).into_iter().find(|(p, _)| p == path && (there || !p.exists())) {
+                let text = if there { fs::read_to_string(path).context("Palm can only edit plain UTF-8 text")? } else { String::new() };
+                ensure!(text.len() as u64 <= OPTIONS_MOST, "This file is too large to edit in Palm");
+                return Ok(crate::keys::completed(&text, &path.file_stem().unwrap_or_default().to_string_lossy(), &keys));
+            }
+            ensure!(there, "That is not a settings file of this mod");
         }
         ensure!(fs::metadata(path)?.len() <= OPTIONS_MOST, "This file is too large to edit in Palm");
         fs::read_to_string(path).context("Palm can only edit plain UTF-8 text")
@@ -3308,7 +3423,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             boot, dismiss_notice, save_settings, find_folders, catalogue, catalogue_kept, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, site_open, site_close, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
-            uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, own_matches, link_mod, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, keys_in_game, keyboard, vicehook_keys, stream_deck, stream_deck_save, stream_deck_install, stream_deck_link, stream_deck_export, program_icon, backups, restore_backup,
+            uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, own_matches, link_mod, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, keys_switch, keys_in_game, keyboard, vicehook_keys, stream_deck, stream_deck_save, stream_deck_install, stream_deck_link, stream_deck_export, program_icon, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, blocked, open_protection_history, restart_app, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, set_runner_test, forget_target, copy_preview, copy_mods, copy_undo, game_mods, move_preview, move_runner, move_undo, move_keep, share_saves, runner_saves, saves_missing_mods, import_saves,
@@ -3324,7 +3439,7 @@ mod tests {
 
     #[test]
     fn the_key_of_a_menu_shows_once_and_a_menu_that_is_off_hides_its_own_keys() {
-        let k = |action: &str, origin, file: Option<&str>, off| KeyUse { key: "F4".into(), action: action.into(), origin, file: file.map(Into::into), path: file.map(Into::into), editable: file.is_some(), off, inside: action == "up" };
+        let k = |action: &str, origin, file: Option<&str>, off| KeyUse { key: "F4".into(), action: action.into(), origin, file: file.map(Into::into), path: file.map(Into::into), editable: file.is_some(), off, inside: action == "up", ..Default::default() };
         let set = |off| vec![k("open", "settings", Some("ViceMenu.ini"), off), k("up", "settings", Some("ViceMenu.ini"), off), k("other", "settings", Some("x.ini"), false)];
         let got = |off| with_menus(set(off), vec![k("ViceMenu", "loader", None, off), k("Console", "loader", None, false)]).into_iter().map(|k| (k.action, k.editable)).collect::<Vec<_>>();
         let is = |l: &[(&str, bool)]| l.iter().map(|(a, e)| (a.to_string(), *e)).collect::<Vec<_>>();

@@ -76,7 +76,7 @@ fn quoted(text: &str) -> String {
 fn script(all: &[ModKeys], german: bool, vk: u32) -> String {
     let mut keys: BTreeMap<_, Vec<(&ModKeys, &KeyUse)>> = BTreeMap::new();
     for m in all.iter().filter(|m| m.on) {
-        for k in m.keys.iter().filter(|k| !k.off && !k.inside) {
+        for k in m.keys.iter().filter(|k| !k.off && !k.inside && !k.key.is_empty()) {
             let uses = keys.entry(place(&k.key)).or_default();
             // One mod may state a key twice, in its settings and as a loader's menu: the menu says more.
             match uses.iter_mut().find(|(o, _)| o.uid == m.uid) {
@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn the_list_in_the_game_shows_live_keys_and_keeps_text_from_mod_pages_inside_its_string() {
-        let k = |key: &str, action: &str, origin, off| KeyUse { key: key.into(), action: action.into(), origin, file: None, path: None, editable: false, off, inside: action == "in its menu" };
+        let k = |key: &str, action: &str, origin, off| KeyUse { key: key.into(), action: action.into(), origin, file: None, path: None, editable: false, off, inside: action == "in its menu", ..Default::default() };
         let m = |uid: &str, on, keys| ModKeys { uid: uid.into(), name: uid.into(), record: None, on, keys, idle_file: None };
         let t = script(
             &[

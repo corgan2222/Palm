@@ -39,9 +39,10 @@ assert.equal(flip("yes", false), "no");
 assert.equal(setValue(text, all[2], flip(all[2].value, true)).split("\n")[8], "Autosave = True");
 
 // A pressed key is written the way the file already writes its keys.
-const { keyCode, keyText } = await import("../src/keyname.ts");
+const { codeName, keyCode, keyText } = await import("../src/keyname.ts");
 const f7 = { code: "F7", keyCode: 0x76, ctrlKey: false, shiftKey: false, altKey: false };
 assert.equal(keyText(f7, "F6"), "F7");
+assert.deepEqual(["119", "0x75", "Ctrl+0x2D", "\"135\"", "75", "F8", "8", "K"].map(codeName), ["F8", "F6", "Ctrl+Insert", "F24", "K", null, null, null]);
 assert.equal(keyText(f7, "0x75"), "0x76");
 assert.equal(keyText(f7, "VK_F6"), "VK_F7");
 assert.equal(keyText({ ...f7, code: "Insert", keyCode: 45 }, "HOME"), "INSERT");

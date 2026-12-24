@@ -237,6 +237,13 @@ fn combo(value: &str) -> Option<String> {
     Some([(ctrl, "Ctrl+"), (shift, "Shift+"), (alt, "Alt+")].iter().filter(|(on, _)| *on).map(|(_, n)| *n).collect::<String>() + &key)
 }
 
+/// A key code written as a plain number: `119` is F8. Only an option that ends in `key` or the like has one,
+/// and from 33 on, so that a count or a delay is not taken for a key.
+fn number(value: &str) -> Option<String> {
+    (value.len() > 1 && value.bytes().all(|b| b.is_ascii_digit())).then(|| value.parse().ok().filter(|n| *n > 0x20).and_then(from_code)).flatten()
+}
+static ENDS_IN_KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|[_ .-])(?i:hot)?(?i:key|vk)$|(?:Key|VK)$").unwrap());
+
 /// Every key a settings text states, once each.
 pub fn read(text: &str) -> Vec<String> {
     let mut out: Vec<String> = vec![];
@@ -265,7 +272,7 @@ pub fn bindings(text: &str) -> Vec<(String, String)> {
         let Some(c) = LINE.captures(line) else { continue };
         let value = COMMENT.replace(&c[2], "");
         let value = value.trim().trim_end_matches(',').trim_matches(['"', '\'']);
-        let (name, Some(key)) = (&c[1], combo(value)) else { continue };
+        let (name, Some(key)) = (&c[1], combo(value).or_else(|| number(value).filter(|_| ENDS_IN_KEY.is_match(&c[1])))) else { continue };
         // "F3" is a key whatever the option is called. "E" or "End" needs a name that says so.
         let clear = key.rsplit('+').next().is_some_and(|k| k.starts_with('F') && k.len() > 1) && !value.to_ascii_lowercase().starts_with("0x");
         if NOT_KEYBOARD.is_match(name) || !(clear || in_keys || NAMES_KEY.is_match(name)) || SHARED.contains(&key.as_str()) || out.iter().any(|(n, k)| n == name && *k == key) {
@@ -318,7 +325,7 @@ pub fn mentions(text: &str) -> Vec<(String, String)> {
         for m in MENTION.find_iter(line) {
             let word = WRAP.replace_all(m.as_str(), "");
             let Some(key) = combo(&word.replace(' ', "").replace("++", "+")).or_else(|| combo(word.trim())) else { continue };
-            if SHARED.contains(&key.as_str()) || out.iter().any(|(k, _)| *k == key) || RANGE.is_match(line) {
+            if LIKE.is_match(&line[..m.start()]) || SHARED.contains(&key.as_str()) || out.iter().any(|(k, _)| *k == key) || RANGE.is_match(line) {
                 continue;
             }
             let said = if row { line.split('|').map(str::trim).filter(|c| !c.is_empty()).collect::<Vec<_>>().join(" · ") } else { around(line, m.start(), m.end()) };
@@ -329,6 +336,90 @@ pub fn mentions(text: &str) -> Vec<(String, String)> {
         }
     }
     out
+}
+
+/// "The same close command as Alt+F4", "a key such as F5": no key of the mod.
+static LIKE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:as|like)\s+\W*$").unwrap());
+
+/// Controller buttons held together, as text writes them: `RB + D-pad left`, `L1/LB + X`, "hold R3 and press D-pad down".
+static HELD: LazyLock<Regex> = LazyLock::new(|| {
+    let one = r"(?:[LR][123BTS]|(?:left|right)[ -]stick[ -]click|d-?pad[ _-]?(?:up|down|left|right)|up|down|left|right|view|menu|start|select|cross|circle|square|triangle|[ABXY])";
+    let one = format!(r"{one}\b(?:/{one}\b)?");
+    Regex::new(&format!(r"(?i)\b{one}(?:\s?(?:\+|and press|and tap)\s?{one})+")).unwrap()
+});
+/// "Do not give a hotkey R3 + Up" names buttons to stay away from.
+static WARNS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:do not|don['’]?t|not taken|no longer|avoid)\b").unwrap());
+static JOIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\s?(?:\+|and press|and tap)\s?").unwrap());
+
+/// Controller combinations a description names, as (`Pad RB+Left`, the words around it). One of the buttons
+/// is at the shoulder or a stick: that is how mods keep clear of the game, and it tells a combination from prose.
+pub fn mentions_pad(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vec![];
+    let mut code = false;
+    for raw in text.lines() {
+        if raw.trim_start().starts_with("```") {
+            code = !code;
+        }
+        if code {
+            continue;
+        }
+        let line: String = MARKUP.replace_all(raw, "").chars().filter(|c| !matches!(c, '`' | '*' | '[' | ']')).collect();
+        for m in HELD.find_iter(&line) {
+            let word = JOIN.split(m.as_str()).map(|b| b.split('/').next().unwrap_or_default().trim().to_ascii_lowercase().replace("left stick click", "ls").replace("right stick click", "rs").replace("d-pad", "dpad")).collect::<Vec<_>>().join("+");
+            let Some(key) = buttons(&word).filter(|_| !LIKE.is_match(&line[..m.start()])) else { continue };
+            let held = key.trim_start_matches("Pad ").split('+').any(|b| ["LB", "RB", "LT", "RT", "LS", "RS"].contains(&b));
+            let said = clean(&around(&line, m.start(), m.end()));
+            if held && !WARNS.is_match(&said) && !out.iter().any(|(k, _)| *k == key) {
+                out.push((key, said));
+            }
+        }
+    }
+    out
+}
+
+/// `name` in code marks, its default and more, as a row of a table.
+static ROW: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\|\s*`([A-Za-z_][\w.-]*)`\s*\|\s*`?([^|`]+?)`?\s*\|").unwrap());
+
+/// Key options a README lists for the settings file `file`, with their defaults. Some mods write that file only
+/// when something is changed in the game, so until then the README is the one place that names the option.
+pub fn documented(readme: &str, file: &str) -> Vec<Stated> {
+    if !readme.to_lowercase().contains(&file.to_lowercase()) {
+        return vec![];
+    }
+    let mut out: Vec<Stated> = vec![];
+    for c in readme.lines().filter_map(|l| ROW.captures(l)) {
+        let (name, value) = (&c[1], &c[2]);
+        let pad = NAMES_PAD.is_match(name);
+        if SECRET.is_match(name) || !pad && !NAMES_KEY.is_match(name) || out.iter().any(|x| x.name == name) {
+            continue;
+        }
+        if let Some(key) = named(value, pad).filter(|k| !SHARED.contains(&k.as_str())) {
+            out.push(Stated { name: name.into(), key, value: value.into(), pad, can: true, ..Default::default() });
+        }
+    }
+    out
+}
+
+/// The settings text with these options written out, each at its default. They go under `[section]`,
+/// which is made when the text has no sections at all.
+pub fn completed(text: &str, section: &str, more: &[Stated]) -> String {
+    let has = options(text);
+    let more: String = more.iter().filter(|m| !has.iter().any(|o| o.name == m.name)).map(|m| format!("{}={}\r\n", m.name, m.value)).collect();
+    if more.is_empty() {
+        return text.into();
+    }
+    let head = text.split_inclusive('\n').scan(0, |at, l| {
+        *at += l.len();
+        Some((*at, l))
+    });
+    match head.into_iter().find(|(_, l)| l.trim().trim_start_matches('\u{feff}').eq_ignore_ascii_case(&format!("[{section}]"))) {
+        Some((at, l)) => format!("{}{}{more}{}", &text[..at], if l.ends_with('\n') { "" } else { "\r\n" }, &text[at..]),
+        None => {
+            let gap = if text.is_empty() || text.ends_with('\n') { "" } else { "\r\n" };
+            let head = if has.is_empty() || text.lines().any(|l| l.trim_start().starts_with('[')) { format!("[{section}]\r\n") } else { String::new() };
+            format!("{text}{gap}{head}{more}")
+        }
+    }
 }
 
 fn clean(text: &str) -> String {
@@ -397,7 +488,7 @@ pub fn inside(path: &Path, named: &[(String, String)]) -> Vec<bool> {
         .iter()
         .map(|(n, _)| {
             let n = n.to_ascii_lowercase();
-            whole || menu && !["open", "menu", "toggle"].iter().any(|w| n.contains(w))
+            whole && !n.starts_with("pad_menu") || menu && !["open", "menu", "toggle"].iter().any(|w| n.contains(w))
         })
         .collect()
 }
@@ -408,7 +499,327 @@ pub fn bindings_file(path: &Path) -> Vec<(String, String)> {
     if !kind || fs::metadata(path).map_or(true, |m| m.len() > MOST) {
         return vec![];
     }
-    fs::read_to_string(path).map(|t| bindings(&t)).unwrap_or_default()
+    let json = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"));
+    // Mods write their JSON on one line; one option a line reads like any other settings file.
+    fs::read_to_string(path).map(|t| bindings(&if json { t.replace('{', "{\n").replace(',', ",\n").replace('}', "\n}") } else { t })).unwrap_or_default()
+}
+
+/// A controller option by its name. `DpadUp = Up` in a keyboard layout names a button, but holds a key;
+/// so does `INPUT_SCRIPT_PAD_DOWN = Down`, one of the game's own controls.
+static NAMES_PAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:^|[^d])pad|controller|button|joystick").unwrap());
+/// `api_key` is no key to press.
+static SECRET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)api|token|secret|licen[sc]e|auth|passw|public|private").unwrap());
+/// `name = value`, the value also empty: what leads it, the name, the value, a comment after it.
+static OPTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^(\s*"?([A-Za-z_][\w .-]*?)"?\s*[=:][ \t]*)(.*?)((?:\s+(?:;|#|//).*)?\s*)$"#).unwrap());
+static NONE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bnone\b").unwrap());
+static NEVER_NONE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:can['’]?t|can ?not|must not|may not|never)(?: be)? none").unwrap());
+
+/// Controller buttons held together, in one order and spelling: `Pad LS+RB`. `None` for anything else.
+fn buttons(value: &str) -> Option<String> {
+    let mut all: Vec<&str> = value
+        .split('+')
+        .map(|b| {
+            let b = b.trim().to_ascii_uppercase().replace([' ', '-'], "_");
+            Some(match b.strip_prefix("DPAD").map_or(b.as_str(), |d| d.trim_start_matches('_')) {
+                "A" | "CROSS" => "A",
+                "B" | "CIRCLE" => "B",
+                "X" | "SQUARE" => "X",
+                "Y" | "TRIANGLE" => "Y",
+                "LB" | "L1" => "LB",
+                "RB" | "R1" => "RB",
+                "LT" | "L2" => "LT",
+                "RT" | "R2" => "RT",
+                "LS" | "L3" => "LS",
+                "RS" | "R3" => "RS",
+                "MENU" | "START" => "Menu",
+                "VIEW" | "BACK" | "SELECT" => "View",
+                "UP" => "Up",
+                "DOWN" => "Down",
+                "LEFT" => "Left",
+                "RIGHT" => "Right",
+                _ => return None,
+            })
+        })
+        .collect::<Option<_>>()?;
+    all.sort_unstable();
+    Some(format!("Pad {}", all.join("+")))
+}
+
+/// A key or controller option of a settings file, also one that names no key right now.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Stated {
+    pub name: String,
+    /// Empty when the option names none.
+    pub key: String,
+    /// The value as the file has it, without quotes.
+    pub value: String,
+    pub pad: bool,
+    /// Says itself that it is off. An empty value does not: many mods then take their own default.
+    pub off: bool,
+    /// The one option of its name, so Palm can switch it.
+    pub can: bool,
+    /// A yes-or-no option of its own switches this one, so nothing has to be remembered.
+    pub flips: bool,
+    /// What to write to switch it on when nothing is remembered. Empty when unknown.
+    pub home: String,
+    /// The key each value stands for, where the mod's script says so: `down` is R3 + Down.
+    pub says: Vec<(String, String)>,
+}
+
+struct Opt<'a> {
+    line: usize,
+    name: &'a str,
+    value: &'a str,
+    in_keys: bool,
+    /// The comment right above.
+    hint: String,
+}
+
+fn options(text: &str) -> Vec<Opt<'_>> {
+    let (mut out, mut in_keys, mut hint) = (vec![], false, String::new());
+    for (line, raw) in text.lines().enumerate() {
+        let s = raw.trim().trim_start_matches('\u{feff}');
+        if let Some(head) = s.strip_prefix('[') {
+            let head = head.trim_end_matches(']');
+            in_keys = NAMES_KEY.is_match(head) || head.to_ascii_lowercase().contains("keyboard");
+            hint.clear();
+        } else if s.starts_with([';', '#', '/']) {
+            hint.push_str(s);
+            hint.push('\n');
+        } else {
+            if let Some(c) = OPTION.captures(raw) {
+                out.push(Opt { line, name: c.get(2).map_or("", |m| m.as_str()), value: bare(c.get(3).map_or("", |m| m.as_str())), in_keys, hint: std::mem::take(&mut hint) });
+            }
+            hint.clear();
+        }
+    }
+    out
+}
+
+/// A value without its quotes. A comment straight after `=` leaves none.
+fn bare(value: &str) -> &str {
+    if value.starts_with([';', '#']) { "" } else { value.trim().trim_end_matches(',').trim_matches(['"', '\'']) }
+}
+
+/// The yes-or-no option a longer name starts with: `pad_menu` for `pad_menu_combo`.
+fn switch_of<'a>(all: &'a [Opt<'a>], name: &str) -> Option<&'a Opt<'a>> {
+    all.iter().find(|o| name.strip_prefix(o.name).is_some_and(|rest| rest.starts_with('_')) && turned(o.value).is_some())
+}
+
+/// A yes-or-no value: whether it is on, and the other one in the same spelling.
+fn turned(value: &str) -> Option<(bool, &'static str)> {
+    Some(match value {
+        "1" => (true, "0"),
+        "0" => (false, "1"),
+        "true" => (true, "false"),
+        "false" => (false, "true"),
+        "True" => (true, "False"),
+        "False" => (false, "True"),
+        "on" => (true, "off"),
+        "off" => (false, "on"),
+        _ => return None,
+    })
+}
+
+/// The key or the controller buttons a value names, `None` when it names neither.
+pub fn named(value: &str, pad: bool) -> Option<String> {
+    if pad { buttons(value) } else { combo(value).or_else(|| number(value)) }
+}
+
+/// Every key and controller option of a settings text: what `bindings` finds, controller buttons,
+/// and the ones that are empty or `none`.
+pub fn stated(text: &str) -> Vec<Stated> {
+    let keys = bindings(text);
+    let all = options(text);
+    let mut out: Vec<Stated> = vec![];
+    for o in &all {
+        let pad = NAMES_PAD.is_match(o.name) && !o.name.contains("INPUT_");
+        let none = o.value.eq_ignore_ascii_case("none");
+        let key = named(o.value, pad).filter(|k| pad || keys.iter().any(|(n, x)| n == o.name && x == k));
+        let open = (none || o.value.is_empty()) && (pad || (o.in_keys || NAMES_KEY.is_match(o.name)) && !NOT_KEYBOARD.is_match(o.name)) && !SECRET.is_match(o.name);
+        if key.is_none() && !open {
+            continue;
+        }
+        let flip = switch_of(&all, o.name).filter(|_| pad);
+        let s = Stated {
+            name: o.name.into(),
+            key: key.unwrap_or_default(),
+            value: o.value.into(),
+            pad,
+            off: none || flip.and_then(|f| turned(f.value)).is_some_and(|(on, _)| !on),
+            can: all.iter().filter(|x| x.name == o.name).count() == 1,
+            flips: flip.is_some(),
+            ..Default::default()
+        };
+        if !out.iter().any(|x| x.name == s.name && x.key == s.key) {
+            out.push(s);
+        }
+    }
+    out
+}
+
+/// `stated` for one file; nothing for files that are not short text options.
+pub fn stated_file(path: &Path) -> Vec<Stated> {
+    let kind = path.extension().is_some_and(|e| ["ini", "toml", "cfg", "conf"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+    if !kind || fs::metadata(path).map_or(true, |m| m.len() > MOST) {
+        if let Some(script) = script_of(path) {
+            let found = fs::read_to_string(path).map(|t| scripted(&t, &script)).unwrap_or_default();
+            if !found.is_empty() {
+                return found;
+            }
+        }
+        // Other JSON is read, never switched: nothing says which word means off.
+        return bindings_file(path).into_iter().map(|(name, key)| Stated { name, key, ..Default::default() }).collect();
+    }
+    fs::read_to_string(path).map(|t| stated(&t)).unwrap_or_default()
+}
+
+/// One option of a settings table in a mod's script: `{ id = "key", name = "Shortcut", start = "F3", choices = { { "F3", "F3" }, ... } }`.
+static DECLARED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\{\s*id\s*=\s*"(\w+)""#).unwrap());
+static CALLED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\bname\s*=\s*"([^"\\]*)""#).unwrap());
+static STARTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\bstart\s*=\s*"([^"\\]*)""#).unwrap());
+static CHOICE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\{\s*"([^"\\]*)"\s*,\s*"([^"\\]*)""#).unwrap());
+
+/// The script a `.data/name.json` belongs to. VISE keeps there what `name.luau` saves.
+pub fn script_of(path: &Path) -> Option<String> {
+    let dir = path.parent().filter(|d| d.ends_with(".data"))?.parent()?;
+    ["luau", "lua"].iter().map(|e| dir.join(path.file_name().unwrap_or_default()).with_extension(e)).find(|p| fs::metadata(p).is_ok_and(|m| m.len() <= 4 << 20)).and_then(|p| fs::read_to_string(p).ok())
+}
+
+fn is_off(value: &str) -> bool {
+    value.eq_ignore_ascii_case("off") || value.eq_ignore_ascii_case("none")
+}
+
+/// Where the saved text holds an option's value: its range, `None` unless it is there exactly once.
+fn saved(text: &str, id: &str) -> Option<std::ops::Range<usize>> {
+    let re = Regex::new(&format!(r#""{}"\s*:\s*"([^"\\]*)""#, regex::escape(id))).ok()?;
+    let mut all = re.captures_iter(text);
+    let (one, None) = (all.next()?, all.next()) else { return None };
+    one.get(1).map(|m| m.range())
+}
+
+/// The key and controller options a script declares, as (id, option), with what its saved settings hold.
+/// `can` only where the script itself offers "off": it would throw away any other word.
+/// ponytail: knows the one table shape above; add others when a mod brings one.
+fn declared(text: &str, script: &str) -> Vec<(String, Stated)> {
+    let heads: Vec<_> = DECLARED.captures_iter(script).map(|c| (c.get(0).map_or(0, |m| m.start()), c[1].to_string())).collect();
+    let mut out: Vec<(String, Stated)> = vec![];
+    for (i, (at, id)) in heads.iter().enumerate() {
+        let pad = NAMES_PAD.is_match(id);
+        if !pad && !NAMES_KEY.is_match(id) || out.iter().any(|(x, _)| x == id) {
+            continue;
+        }
+        let block = &script[*at..heads.get(i + 1).map_or(script.len(), |h| h.0)];
+        let block = block.split("\n}").next().unwrap_or(block);
+        let first = |re: &Regex| re.captures(block).map(|c| c[1].to_string());
+        let choices: Vec<(String, String)> = CHOICE.captures_iter(block).map(|c| (c[1].to_string(), c[2].to_string())).collect();
+        let says: Vec<(String, String)> = choices.iter().filter_map(|(v, l)| Some((v.clone(), named(l, pad).or_else(|| named(v, pad))?))).collect();
+        let key_of = |v: &str| says.iter().find(|(x, _)| x == v).map(|(_, k)| k.clone()).unwrap_or_default();
+        let start = first(&STARTS).unwrap_or_default();
+        if says.is_empty() {
+            continue;
+        }
+        let here = saved(text, id);
+        // The script takes its own start value for one it does not know.
+        let value = here.clone().map(|r| text[r].to_string()).filter(|v| choices.iter().any(|(x, _)| x == v)).unwrap_or_else(|| start.clone());
+        let off = is_off(&value);
+        let home = if is_off(&start) { String::new() } else { start };
+        let s = Stated {
+            name: first(&CALLED).unwrap_or_else(|| id.clone()),
+            key: key_of(if off { &home } else { &value }),
+            value,
+            pad,
+            off,
+            can: here.is_some() && choices.iter().any(|(v, _)| is_off(v)),
+            flips: false,
+            home,
+            says,
+        };
+        out.push((id.clone(), s));
+    }
+    out
+}
+
+fn scripted(text: &str, script: &str) -> Vec<Stated> {
+    declared(text, script).into_iter().map(|(_, s)| s).collect()
+}
+
+/// `switched` for what a script saved, by the option's name.
+pub fn switched_script(text: &str, script: &str, name: &str, on: bool, was: Option<&str>) -> Option<(String, String, String)> {
+    let all = declared(text, script);
+    let mut same = all.iter().filter(|(_, s)| s.name == name && s.can);
+    let ((id, s), None) = (same.next()?, same.next()) else { return None };
+    let new = if on {
+        was.filter(|w| s.says.iter().any(|(v, _)| v == w)).or(Some(s.home.as_str()).filter(|h| !h.is_empty()))?.to_string()
+    } else {
+        CHOICE.captures_iter(&script[script.find(&format!("\"{id}\""))?..]).map(|c| c[1].to_string()).find(|v| is_off(v))?
+    };
+    let at = saved(text, id)?;
+    let old = text[at.clone()].to_string();
+    Some((format!("{}{new}{}", &text[..at.start], &text[at.end..]), old, new))
+}
+
+/// What switches this option off. The file's own word is `none` when it speaks of it. Some mods take
+/// their default key instead of a word they do not know, so without that it is F24, a key keyboards
+/// do not have.
+/// ponytail: a macro pad that sends F24 still reaches the mod; then choose another key there.
+fn off_word(all: &[Opt], text: &str, o: &Opt, pad: bool) -> &'static str {
+    let says = all.iter().any(|x| x.value.eq_ignore_ascii_case("none")) || text.lines().any(|l| l.trim_start().starts_with([';', '#', '/']) && NONE.is_match(l));
+    if pad || says && !NEVER_NONE.is_match(&o.hint) {
+        return "none";
+    }
+    let low = o.value.to_ascii_lowercase();
+    if low.starts_with("0x") {
+        "0x87"
+    } else if low.starts_with("vk_") {
+        "VK_F24"
+    } else if number(&low).is_some() {
+        "135"
+    } else {
+        "F24"
+    }
+}
+
+/// The text with one key option switched. `was`: what to write to switch it on again. Also gives the
+/// value before and after. Only that one value changes; `None` when there is not exactly one such option.
+pub fn switched(text: &str, name: &str, on: bool, was: Option<&str>) -> Option<(String, String, String)> {
+    let all = options(text);
+    let mut same = all.iter().filter(|o| o.name == name);
+    let (mut o, None) = (same.next()?, same.next()) else { return None };
+    let pad = NAMES_PAD.is_match(name);
+    let new = match switch_of(&all, name).filter(|_| pad) {
+        Some(f) => {
+            o = f;
+            let (is, other) = turned(f.value)?;
+            if is == on { f.value } else { other }
+        }
+        None if on => was?,
+        None => off_word(&all, text, o, pad),
+    };
+    let mut out = String::with_capacity(text.len() + 8);
+    for (i, raw) in text.split_inclusive('\n').enumerate() {
+        let end = raw.trim_end_matches(['\r', '\n']);
+        match OPTION.captures(end).filter(|_| i == o.line) {
+            Some(c) => {
+                let old = &c[3];
+                out.push_str(&c[1]);
+                if o.value.is_empty() {
+                    // Empty quotes take the word between them; a comment straight after `=` stays one.
+                    let quote = old.chars().next().filter(|q| matches!(q, '"' | '\'')).map(String::from).unwrap_or_default();
+                    out.push_str(&format!("{quote}{new}{quote}"));
+                    if old.starts_with([';', '#']) {
+                        out.push_str(&format!(" {old}"));
+                    }
+                } else {
+                    out.push_str(&old.replacen(o.value, new, 1));
+                }
+                out.push_str(&c[4]);
+                out.push_str(&raw[end.len()..]);
+            }
+            None => out.push_str(raw),
+        }
+    }
+    Some((out, o.value.to_string(), new.to_string()))
 }
 
 /// Keys in one file; nothing for files that are not short text options.
@@ -423,6 +834,86 @@ pub fn read_file(path: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_script_saved_is_read_and_switched() {
+        let script = r#"local SETTINGS = {
+    { id = "key", name = "Keyboard Shortcut", start = "F3", choices = { { "F3", "F3" }, { "HOME", "Home" } } },
+    { id = "pad", name = "Controller Shortcut", start = "down", hint = "Hold \"it\".",
+        choices = { { "off", "Off" }, { "down", "R3 + Down" }, { "up", "R3 + Up" } } },
+    { id = "near_key", name = "Nearest: Keyboard", start = "off", choices = { { "off", "Off" }, { "F8", "F8" } } },
+    { id = "glyphs", name = "Button Names", start = "auto", choices = { { "auto", "Automatic" } } },
+}
+local other = { { "off", "F9" } }
+"#;
+        let json = r#"{"last":{"n":"p:pad=1"},"settings":{"key":"HOME","near_key":"off","pad":"off","glyphs":"auto"}}"#;
+        let got: Vec<_> = scripted(json, script).into_iter().map(|s| (s.name, s.key, s.pad, s.off, s.can)).collect();
+        let row = |n: &str, k: &str, pad, off, can| (n.to_string(), k.to_string(), pad, off, can);
+        assert_eq!(got, [row("Keyboard Shortcut", "Home", false, false, false), row("Controller Shortcut", "Pad Down+RS", true, true, true), row("Nearest: Keyboard", "", false, true, true)]);
+        let turn = |t: &str, n, on, was| switched_script(t, script, n, on, was);
+        assert!(turn(json, "Keyboard Shortcut", false, None).is_none(), "this script offers no off");
+        assert!(turn(json, "Nearest: Keyboard", true, None).is_none(), "nothing says which key");
+        assert_eq!(turn(json, "Nearest: Keyboard", true, Some("F8")).unwrap().0, json.replace(r#""near_key":"off""#, r#""near_key":"F8""#));
+        let (up, old, new) = turn(json, "Controller Shortcut", true, Some("up")).unwrap();
+        assert_eq!((up.as_str(), old.as_str(), new.as_str()), (json.replace(r#""pad":"off""#, r#""pad":"up""#).as_str(), "off", "up"));
+        assert_eq!(turn(&up, "Controller Shortcut", false, None).unwrap().0, json);
+        assert!(turn(json, "Controller Shortcut", true, Some("gone")).unwrap().0.contains(r#""pad":"down""#));
+    }
+
+    #[test]
+    fn a_key_and_a_controller_button_switch_off_and_on_again() {
+        let sprint = "; Key: F1..F24, or none.\nToggleKey = none\r\n; opens with Ctrl + this key (it can't be none).\nSettingsKey = F\r\n; two buttons joined by +, or none\nSettingsButtons = RB+RS ; pad\nFastTravelKey = \napi_key =\n";
+        let got: Vec<_> = stated(sprint).into_iter().map(|s| (s.name, s.key, s.pad, s.off, s.can)).collect();
+        let row = |n: &str, k: &str, pad, off| (n.to_string(), k.to_string(), pad, off, true);
+        assert_eq!(got, [row("ToggleKey", "", false, true), row("SettingsKey", "F", false, false), row("SettingsButtons", "Pad RB+RS", true, false), row("FastTravelKey", "", false, false)], "an empty value is not off");
+        let off = |t: &str, n| switched(t, n, false, None).unwrap();
+        let (text, was, now) = off(sprint, "SettingsKey");
+        assert_eq!((was.as_str(), now.as_str()), ("F", "F24"), "this mod takes its default for none");
+        assert_eq!(text, sprint.replace("SettingsKey = F\r\n", "SettingsKey = F24\r\n"), "nothing else changes");
+        assert_eq!(switched(&text, "SettingsKey", true, Some("F")).unwrap().0, sprint);
+        assert!(off(sprint, "SettingsButtons").0.contains("SettingsButtons = none ; pad\n"));
+        assert!(off(sprint, "FastTravelKey").0.contains("FastTravelKey = none\n"));
+        // No word about none: a key no keyboard has, in the file's own spelling and quotes.
+        assert_eq!(off("[quicksave]\nkey = F6\n", "key").0, "[quicksave]\nkey = F24\n");
+        assert_eq!(off("menu_key = \"0x75\"", "menu_key").0, "menu_key = \"0x87\"");
+        assert_eq!(off("menu_key = \"\"\nb_key=none", "menu_key").0, "menu_key = \"none\"\nb_key=none");
+        // A switch of its own is used instead of the buttons.
+        let map = "pad_menu=1\npad_menu_combo=down\n";
+        assert_eq!(off(map, "pad_menu_combo").0, "pad_menu=0\npad_menu_combo=down\n");
+        assert!(stated("pad_menu=0\npad_menu_combo=down\n")[0].off);
+        assert_eq!(switched("pad_menu=0\npad_menu_combo=down\n", "pad_menu_combo", true, None).unwrap().0, map);
+        // Not one option: Palm cannot tell which is meant. And a keyboard layout names buttons without being one.
+        assert!(switched("[a]\nkey=F1\n[b]\nkey=F2\n", "key", false, None).is_none());
+        assert_eq!(stated("DpadUp = Up\nINPUT_SCRIPT_PAD_DOWN = Down\nRB = Q\nAutoPadLayout = 1\n"), []);
+    }
+
+    #[test]
+    fn an_option_only_the_readme_names_can_be_switched() {
+        let readme = "It saves to `x3console.ini`.\n| Setting | Default | Meaning |\n| --- | --- | --- |\n| `open_key` | 119 | A key code. 119 is F8. |\n| `height` | 45 | Percent. |\n| Key | F9 | no option |\n| `api_key` | F7 | |\n";
+        let more = documented(readme, "x3Console.ini");
+        assert_eq!(more.iter().map(|m| (m.name.as_str(), m.key.as_str())).collect::<Vec<_>>(), [("open_key", "F8")]);
+        assert!(documented(readme, "other.ini").is_empty());
+        let new = completed("", "x3Console", &more);
+        assert_eq!(new, "[x3Console]\r\nopen_key=119\r\n");
+        assert_eq!(completed("a=1\n[X3CONSOLE]\nheight=45\n", "x3Console", &more), "a=1\n[X3CONSOLE]\nopen_key=119\r\nheight=45\n");
+        assert_eq!(completed("height=45", "x3Console", &more), "height=45\r\nopen_key=119\r\n");
+        assert_eq!(completed(&new, "x3Console", &more), new);
+        assert_eq!(stated(&new)[0].key, "F8");
+        let (off, was, _) = switched(&new, "open_key", false, None).unwrap();
+        assert_eq!((off.as_str(), was.as_str()), ("[x3Console]\r\nopen_key=135\r\n", "119"));
+        assert_eq!(switched(&off, "open_key", true, Some(&was)).unwrap().0, new);
+        assert!(stated("key_delay = 50\nkey = 30\nhold_key_ms = 119\n").is_empty(), "a number is a key only where the name ends in key");
+    }
+
+    #[test]
+    fn descriptions_give_up_their_controller_buttons() {
+        let pads = |t: &str| mentions_pad(t).into_iter().map(|(k, _)| k).collect::<Vec<_>>();
+        assert_eq!(pads("Open the menu with F3 on PC, or hold **R3** and press D-pad down."), ["Pad Down+RS"]);
+        assert_eq!(pads("**`LB/L1 + D-Pad Right`** / **`RB + D-Pad Left`** opens it"), ["Pad LB+Right", "Pad Left+RB"]);
+        assert_eq!(pads("press F12 (or RB + left stick click), R1 + Square"), ["Pad LS+RB", "Pad RB+X"]);
+        assert!(pads("Turn left and press A. Up + Down move. LB / RB change the page. Do not use R3 + Up. Buttons joined with +, like LB+RB+Down.\n```\nLB + A\n```").is_empty());
+        assert!(mentions("Confirming sends the same close command as `Alt+F4`; press Enter to open it.").is_empty());
+    }
 
     #[test]
     fn a_file_whose_lines_start_with_the_key_is_read_too() {

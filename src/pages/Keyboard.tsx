@@ -39,7 +39,7 @@ const live = (all: ModKeys[]): Use[] =>
 
 /** Palm's own key in the game, so the keyboard and the deck show it like any other. */
 export const own = (now: { on: boolean; key: string } | null): ModKeys[] =>
-  now?.on ? [{ uid: "palm", name: "Palm", record: null, on: true, idleFile: null, keys: [{ key: now.key, action: t("Show or hide the key list"), origin: "text", file: null, path: null, editable: false, off: false, inside: false }] }] : [];
+  now?.on ? [{ uid: "palm", name: "Palm", record: null, on: true, idleFile: null, keys: [{ key: now.key, action: t("Show or hide the key list"), origin: "text", file: null, path: null, editable: false, off: false, inside: false, pad: false, can: false, back: false }] }] : [];
 
 /** Each key with who takes it, on the keyboard the user has: its form and its letters follow the Windows layout. */
 export function Keyboard({ all, shared, canEdit, onEdit }: { all: ModKeys[]; shared: string[]; canEdit: (u: KeyUse, m: ModKeys) => boolean; onEdit: (m: ModKeys, u: KeyUse) => void }) {

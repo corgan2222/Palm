@@ -107,7 +107,7 @@ Palm updates itself when it starts. Every update is checked against Palm's signi
 | Home | Start the game, switch mod sets, see updates, new mods and anything that needs attention |
 | Discover | Browse by type and source, search, filter and sort GTA VI mods, save favourites, keep your own lists, and install one with a click. Each tile shows its source and, where the source gives them, stars, likes and downloads |
 | Your mods (bottom left, `Ctrl I`) | VISE and ViceHook on top, with their menus and switches, then every mod as a tile or in a list, with the tabs All mods, Enabled, Disabled and Updates, a search, a type filter and sorting. A tile shows the installed version, a waiting update and possible problems, and links to the mod's page and settings. Click it for everything else. The list also shows mod sets and files put there by hand. Tools holds mod sets, loaders, files put there by hand, and sharing or copying your list |
-| Key bindings (under Search) | Which mod uses which key, keys two mods share, and changing a key in place |
+| Key bindings (under Search) | Which mod uses which key, keys two mods share, changing a key in place, and switching single keys or controller buttons off |
 | Downloads | Progress, pause, resume, cancel, retry, one by one or all at once |
 | Runners | Switch between the supported runners, Vodka, Shadder and LMB, set each one up, open its program, mods and saves folders, copy mods across. A **Custom folder** installs into any folder you choose; Palm only copies, backs up and removes files there, and cannot start the game, read saves or say whether mods work |
 | Settings | Folders, sources, launcher, colours, sounds, game save copies, backups and undo, and the log |

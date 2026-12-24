@@ -3203,6 +3203,46 @@ button.pill:not(:disabled):hover {
 .keys-list .uses .icon {
   flex: none;
 }
+.keys-list .uses .switch,
+.keys-list .uses .no-switch {
+  flex: none;
+  align-self: center;
+}
+.keys-list .uses .no-switch {
+  width: 42px;
+  text-align: center;
+  font-size: 0.8em;
+  font-style: normal;
+  opacity: 0.7;
+}
+.keys-list .uses .ps {
+  opacity: 0.75;
+}
+.padkeys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.padkeys button {
+  padding: 5px 9px;
+  border: 1px solid var(--line-hi);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+}
+.padkeys button[aria-pressed="true"] {
+  border-color: var(--yellow);
+  color: var(--yellow);
+}
+.keys-list .who .all-off {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.85em;
+  font-weight: 400;
+  color: var(--soft);
+  text-decoration: underline;
+}
 .keys-list .uses .icon:disabled,
 .line .icon.box:disabled {
   opacity: 0.28;
