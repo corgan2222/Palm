@@ -160,6 +160,8 @@ export function App() {
   const refreshCatalogue = useCallback(
     async (fresh: boolean) => {
       setLoading(true);
+      // The list from last time fills the pages while the sources are asked.
+      if (!catalogueRef.current) await api.catalogueKept().then((c) => c && setCatalogue(c), () => {});
       await attempt(async () => setCatalogue(await api.catalogue(fresh)));
       setLoading(false);
       // New and changed listings are checked in the background; they appear once they pass.

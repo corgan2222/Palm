@@ -735,13 +735,16 @@ async fn gather(s: &App, fresh: bool) -> (Vec<ModInfo>, Vec<SourceState>) {
     let settings = s.settings();
     let mut mods: Vec<ModInfo> = settings.links.clone();
     let mut states = vec![];
-    for src in sources::all() {
-        let info = src.info();
-        if !settings.uses(&info) {
-            continue;
-        }
-        let id = info.id;
-        match src.list(&s.net, fresh).await {
+    let used: Vec<_> = sources::all().into_iter().filter(|x| settings.uses(&x.info())).collect();
+    // All at once, so one slow site does not hold up the others. Sorted in below in their fixed order.
+    let began = std::time::Instant::now();
+    let read = futures_util::future::join_all(used.iter().map(|src| async move { (src.info().id, src.list(&s.net, fresh).await, began.elapsed().as_secs_f32()) })).await;
+    if began.elapsed().as_secs() >= 5 {
+        let each: Vec<String> = read.iter().map(|(id, _, t)| format!("{id} {t:.1} s")).collect();
+        say(&s.data, &format!("The mod lists took {:.1} s: {}", began.elapsed().as_secs_f32(), each.join(", ")));
+    }
+    for (id, list, _) in read {
+        match list {
             Ok(l) => {
                 for m in l.mods.into_iter().filter(|m| !policy::unlisted(m)) {
                     // The first source to list a repository wins; PortWatch carries test results.
@@ -792,10 +795,36 @@ pub(crate) async fn catalogue_now(s: &App, fresh: bool) -> Catalogue {
         st.count = mods.iter().filter(|m| m.source == st.id).count();
     }
     lock(&s.catalogue).clone_from(&mods);
-    Catalogue {
-        mods: mods.into_iter().map(|info| Listed { runners: compat::words(&info), info }).collect(),
-        sources: states,
+    // For the next start. Not when a source is missing: the longer list from before says more.
+    if states.iter().all(|x| x.error.is_none())
+        && let Err(e) = s.net.keep(KEPT, &mods)
+    {
+        say(&s.data, &format!("Could not keep the mod list: {e:#}"));
     }
+    listing(mods, states)
+}
+
+fn listing(mods: Vec<ModInfo>, sources: Vec<SourceState>) -> Catalogue {
+    Catalogue { mods: mods.into_iter().map(|info| Listed { runners: compat::words(&info), info }).collect(), sources }
+}
+
+const KEPT: &str = "catalogue";
+
+/// The mod list as it was last time, for the start: shown until the sources have answered. Asks nobody.
+#[tauri::command(async)]
+fn catalogue_kept(s: Tauri<App>) -> Option<Catalogue> {
+    kept_now(&s)
+}
+
+fn kept_now(s: &App) -> Option<Catalogue> {
+    let mut mods: Vec<ModInfo> = s.net.recall(KEPT);
+    mods.retain(|m| !policy::unlisted(m));
+    let mut now = lock(&s.catalogue);
+    if mods.is_empty() || !now.is_empty() {
+        return None;
+    }
+    now.clone_from(&mods);
+    Some(listing(mods, vec![]))
 }
 
 /// Check listings that are new or changed. Returns whether the catalogue may look different.
@@ -3277,7 +3306,7 @@ pub fn run() {
         })
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![
-            boot, dismiss_notice, save_settings, find_folders, catalogue, verify_listings, releases, readme, precheck, add_link, remove_link,
+            boot, dismiss_notice, save_settings, find_folders, catalogue, catalogue_kept, verify_listings, releases, readme, precheck, add_link, remove_link,
             download, site_open, site_close, list_downloads, download_action, prepare, choose, discard, install, installed, still_works, uninstall_preview,
             uninstall, set_enabled, check_updates, set_keep, set_source, rename_mod, merge_mods, own_matches, link_mod, mod_files, foundations, place_check, move_file, toggle_file, toggle_vise, adopt, adopt_base, keybindings, keys_in_game, keyboard, vicehook_keys, stream_deck, stream_deck_save, stream_deck_install, stream_deck_link, stream_deck_export, program_icon, backups, restore_backup,
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, blocked, open_protection_history, restart_app, reveal,
@@ -3314,6 +3343,19 @@ mod tests {
         assert_eq!(s.prepare_now(From::File(path)).err().unwrap().to_string(), SWAPPED);
         // The user was told, so the next try looks at the new file afresh.
         assert!(lock(&s.blocked).is_empty());
+    }
+
+    #[test]
+    fn the_last_mod_list_is_there_at_the_next_start() {
+        let t = tempfile::tempdir().unwrap();
+        let open = || App::open(t.path().join("data"), true, &|| Box::new(|_| {})).unwrap();
+        let s = open();
+        assert!(kept_now(&s).is_none(), "nothing was read yet");
+        s.net.keep(KEPT, &vec![ModInfo { uid: "github:a/b".into(), name: "A".into(), ..Default::default() }]).unwrap();
+        let s = open();
+        assert_eq!(kept_now(&s).unwrap().mods[0].info.name, "A");
+        assert_eq!(lock(&s.catalogue).len(), 1, "its page opens before the sources answer");
+        assert!(kept_now(&s).is_none(), "never over a list that is newer");
     }
 
     #[test]
