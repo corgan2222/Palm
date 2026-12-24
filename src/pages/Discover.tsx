@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Grid2x2, LayoutGrid, Link2, List, type LucideIcon, RefreshCw, Rows3, Search, Shapes, Trophy, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Grid2x2, LayoutGrid, Link2, List, type LucideIcon, RefreshCw, Rows3, Search, Shapes, Trophy, X } from "lucide-react";
 import { ago, api, CATEGORIES, SOURCES, type Listed } from "../api";
 import { Art, Button, Category, Empty, Fav, Get, Ghosts, ICONS, isNew, isToday, markSeen, Modal, ModCard, ModRow, ModWide, RunnerPick, shownList, SourceTag, Tabs, useStore, wordNow } from "../ui";
 import { en, t, tn, tr } from "../i18n";
-import { modOfWeek, weekOf } from "../week";
+import { modsOfWeek, weekOf } from "../week";
 
 const proof = (m: Listed) => ({ works: 6, author: 4, early: 3, none: 1, mixed: 0, broken: -6 })[wordNow(m).kind];
 const score = (m: Listed) => (m.image ? 8 : 0) + proof(m) + Math.log2(1 + m.stars + m.likes * 2 + wordNow(m).yes);
@@ -37,36 +37,73 @@ export const showOnly = (f: "saved" | "fresh") => Object.assign(kept, { q: "", c
 
 const WEEK_KEY = "palm.discover.week";
 
-/** One mod to look at, above the list. It can be put away until the next one. */
+/** How long each mod stays before the next one comes. */
+const WEEK_STAY = 8000;
+
+/** A few mods to look at, above the list. They can be put away until the next ones. */
 function Week({ all }: { all: Listed[] }) {
   const s = useStore();
   const week = weekOf(Date.now());
   const [away, setAway] = useState(localStorage.getItem(WEEK_KEY) === String(week));
-  const mod = useMemo(() => modOfWeek(all, week), [all, week]);
-  if (away || !mod) return null;
+  const mods = useMemo(() => modsOfWeek(all, week), [all, week]);
+  const [at, setAt] = useState(0);
+  // Nothing moves while the pointer or the keyboard is on it.
+  const [over, setOver] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const n = mods.length;
+  const still = away || over || focused || n < 2 || s.boot.settings.reduceMotion || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  useEffect(() => {
+    if (still) return;
+    const next = setTimeout(() => setAt((i) => i + 1), WEEK_STAY);
+    return () => clearTimeout(next);
+  }, [still, at]);
+  if (away || !n) return null;
+  const mod = mods[at % n];
+  const before = mods[(at + n - 1) % n];
+  const after = mods[(at + 1) % n];
   return (
-    <section className="week" aria-label={t("Mod of the week")}>
-      <Art mod={mod} />
-      <div className="week-text">
-        <span className="eyebrow" title={t("Changes every Monday. Palm picks from the best-liked mods that testers or their authors have confirmed.")}>
-          <Trophy size={15} aria-hidden /> {t("Mod of the week")}
-        </span>
-        <h2>
-          <button type="button" title={mod.name} onClick={() => s.openMod(mod.uid)}>
-            {mod.name}
-          </button>
-        </h2>
-        <p>{mod.summary}</p>
-        <div className="week-foot">
-          <Category id={mod.category} />
-          {mod.author && <small>{t("by {author}", { author: mod.author })}</small>}
-          <SourceTag mod={mod} />
+    <section
+      className="week"
+      aria-label={t("Mods of the week")}
+      onMouseEnter={() => setOver(true)}
+      onMouseLeave={() => setOver(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(e) => setFocused(e.currentTarget.contains(e.relatedTarget))}
+    >
+      <div key={mod.uid} className="week-mod">
+        <Art mod={mod} />
+        <div className="week-text">
+          <span className="eyebrow" title={t("New ones every Monday. Palm picks from the best-liked mods that testers or their authors have confirmed.")}>
+            <Trophy size={15} aria-hidden /> {t("Mods of the week")}
+          </span>
+          <h2>
+            <button type="button" title={mod.name} onClick={() => s.openMod(mod.uid)}>
+              {mod.name}
+            </button>
+          </h2>
+          <p>{mod.summary}</p>
+          <div className="week-foot">
+            <Category id={mod.category} />
+            {mod.author && <small>{t("by {author}", { author: mod.author })}</small>}
+            <SourceTag mod={mod} />
+          </div>
+        </div>
+        <div className="week-do">
+          <Fav mod={mod} />
+          <Get mod={mod} />
         </div>
       </div>
-      <div className="week-do">
-        <Fav mod={mod} />
-        <Get mod={mod} />
-      </div>
+      {n > 1 && (
+        <div className="week-nav">
+          <button type="button" className="icon" aria-label={t("Previous mod: {name}", { name: before.name })} title={t("Previous mod: {name}", { name: before.name })} onClick={() => setAt((at + n - 1) % n)}>
+            <ChevronLeft size={18} />
+          </button>
+          <small>{t("{n} of {total}", { n: (at % n) + 1, total: n })}</small>
+          <button type="button" className="icon" aria-label={t("Next mod: {name}", { name: after.name })} title={t("Next mod: {name}", { name: after.name })} onClick={() => setAt((at + 1) % n)}>
+            <ChevronRight size={18} />
+          </button>
+        </div>
+      )}
       <button
         type="button"
         className="icon week-x"

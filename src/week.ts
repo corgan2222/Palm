@@ -1,4 +1,4 @@
-// Which mod is the Mod of the week. Everybody with the same mod list gets the same one, without a server.
+// Which mods are the Mods of the week. Everybody with the same mod list gets the same ones, without a server.
 import type { Listed } from "./api";
 
 /** Weeks since 1970, changing on Monday, UTC. */
@@ -6,8 +6,10 @@ export const weekOf = (at: number) => Math.floor((at / 86_400_000 + 3) / 7);
 
 /** How many of the best-liked mods take turns. */
 const TURNS = 25;
-/** Weeks before a mod may come again. */
-const ROUND = 20;
+/** The most shown in one week. */
+const SHOWN = 5;
+/** Weeks until all of them had their turn. */
+const ROUND = TURNS / SHOWN;
 
 const hash = (s: string) => {
   let h = 2166136261;
@@ -23,20 +25,20 @@ const fit = (m: Listed) =>
 
 const liked = (m: Listed) => m.stars + m.likes;
 
-export const modOfWeek = (all: Listed[], week: number): Listed | undefined => {
+export const modsOfWeek = (all: Listed[], week: number): Listed[] => {
+  const best = all
+    .filter(fit)
+    .sort((a, b) => liked(b) - liked(a) || a.uid.localeCompare(b.uid))
+    .slice(0, TURNS);
   let left: Listed[] = [];
-  let pick: Listed | undefined;
+  let picks: Listed[] = [];
   // Played through from the round's first week, so no mod comes twice in a round.
   for (let w = week - (week % ROUND); w <= week; w++) {
-    if (!left.length)
-      left = all
-        .filter(fit)
-        .sort((a, b) => liked(b) - liked(a) || a.uid.localeCompare(b.uid))
-        .slice(0, TURNS);
-    // The highest draw wins, so a mod that joins or leaves the list seldom changes the choice.
+    if (left.length < SHOWN) left = [...best];
+    // The highest draws win, so a mod that joins or leaves the list seldom changes the choice.
     const draw = (m: Listed) => hash(`${w} ${m.uid}`);
     left.sort((a, b) => draw(b) - draw(a));
-    pick = left.shift();
+    picks = left.splice(0, SHOWN);
   }
-  return pick;
+  return picks;
 };
