@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ChevronDown, ChevronsDownUp, Cpu, Download, Info, Layers, Rocket, Search, TriangleAlert, Wrench, X } from "lucide-react";
+import { Bug, ChevronDown, ChevronsDownUp, Cpu, Download, Info, Layers, Rocket, Search, TriangleAlert, Wrench, X } from "lucide-react";
 import { Button, Empty, Head, Tabs, useStore, type Page } from "../ui";
 import { en, t, tn } from "../i18n";
 
@@ -436,13 +436,13 @@ const HELP: { id: string; name: string; icon: ReactNode; list: Entry[] }[] = [
       {
         id: "bug",
         q: en("How do I report a bug or get help?"),
-        a: en("If only one mod misbehaves, ask its author through the mod's page. If Palm itself does something wrong, report it on Palm's GitHub page. You need a GitHub account for that."),
+        a: en("If only one mod misbehaves, ask its author through the mod's page. If Palm itself does something wrong, press Report a problem at the top of this page."),
         steps: [
-          en("In Settings, About Palm, press Copy diagnostics."),
-          en("Press Report a problem and start a new issue."),
-          en("Paste the diagnostics and write what you did and what happened."),
+          en("Write what went wrong and choose what it is about."),
+          en("Look through what Palm adds, such as its log and your list of mods. Untick what you do not want to send."),
+          en("Press Send report. If this Palm cannot send reports yet, save the report as a file and add it to an issue on GitHub."),
         ],
-        note: en("The report is public. Your user folder name is left out, but read the text before you send it."),
+        note: en("Only Palm's developer can read a sent report. An issue on GitHub is public. Passwords, keys and your user name are taken out, but read the text yourself first."),
         go: [[en("About Palm"), "settings", "about"]],
       },
     ],
@@ -475,6 +475,9 @@ export function Faq() {
   return (
     <div className="help">
       <Head title={t("Help Center")} text={t("Find answers and fix common problems.")}>
+        <Button icon={<Bug size={15} />} onClick={() => s.report()}>
+          {t("Report a problem")}
+        </Button>
         {open.length > 0 && (
           <Button kind="quiet" icon={<ChevronsDownUp size={15} />} onClick={() => setOpen([])}>
             {t("Collapse all")}
@@ -540,7 +543,7 @@ export function Faq() {
           </section>
         ))}
         {!shown.length && (
-          <Empty title={t("No answer found")} text={count ? t("Other topics have matches.") : t("Try fewer or other words. You can also report the problem under Settings, About Palm.")}>
+          <Empty title={t("No answer found")} text={count ? t("Other topics have matches.") : t("Try fewer or other words. You can also report the problem with the button at the top.")}>
             <Button onClick={count ? () => setCat("") : all}>{count ? t("Search all topics") : t("Show all questions")}</Button>
           </Empty>
         )}

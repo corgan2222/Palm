@@ -60,6 +60,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $setup = Get-Item "src-tauri/target/release/bundle/nsis/*_${env:VERSION}_x64-setup.exe"
           Copy-Item $setup Palm-setup.exe
+          # Otherwise emojis and accents in the notes arrive garbled.
+          [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
           $notes = ((git log -1 --format=%b) -join "`n").Split('Co-Authored-By:')[0].Trim()
           @{
             version   = $env:VERSION

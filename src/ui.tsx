@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Ban, Car, Check, RotateCw, Save, CircleHelp, Download, ExternalLink, Gamepad2, Hammer, Heart, ListPlus, Loader2, type LucideIcon, Map as MapIcon, Palmtree, Plug, Radio, Shapes, Shirt, SlidersHorizontal, Sparkles, Star, ThumbsUp, Trash2, TriangleAlert, Users, Wrench, X } from "lucide-react";
-import { ago, api, CATEGORIES, day, SOURCES, thumb, VICEHOOK, VISE, type Boot, type Catalogue, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
+import { ago, api, CATEGORIES, day, SOURCES, thumb, VICEHOOK, VISE, type Boot, type Catalogue, type Draft, type Finding, type Installed, type Item, type Listed, type ModInfo, type Report, type Updates, type Word } from "./api";
 import type { Job, Target } from "./install";
 import type { AiCase } from "./pages/AskAi";
 import { en, locale, t, tn, tr } from "./i18n";
@@ -45,6 +45,8 @@ export type Store = {
   toast: (text: string, bad?: boolean) => void;
   /** Open a ready request for an AI assistant about a problem. */
   askAi: (c: AiCase) => void;
+  /** Open "Report a problem", filled in as far as known. */
+  report: (start?: Partial<Draft>) => void;
   /** Run something, showing any failure. Returns whether it worked. */
   attempt: (f: () => Promise<unknown>, done?: string) => Promise<boolean>;
 };

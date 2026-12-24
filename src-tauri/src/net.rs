@@ -69,9 +69,11 @@ impl Net {
     pub fn new(dir: PathBuf, vault: Option<Vault>) -> Result<Self> {
         // PALM_GITHUB_API points a debug build at a local stand-in, for testing the sign-in.
         let stand_in = std::env::var("PALM_GITHUB_API").ok().filter(|_| cfg!(debug_assertions));
+        // The same for the report inbox: see `report::inbox`.
+        let reports = cfg!(debug_assertions) && std::env::var_os("PALM_REPORTS_URL").is_some();
         let client = reqwest::Client::builder()
             .user_agent(AGENT)
-            .https_only(stand_in.is_none() && !cfg!(test))
+            .https_only(stand_in.is_none() && !reports && !cfg!(test))
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(30));
         // Tests talk to local stand-ins, which a system proxy must not intercept.

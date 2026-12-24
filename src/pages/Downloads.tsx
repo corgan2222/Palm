@@ -48,6 +48,11 @@ function Row({ i }: { i: Item }) {
           // The user decides in Windows Security itself; Palm never changes it.
           <Button onClick={() => void s.attempt(() => api.openProtectionHistory())}>{t("Open Protection history")}</Button>
         )}
+        {i.state === "failed" && !i.error?.startsWith("Windows Security") && (
+          <Button kind="quiet" onClick={() => s.report({ category: "download", title: t("{name} could not be downloaded", { name: i.info.name }), error: i.error ?? "" })}>
+            {t("Report this problem")}
+          </Button>
+        )}
         {i.state === "failed" && (
           <Button icon={<RotateCcw size={15} />} onClick={() => act("start")}>
             {t("Retry")}

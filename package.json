@@ -9,7 +9,8 @@
     "check:i18n": "node scripts/check-i18n.mjs",
     "check:ini": "node scripts/check-ini.mjs",
     "tauri": "tauri",
-    "test": "cargo test --manifest-path src-tauri/Cargo.toml"
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml && npm run test:reports",
+    "test:reports": "node reports/test.mjs"
   },
   "dependencies": {
     "@fontsource/barlow": "^5.3.1",

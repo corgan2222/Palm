@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import Markdown from "react-markdown";
+import Markdown, { type Components } from "react-markdown";
 import { api, day, type Release } from "../api";
-import { Modal, useStore } from "../ui";
+import { Link, Modal, useStore } from "../ui";
 import { t, tr } from "../i18n";
 
 const bare = (tag: string) => tag.replace(/^v/, "");
@@ -11,12 +11,19 @@ const tidy = (raw: string) => {
   return t.includes("\n") ? t : t.replace(/ - (?=[A-Z"'`])/g, "\n- ");
 };
 
+/** Links open in the browser, never in Palm's own window. */
+const parts: Components = { a: ({ href, children }) => (href?.startsWith("https://") ? <Link url={href}>{children}</Link> : <span>{children}</span>) };
+
 /** What changed in Palm: the running version first, then older ones folded away. */
 export function Notes({ onClose }: { onClose: () => void }) {
   const s = useStore();
   const [list, setList] = useState<Release[] | null>(null);
   const [error, setError] = useState("");
-  useEffect(() => void api.palmNotes().then(setList, (e) => setError(String(e))), []);
+  useEffect(() => {
+    const has = (l: Release[]) => l.some((r) => bare(r.tag) === s.boot.version);
+    // The list kept from before an update does not have the new version yet.
+    void api.palmNotes().then((l) => (has(l) ? l : api.palmNotes(true).catch(() => l))).then(setList, (e) => setError(String(e)));
+  }, []);
   const now = list?.find((r) => bare(r.tag) === s.boot.version);
   const rest = list?.filter((r) => r !== now && !r.prerelease) ?? [];
   return (
@@ -28,7 +35,7 @@ export function Notes({ onClose }: { onClose: () => void }) {
           {now ? (
             <article>
               <small>{now.at ? day(now.at) : ""}</small>
-              <Markdown>{tidy(now.notes) || t("No notes for this version.")}</Markdown>
+              <Markdown components={parts}>{tidy(now.notes) || t("No notes for this version.")}</Markdown>
             </article>
           ) : (
             <p className="soft">{t("No notes for this version yet.")}</p>
@@ -40,7 +47,7 @@ export function Notes({ onClose }: { onClose: () => void }) {
                 {r.tag}
                 {r.at && <small> · {day(r.at)}</small>}
               </summary>
-              <Markdown>{tidy(r.notes) || t("No notes.")}</Markdown>
+              <Markdown components={parts}>{tidy(r.notes) || t("No notes.")}</Markdown>
             </details>
           ))}
         </div>

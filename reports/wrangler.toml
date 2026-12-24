@@ -1,0 +1,21 @@
+name = "palm-reports"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+# Its request logs would hold the address of whoever sent a report.
+[observability]
+enabled = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "palm-reports"
+# Not a secret. `npx wrangler d1 create palm-reports` prints it.
+database_id = "a6da1f28-0da8-42de-b9d8-67402bbaabe7"
+
+# At most 5 reports a minute from one address. The address is not stored.
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "7301"
+simple = { limit = 5, period = 60 }

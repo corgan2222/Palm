@@ -7,13 +7,20 @@ import "./style.css";
 import { Component, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { Report } from "./pages/Report";
+import { note, watch } from "./problems";
 import { t } from "./i18n";
 
+watch();
+
 /** Without this, one faulty screen would leave an empty window. */
-class Safe extends Component<{ children: ReactNode }, { error?: Error }> {
-  state: { error?: Error } = {};
+class Safe extends Component<{ children: ReactNode }, { error?: Error; reporting?: boolean }> {
+  state: { error?: Error; reporting?: boolean } = {};
   static getDerivedStateFromError(error: Error) {
     return { error };
+  }
+  componentDidCatch(error: Error) {
+    note(error);
   }
   render() {
     if (!this.state.error) return this.props.children;
@@ -24,6 +31,10 @@ class Safe extends Component<{ children: ReactNode }, { error?: Error }> {
         <button type="button" className="btn main" onClick={() => location.reload()}>
           {t("Reload Palm")}
         </button>
+        <button type="button" className="btn plain" onClick={() => this.setState({ reporting: true })}>
+          {t("Report this problem")}
+        </button>
+        {this.state.reporting && <Report start={{ category: "ui", error: String(this.state.error) }} repo="" version="" onClose={() => this.setState({ reporting: false })} />}
       </div>
     );
   }

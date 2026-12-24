@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowUpCircle, Check, CircleHelp, Compass, Cpu, Download, House, Keyboard, ScrollText, Layers, Minus, Play, Search, Settings as Gear, Square, TriangleAlert, X } from "lucide-react";
-import { api, MOD_FILES, pickLauncher, versionText, type Boot, type Catalogue, type Installed, type Item, type Updates, type Word, VICEHOOK, VISE } from "./api";
+import { api, MOD_FILES, pickLauncher, versionText, type Boot, type Catalogue, type Draft, type Installed, type Item, type Updates, type Word, VICEHOOK, VISE } from "./api";
 import { again, useInstaller, type Failed } from "./install";
 import { en, resolve, setLang, t, tn, tr } from "./i18n";
 import { play, press, setSounds } from "./sound";
@@ -25,6 +25,8 @@ import { Notes } from "./pages/Notes";
 import { Legal } from "./pages/Legal";
 import { Runners } from "./pages/Runners";
 import { AskAi, type AiCase } from "./pages/AskAi";
+import { Report } from "./pages/Report";
+import { note, reported } from "./problems";
 
 // The look chosen last time, so the start screen has it before the settings are read.
 const LOOK = "palm.look";
@@ -102,7 +104,11 @@ export function App() {
   const [dragging, setDragging] = useState(false);
   const [starting, setStarting] = useState(false);
   const [tick, setTick] = useState(0);
-  const [toasts, setToasts] = useState<{ id: number; text: string; bad?: boolean; leaving?: boolean; action?: Action }[]>([]);
+  const [toasts, setToasts] = useState<{ id: number; text: string; bad?: boolean; leaving?: boolean; action?: Action; report?: Partial<Draft> }[]>([]);
+  const [reporting, setReporting] = useState<Partial<Draft> | null>(null);
+  const version = boot?.version ?? "";
+  const versionRef = useRef(version);
+  versionRef.current = version;
   const [palmUpdate, setPalmUpdate] = useState<string | null>(null);
   const [notes, setNotes] = useState<"update" | "asked" | null>(null);
   const [legal, setLegal] = useState(false);
@@ -115,7 +121,10 @@ export function App() {
     setToasts((t) => t.map((x) => (x.id === id ? { ...x, leaving: true } : x)));
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 220);
   };
-  const toast = useCallback((text: string, bad?: boolean, action?: Action) => {
+  const toast = useCallback((text: string, bad?: boolean, action?: Action, report?: Partial<Draft>) => {
+    if (bad) note(text);
+    // One report of the same error is enough.
+    if (report?.error && reported(versionRef.current, report.error)) report = undefined;
     const id = Date.now() + Math.random();
     // The user decides in Windows Security itself; Palm never changes it.
     if (bad && /Windows[ -]S(ecurity|icherheit)/.test(text)) action = { label: t("Open Protection history"), run: () => void api.openProtectionHistory().catch(() => {}) };
@@ -130,7 +139,7 @@ export function App() {
           setPage("settings");
         },
       };
-    setToasts((all) => [...all.slice(-2), { id, text, bad, action }]);
+    setToasts((all) => [...all.slice(-2), { id, text, bad, action, report }]);
     if (!action) setTimeout(() => dismiss(id), bad ? 9000 : 4000);
   }, []);
 
@@ -141,7 +150,10 @@ export function App() {
         if (done) toast(done);
         return true;
       } catch (e) {
-        toast(String(e), true);
+        const why = String(e);
+        // Most messages say what to do. One from Windows, from a damaged file or from Palm's own code does not.
+        const odd = /\(os error \d+\)|at line \d+ column \d+|^\w*Error:/.test(why);
+        toast(why, true, undefined, odd ? { error: why } : undefined);
         return false;
       }
     },
@@ -189,7 +201,7 @@ export function App() {
           const m = catalogueRef.current?.mods.find((x) => x.uid === f.uid);
           setAi({ tried: t("I tried to install {name} with Palm.", { name: f.name }), mod: { name: f.name, version: f.tag ?? m?.version, source: m?.source, page: m?.page }, error: f.error });
         },
-      }),
+      }, { category: "install", title: t("{name} could not be installed", { name: f.name }), error: f.error }),
     [toast],
   );
   const wantLoaders = useRef(false);
@@ -206,6 +218,24 @@ export function App() {
     return { runner: r.name, status: "unknown", kind: "none", yes: 0, total: 0, text: "", quote: null };
   };
 
+  // Something failed in Palm itself, here or in its core. The report is offered once, and only opened by the user.
+  useEffect(() => {
+    const offered = new Set<string>();
+    const offer = (start: Partial<Draft>) => {
+      const error = start.error ?? "";
+      if (offered.has(error) || reported(versionRef.current, error)) return;
+      offered.add(error);
+      toast(t("Something went wrong in Palm."), true, undefined, start);
+    };
+    const here = (e: Event) => offer((e as CustomEvent<Partial<Draft>>).detail);
+    window.addEventListener("palm-trouble", here);
+    const off = listen<string>("trouble", (e) => offer({ category: "crash", error: e.payload }));
+    return () => {
+      window.removeEventListener("palm-trouble", here);
+      void off.then((f) => f());
+    };
+  }, [toast]);
+
   // Before the press does its work: a switch still shows what it was.
   useEffect(() => {
     document.addEventListener("click", press, true);
@@ -221,6 +251,9 @@ export function App() {
         await api.installed().then(setInstalled, (e) => toast(t("Your mods could not be loaded: {why}", { why: tr(String(e)) }), true));
         setBoot(b);
         setStage("ready");
+        void api.reportState().then(({ crash }) => {
+          if (crash && !reported(b.version, crash)) toast(t("Palm ran into an error last time."), true, undefined, { category: "crash", error: crash });
+        }, () => {});
         if (b.settings.startupNotice) setLegal(true);
         if (b.showNotes) setNotes("update");
         if (b.settings.startPage === "installed" || NAV.some(([id]) => id === b.settings.startPage)) setPage(b.settings.startPage as Page);
@@ -322,6 +355,7 @@ export function App() {
       boot && {
         boot, setBoot, setPalmUpdate, catalogue, loading, refreshCatalogue, installed, updates: live, reload, tick, items, page, jobs, toast, attempt,
         askAi: setAi,
+        report: (start) => setReporting(start ?? {}),
         install: (t) => void install(t),
         putBack: (list) =>
           void (async () => {
@@ -432,7 +466,9 @@ export function App() {
           <Button kind="main" onClick={() => location.reload()}>
             {t("Try again")}
           </Button>
+          <Button onClick={() => setReporting({ category: "crash", error: fatal })}>{t("Report this problem")}</Button>
         </div>
+        {reporting && <Report start={reporting} repo="" version="" onClose={() => setReporting(null)} />}
       </>
     );
   if (!store || !boot)
@@ -660,6 +696,7 @@ export function App() {
       )}
       {ask && <AskDialog key={ask.review?.token ?? ask.uid} ask={ask} />}
       {ai && <AskAi c={ai} onClose={() => setAi(null)} />}
+      {reporting && <Report start={reporting} repo={boot.repo} version={boot.version} onClose={() => setReporting(null)} />}
       {finding && <Finder onClose={() => setFinding(false)} />}
       {legal && store && (
         <Legal
@@ -706,6 +743,17 @@ export function App() {
                 }}
               >
                 {x.action.label}
+              </Button>
+            )}
+            {x.report && (
+              <Button
+                kind="quiet"
+                onClick={() => {
+                  setReporting(x.report!);
+                  dismiss(x.id);
+                }}
+              >
+                {t("Report this problem")}
               </Button>
             )}
             <button type="button" className="icon" aria-label={t("Dismiss")} onClick={() => dismiss(x.id)}>

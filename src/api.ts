@@ -436,6 +436,14 @@ export const api = {
   writeOptions: (id: string, path: string, was: string, now: string) => invoke<void>("options_write", { id, path, was, now }),
   browserFiles: (uid: string, since: number) => invoke<NewFile[]>("browser_files", { uid, since }),
   aiContext: () => invoke<AiContext>("ai_context"),
+  reportState: () => invoke<Reports>("report_state"),
+  /** Collect and clean everything a report holds. Nothing is sent. */
+  reportMake: (draft: Draft, window: string[]) => invoke<Made>("report_make", { draft, window }),
+  reportSend: (report: Made) => invoke<Sent>("report_send", { report }),
+  /** Send what waits. Returns how many still wait. */
+  reportRetry: () => invoke<number>("report_retry"),
+  reportDrop: (key: string) => invoke<void>("report_drop", { key }),
+  reportSave: (report: Made) => invoke<string>("report_save", { report }),
   github: () => invoke<GitHub>("github_state"),
   githubSignIn: (token: string) => invoke<GitHub>("github_sign_in", { token }),
   githubSignOut: () => invoke<GitHub>("github_sign_out"),
@@ -499,3 +507,9 @@ export const VISE = "github:letilav0/vise";
 export const VICEHOOK = "github:0x000null/vicehook";
 /** "0.7.6 · 428925b": the commit tells a self-built copy from an official one. */
 export const versionText = (b: Boot) => (b.commit ? `${b.version} · ${b.commit}` : b.version);
+/** What the user writes in "Report a problem". */
+export type Draft = { key: string; title: string; category: string; description: string; steps: string; expected: string; actual: string; frequency: string; error: string };
+/** A finished report, ready to look through and send. */
+export type Made = Draft & { version: string; build: string; os: string; runner: string; fingerprint: string; files: Record<string, string> };
+export type Sent = { key: string; id: string; at: string; title: string; version: string; fingerprint: string };
+export type Reports = { /** An inbox is set up for this Palm. */ ready: boolean; sent: Sent[]; waiting: Sent[]; /** The error Palm itself stopped at last time. */ crash: string | null };

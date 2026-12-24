@@ -26,7 +26,7 @@ use crate::{
     library::{self, Install, Library, Preview, RecFile, Record},
     net::Net,
     plan::{self, Place, Plan},
-    pe, places, play, policy, relocate, runnerkeys,
+    pe, places, play, policy, relocate, report, runnerkeys,
     runner::{self, FoundMod, Runner},
     saves,
     sets::{self, Sets},
@@ -121,24 +121,24 @@ pub struct Target {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TargetInfo {
-    exe: PathBuf,
-    name: String,
+    pub(crate) exe: PathBuf,
+    pub(crate) name: String,
     /// Mods Palm tracks there.
-    mods: usize,
-    current: bool,
-    dir: Option<PathBuf>,
-    version: Option<String>,
+    pub(crate) mods: usize,
+    pub(crate) current: bool,
+    pub(crate) dir: Option<PathBuf>,
+    pub(crate) version: Option<String>,
     /// A test build, such as a release candidate, kept apart from the stable one of its kind.
-    test: bool,
-    running: bool,
+    pub(crate) test: bool,
+    pub(crate) running: bool,
     /// Where its native mods go.
-    mods_dir: Option<PathBuf>,
+    pub(crate) mods_dir: Option<PathBuf>,
     /// The game's save folder it uses, when there is one.
-    saves: Option<PathBuf>,
+    pub(crate) saves: Option<PathBuf>,
     /// Why it cannot be used right now, such as a moved folder.
-    error: Option<String>,
+    pub(crate) error: Option<String>,
     /// Problems Palm found in its folder that stop mods loading.
-    warnings: Vec<String>,
+    pub(crate) warnings: Vec<String>,
 }
 
 impl Default for Settings {
@@ -212,11 +212,13 @@ pub struct App {
     notice: Mutex<Option<String>>,
     /// The GitHub sign-in waiting for the user to enter its code.
     device: Mutex<Option<signin::Device>>,
+    /// The error Palm itself stopped at last time, until it was offered for a report.
+    pub(crate) crashed: Mutex<Option<String>>,
 }
 
-type Res<T> = std::result::Result<T, String>;
+pub(crate) type Res<T> = std::result::Result<T, String>;
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -287,7 +289,7 @@ async fn work<T: Send + 'static>(app: AppHandle, what: &'static str, f: impl FnO
         .map_err(|e| format!("{what} stopped unexpectedly: {e}"))?
 }
 
-fn text(e: anyhow::Error) -> String {
+pub(crate) fn text(e: anyhow::Error) -> String {
     fsx::explain(&e)
 }
 
@@ -317,7 +319,7 @@ impl App {
         runner::inspect(exe, extra.as_deref(), launcher().as_ref())
     }
     /// Every runner set up, the current one first.
-    fn targets(&self) -> Vec<TargetInfo> {
+    pub(crate) fn targets(&self) -> Vec<TargetInfo> {
         let s = self.settings();
         let records = self.library.load().unwrap_or_default();
         s.runner_exe.iter().chain(s.targets.iter().map(|t| &t.exe)).enumerate().map(|(i, exe)| {
@@ -413,7 +415,7 @@ impl App {
     fn data_roots(&self, r: &Runner) -> Vec<PathBuf> {
         self.titles(r).iter().filter_map(|t| t.parent().map(Path::to_path_buf)).collect()
     }
-    fn titles(&self, r: &Runner) -> Vec<PathBuf> {
+    pub(crate) fn titles(&self, r: &Runner) -> Vec<PathBuf> {
         saves::folders(r, launcher().as_ref(), &local())
     }
     fn save_store(&self) -> PathBuf {
@@ -3092,7 +3094,7 @@ fn clear_cache(s: Tauri<App>) -> Res<()> {
 }
 
 /// Only an installed copy can replace itself; a bare palm.exe has no uninstaller beside it.
-fn is_installed() -> bool {
+pub(crate) fn is_installed() -> bool {
     std::env::current_exe().is_ok_and(|e| e.with_file_name("uninstall.exe").is_file())
 }
 
@@ -3256,6 +3258,7 @@ impl App {
             busy: Mutex::default(),
             notice: Mutex::default(),
             device: Mutex::default(),
+            crashed: Mutex::default(),
             data,
         };
         // Undoing an interrupted change is only safe while no other Palm is in the middle of one.
@@ -3318,8 +3321,16 @@ fn setup(app: &AppHandle) -> Result<()> {
     if let Some(w) = app.get_webview_window("main") {
         size_again(&w, &data.join("window.json"));
     }
-    app.manage(App::open(data, false, &notify)?);
+    let state = App::open(data, false, &notify)?;
+    *lock(&state.crashed) = report::crashed(&state.data);
+    let window = app.clone();
+    report::watch(state.data.clone(), move |what| {
+        let _ = window.emit("trouble", what);
+    });
+    app.manage(state);
     let app = app.clone();
+    let later = app.clone();
+    tauri::async_runtime::spawn(async move { report::send_waiting(&later.state::<App>()).await });
     std::thread::spawn(move || {
         let s = app.state::<App>();
         if let Ok(freed @ 1..) = s.net.tidy(crate::net::unix().saturating_sub(14 * 86_400)) {
@@ -3430,7 +3441,8 @@ pub fn run() {
             purge_backups, log_tail, diagnostics, clear_cache, app_update, app_update_install, open_url, blocked, open_protection_history, restart_app, reveal,
             start_game, save_list, save_now, save_restore, save_forget, mod_sets, set_action, last_crash,
             options_list, options_read, options_write, browser_files, palm_notes, notes_seen, add_target, set_runner_test, forget_target, copy_preview, copy_mods, copy_undo, game_mods, move_preview, move_runner, move_undo, move_keep, share_saves, runner_saves, saves_missing_mods, import_saves,
-            github_state, github_sign_in, github_sign_out, github_device_start, github_device_wait, github_device_cancel, ai_context
+            github_state, github_sign_in, github_sign_out, github_device_start, github_device_wait, github_device_cancel, ai_context,
+            report::report_state, report::report_make, report::report_send, report::report_retry, report::report_drop, report::report_save
         ])
         .run(context)
         .expect("Palm could not start");

@@ -26,6 +26,7 @@ export function Finder({ onClose }: { onClose: () => void }) {
     { name: t("Key bindings"), kind: t("Page"), go: () => s.go("keys") },
     { name: t("Help Center"), kind: t("Page"), go: () => s.go("help") },
     ...SETTINGS.map(([id, name]) => ({ name: t(name), kind: t("Settings"), go: () => s.go("settings", id) })),
+    { name: t("Report a problem"), kind: t("Action"), go: () => s.report() },
     { name: t("Check for updates"), kind: t("Action"), go: () => void s.checkUpdates() },
     ...s.installed.map((i) => ({
       name: i.record.info.name,

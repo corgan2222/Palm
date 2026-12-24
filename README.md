@@ -26,7 +26,7 @@
   <a href="#where-mods-come-from">Sources</a> ·
   <a href="#thanks">Thanks</a> ·
   <a href="#for-developers">Developers</a> ·
-  <a href="https://github.com/signup098ezxs/Palm/issues">Report a problem</a>
+  <a href="#report-a-problem">Report a problem</a>
 </b></p>
 
 <p align="center">
@@ -204,6 +204,21 @@ Palm never takes one runner's result for another, and never calls a mod supporte
 <br>
 
 When an install runs into a problem, "Ask an AI" prepares a request with what you tried, the mod, the check's findings, your runner, game version, installed mods and the last log lines, for you to copy into any assistant. Palm sends it nowhere.
+
+</details>
+
+<a id="report-a-problem"></a>
+<details>
+<summary><b>Report a problem</b></summary>
+<br>
+
+"Report a problem" is in the Help Center, in Settings > About Palm, in the search, and on messages about failed installs, failed downloads and crashes. You write what went wrong, and Palm adds its log, the errors it noted, your runners, your mods and their versions, and your settings and folders.
+
+- You see every file of the report before it is sent and can leave files out. Nothing is sent by itself. Palm only tries again to send a report you already sent when there was no connection.
+- Passwords, keys, cookies, sign-ins, email addresses and user names are removed where Palm recognises them. It looks for patterns, so read the report yourself too. Your files, saves, lists and notes are never part of it.
+- A sent report can be read by Palm's developer only. You can also save the report as a file instead of sending it.
+
+How the inbox works and how to set one up is in [reports/README.md](reports/README.md).
 
 </details>
 

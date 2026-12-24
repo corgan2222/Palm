@@ -22,6 +22,7 @@ pub mod plan;
 pub mod play;
 pub mod policy;
 pub mod relocate;
+pub mod report;
 pub mod runner;
 pub mod runnerkeys;
 pub mod saves;

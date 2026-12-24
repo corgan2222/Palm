@@ -11,3 +11,7 @@ Palm Mod Manager.md
 signed.json
 *.key
 *.sig
+
+# Problem reports fetched with scripts/reports.mjs, and wrangler's own files
+.reports/
+.wrangler/

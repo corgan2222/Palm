@@ -43,6 +43,7 @@ function CrashNote() {
             {t("Turn it off")}
           </Button>
         )}
+        <Button onClick={() => s.report({ category: "crash", title: t("The game crashed") })}>{t("Report this problem")}</Button>
         <Button kind="quiet" onClick={() => void dismiss().then(() => setC(null))}>
           {t("Dismiss")}
         </Button>

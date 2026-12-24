@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Copy, ExternalLink, FolderOpen } from "lucide-react";
+import { Bug, Copy, ExternalLink, FolderOpen } from "lucide-react";
 import { ago, api, day, versionText, pickFolder, pickLauncher, pickRunner, type Backup, type GitHub, type Settings } from "../api";
 import { Button, Head, Link, Modal, Restart, Switch, Tabs, useStore } from "../ui";
+import { MyReports } from "./Report";
 import { en, t, tn, tr } from "../i18n";
 import { Loaders } from "./Loaders";
 import { Saves } from "./Saves";
@@ -481,11 +482,14 @@ export function SettingsPage() {
               <Button icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(s.boot.repo))}>
                 {t("Source code")}
               </Button>
-              <Button icon={<ExternalLink size={15} />} onClick={() => void s.attempt(() => api.openUrl(`${s.boot.repo}/issues`))}>
-                {t("Report a problem")}
-              </Button>
             </Line>
           )}
+          <Line name={t("Report a problem")} text={t("Palm adds its log and your setup. You see all of it first, and nothing is sent without your yes.")}>
+            <Button kind="main" icon={<Bug size={15} />} onClick={() => s.report()}>
+              {t("Report a problem")}
+            </Button>
+          </Line>
+          <MyReports onError={(e) => s.toast(e, true)} />
           <Line name={t("Log and diagnostics")} text={t("For reporting a problem. Your user folder name is left out of the diagnostics text.")}>
             <Button onClick={() => void api.log().then(setLog)}>{t("View log")}</Button>
             <Button

@@ -328,6 +328,14 @@ pub fn last_crash(titles: &[PathBuf]) -> Option<Crash> {
     titles.iter().filter_map(|t| parse_crash(&tail(&t.join("crashes.log"))?)).max_by_key(|c| c.at)
 }
 
+/// The time and the text of that report, for a problem report.
+pub fn last_crash_text(titles: &[PathBuf]) -> Option<(u64, String)> {
+    let logs = titles.iter().filter_map(|t| tail(&t.join("crashes.log")));
+    let (crash, log) = logs.filter_map(|l| Some((parse_crash(&l)?, l))).max_by_key(|(c, _)| c.at)?;
+    let from = log.rfind(&format!("unix time {}", crash.at))?;
+    Some((crash.at, log[from..].into()))
+}
+
 fn tail(path: &Path) -> Option<String> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = fs::File::open(path).ok()?;
